@@ -1,0 +1,894 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider   = "prisma-client-js"
+  // Rust-free client: a small WebAssembly query compiler plus a driver adapter (lib/prisma.ts),
+  // which is what runs on Cloudflare Workers.
+  engineType = "client"
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  SUPPORT
+  EDITOR
+  CUSTOMER
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum FulfillmentStatus {
+  UNFULFILLED
+  PARTIAL
+  FULFILLED
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+  FREE_SHIPPING
+  BUY_X_GET_Y
+}
+
+enum DiscountScope {
+  ALL_PRODUCTS
+  SPECIFIC_PRODUCTS
+  SPECIFIC_COLLECTIONS
+}
+
+enum PaymentMethod {
+  COD
+  CARD
+  BANK_TRANSFER
+  WALLET
+  // Paid in cash at the shop's till (lib/pos.ts). Cash on delivery stays COD.
+  CASH
+}
+
+enum InventoryMovementType {
+  RECEIPT
+  SALE_RESERVATION
+  SALE_RELEASE
+  SALE_FULFILLMENT
+  ADJUSTMENT
+  RETURN
+  DAMAGE
+  TRANSFER
+}
+
+model User {
+  id               String          @id @default(cuid())
+  name             String
+  email            String          @unique
+  phone            String?
+  // Profile photo for staff (Admin > My profile): a media address, shown in the admin top bar.
+  avatarUrl        String?
+  role             Role            @default(CUSTOMER)
+  isActive         Boolean         @default(true)
+  // Sessions issued before this moment are rejected (password/email/role change, account
+  // disabled). Deliberately separate from updatedAt, which changes on every write.
+  sessionsRevokedAt DateTime?
+  // Custom role from Users & roles; null = the built-in role decides.
+  staffRoleId      String?
+  staffRole        StaffRole?      @relation(fields: [staffRoleId], references: [id], onDelete: Restrict)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  addresses        Address[]
+  orders           Order[]
+  auditLogs        AuditLog[]
+  orderNotes       OrderNote[]
+  notifications    Notification[]
+  walletTransactions WalletTransaction[]
+  coinTransactions CoinTransaction[]
+  @@index([staffRoleId])
+}
+
+model Address {
+  id          String   @id @default(cuid())
+  userId      String
+  label       String?
+  firstName   String
+  lastName    String
+  line1       String
+  line2       String?
+  city        String
+  region      String?
+  postalCode  String?
+  country     String
+  phone       String?
+  isDefault   Boolean  @default(false)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+}
+
+model Collection {
+  id          String               @id @default(cuid())
+  name        String
+  slug        String               @unique
+  description String?
+  imageUrl    String?
+  isActive    Boolean              @default(true)
+  sortOrder   Int                  @default(0)
+  seoTitle       String?
+  seoDescription String?
+  products    CollectionProduct[]
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+}
+
+model CollectionProduct {
+  collectionId String
+  productId    String
+  sortOrder    Int        @default(0)
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, productId])
+}
+
+model Product {
+  id                 String               @id @default(cuid())
+  name               String
+  slug               String               @unique
+  description        String?
+  // Size guide (components/product-size-guide.tsx): one size per line, cells separated by "|".
+  sizeGuide          String?
+  shortDescription   String?
+  brand              String?
+  vendor             String?
+  productType        String?
+  basePrice          Int
+  compareAtPrice     Int?
+  costPrice          Int?
+  sku                String               @unique
+  barcode            String?              @unique
+  status             ProductStatus        @default(DRAFT)
+  featured           Boolean              @default(false)
+  seoTitle           String?
+  seoDescription     String?
+  seoImageUrl        String?
+  weight             Float?
+  weightUnit         String?
+  requiresShipping   Boolean              @default(true)
+  taxable            Boolean              @default(true)
+  trackInventory     Boolean              @default(true)
+  continueSellingWhenOutOfStock Boolean   @default(false)
+  // Pre-order: keeps selling when sold out, labelled "Pre-order" with this note ("Ships in about
+  // 2 weeks") on the product page, in the cart and on the order.
+  preorder           Boolean              @default(false)
+  preorderNote       String?
+  // "Running low?" reminder: customers who bought it are reminded to buy it again this many days after delivery
+  // (lib/refill-reminders.ts). Empty: no reminder.
+  refillDays         Int?
+  // A short clip shown on the product page (lib/product-video.ts): the address of a file uploaded in the product editor.
+  videoUrl           String?
+  giftCard           Boolean              @default(false)
+  salesChannelsJson  String?
+  productTemplate    String?              @default("product")
+  publishedAt        DateTime?
+  images             ProductImage[]
+  variants           ProductVariant[]
+  orderItems         OrderItem[]
+  inventory          InventoryItem[]
+  tags               ProductTag[]
+  collections        CollectionProduct[]
+  metafields         MetafieldValue[]
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  @@index([status])
+  @@index([featured])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  url       String
+  alt       String?
+  sortOrder Int     @default(0)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model ProductVariant {
+  id             String          @id @default(cuid())
+  productId      String
+  name           String
+  sku            String          @unique
+  barcode        String?         @unique
+  optionJson     String
+  price          Int?
+  compareAtPrice Int?
+  weight         Float?
+  weightUnit     String?
+  product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  inventory      InventoryItem[]
+  orderItems     OrderItem[]
+}
+
+model InventoryItem {
+  id                String                   @id @default(cuid())
+  productId         String
+  variantId         String?
+  quantity          Int                      @default(0)
+  reserved          Int                      @default(0)
+  lowStockThreshold  Int                      @default(5)
+  locationId        String?
+  product            Product                  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant            ProductVariant?          @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  location           StoreLocation?           @relation(fields: [locationId], references: [id])
+  movements          InventoryMovement[]
+  @@unique([productId, variantId, locationId])
+  @@index([productId, variantId])
+}
+
+model InventoryMovement {
+  id             String                @id @default(cuid())
+  inventoryId    String
+  type           InventoryMovementType
+  quantity       Int
+  reason         String?
+  referenceId    String?
+  // Set on adjustments the books follow (docs/erp-stock-control-2026-12.md): the product's average cost then.
+  unitCost       Int?
+  createdAt      DateTime              @default(now())
+  inventory      InventoryItem         @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+}
+
+model ProductTag {
+  id        String  @id @default(cuid())
+  productId String
+  value     String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@unique([productId, value])
+}
+
+model Coupon {
+  id                 String        @id @default(cuid())
+  code               String        @unique
+  isAutomatic        Boolean       @default(false)
+  type               DiscountType
+  value              Int
+  minSubtotal        Int?
+  maxUses            Int?
+  usedCount          Int           @default(0)
+  startsAt           DateTime?
+  expiresAt          DateTime?
+  isActive           Boolean       @default(true)
+  // Which line items the discount value applies to (PERCENTAGE/FIXED) -- or,
+  // for BUY_X_GET_Y, which line items count toward the "buy" requirement.
+  appliesTo          DiscountScope @default(ALL_PRODUCTS)
+  productIds         String[]      @default([])
+  collectionIds      String[]      @default([])
+  // BUY_X_GET_Y only: how many eligible units must be bought, how many
+  // eligible "get" units become discounted, and by how much (100 = free).
+  // getAppliesTo/getProductIds/getCollectionIds default to the buy-side
+  // scope above when left unset.
+  buyQuantity        Int?
+  getQuantity        Int?
+  getDiscountPercent Int?
+  getAppliesTo       DiscountScope?
+  getProductIds      String[]      @default([])
+  getCollectionIds   String[]      @default([])
+  firstOrderOnly     Boolean       @default(false)
+  // "Once per customer" (Admin > Discounts, codes only): an account, email or phone number can use the code on one
+  // order that is not cancelled (lib/customer-history.ts usedCodeBefore).
+  oncePerCustomer    Boolean       @default(false)
+  // Flash sale: an automatic discount shown on the store with its sale price and a countdown to
+  // expiresAt (lib/flash-sale.ts).
+  flashSale          Boolean       @default(false)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+}
+
+model ShippingZone {
+  id          String         @id @default(cuid())
+  name        String
+  countries   String
+  regions     String?
+  isActive    Boolean        @default(true)
+  rates       ShippingRate[]
+  createdAt   DateTime       @default(now())
+}
+
+model ShippingRate {
+  id             String       @id @default(cuid())
+  zoneId         String
+  name           String
+  price           Int
+  freeAbove      Int?
+  estimatedDays  Int?
+  isActive       Boolean      @default(true)
+  zone           ShippingZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+}
+
+model TaxRate {
+  id        String   @id @default(cuid())
+  name      String
+  countries String
+  rate      Float
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model Order {
+  id                  String             @id @default(cuid())
+  orderNumber         String             @unique
+  userId              String?
+  email               String
+  phone               String?
+  subtotal            Int
+  discountTotal       Int                  @default(0)
+  shippingTotal       Int                  @default(0)
+  taxTotal            Int                  @default(0)
+  grandTotal          Int
+  currency            String               @default("USD")
+  // Kept from the source tables, unused: it recorded a shopper's cookie choice.
+  adConsent           String?
+  // "Send my order updates on WhatsApp" ticked at checkout: the store's WhatsApp number then messages the
+  // customer when the order is confirmed, out for delivery and delivered (lib/whatsapp-cloud.ts).
+  whatsappUpdates     Boolean              @default(false)
+  // The language the customer shopped in ("en" or "ar"): emails and WhatsApp messages about the order are written in
+  // it (lib/message-lang.ts). Empty for orders from before, and for orders staff typed in.
+  lang                String?
+  status              OrderStatus          @default(PENDING)
+  paymentStatus       PaymentStatus        @default(UNPAID)
+  fulfillmentStatus   FulfillmentStatus    @default(UNFULFILLED)
+  paymentMethod       PaymentMethod        @default(COD)
+  couponCode          String?
+  shippingAddressJson String
+  billingAddressJson  String?
+  notes               String?
+  // "This is a gift" at checkout, with the message to put in the parcel (packing slip).
+  isGift              Boolean              @default(false)
+  giftMessage         String?
+  // The driver taking it (Admin > Orders > Drivers, lib/drivers.ts), the cash they collected on
+  // delivery, and when they handed that cash to the store.
+  driverId            String?
+  cashCollected       Int?
+  cashSettledAt       DateTime?
+  trackingNumber      String?
+  shippingMethod      String?
+  // Where the order was taken: "pos" for a sale at the shop's till (lib/pos.ts); empty for the online store and
+  // orders typed in by staff. The cashier who rang it up, how it was paid (cash/card/transfer split, cash received,
+  // change), and the till's own reference for the sale, so a retried or double-tapped sale is recorded once.
+  channel             String?
+  cashierId           String?
+  // The till (terminal) the sale was rung up on: a sale reference belongs to its cashier and till (lib/pos.ts).
+  terminalId          String?
+  // The register shift the sale belongs to (lib/pos-shift.ts), and the LBP-per-USD rate locked for it (lib/pos-fx.ts).
+  posShiftId          String?
+  lbpRate             Int?
+  tendersJson         String?
+  clientRef           String?              @unique
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  user                User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items               OrderItem[]
+  events              OrderEvent[]
+  notesHistory        OrderNote[]
+  paymentTransactions PaymentTransaction[]
+  paymentProofs       PaymentProof[]
+  driver              Driver?              @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  @@index([createdAt])
+  @@index([driverId])
+  @@index([status])
+  @@index([userId])
+  @@index([channel, createdAt])
+  @@index([posShiftId])
+}
+
+model OrderItem {
+  id         String           @id @default(cuid())
+  orderId    String
+  productId  String
+  variantId  String?
+  name       String
+  sku        String
+  quantity   Int
+  unitPrice  Int
+  totalPrice Int
+  // What one unit cost the shop when it was sold (the product's cost then), so profit reports stay right when the
+  // cost changes later. Recorded on till sales (lib/pos.ts); empty on older orders and online orders.
+  unitCost   Int?
+  order      Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product    Product          @relation(fields: [productId], references: [id])
+  variant    ProductVariant?  @relation(fields: [variantId], references: [id])
+}
+
+model OrderEvent {
+  id          String   @id @default(cuid())
+  orderId     String
+  status      String
+  message     String?
+  createdAt   DateTime @default(now())
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model OrderNote {
+  id        String   @id @default(cuid())
+  orderId   String
+  userId    String
+  body      String
+  createdAt DateTime @default(now())
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// A screenshot of a bank or wallet transfer that the customer uploaded from the order page
+// (lib/payment-proof.ts). The picture sits in private storage under `key` and is only shown to
+// staff on the order; it never has a public address.
+model PaymentProof {
+  id          String   @id @default(cuid())
+  orderId     String
+  key         String   @unique
+  contentType String
+  sizeBytes   Int
+  createdAt   DateTime @default(now())
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  @@index([orderId])
+}
+
+model PaymentTransaction {
+  id            String   @id @default(cuid())
+  orderId       String
+  provider      String
+  externalId    String?
+  status        String
+  amount        Int
+  currency      String
+  rawJson       String?
+  createdAt     DateTime @default(now())
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String?
+  action       String
+  entity       String
+  entityId     String?
+  metadataJson String?
+  createdAt    DateTime @default(now())
+  actor        User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  @@index([createdAt])
+  @@index([entity, entityId])
+}
+
+// Every email the store tries to send (lib/email.ts): sent (accepted by Resend), failed (with
+// Resend's reason) or skipped (email sending not set up). Shown in Admin > Website status.
+model EmailLog {
+  id         String   @id @default(cuid())
+  to         String
+  subject    String
+  status     String
+  providerId String?
+  error      String?
+  createdAt  DateTime @default(now())
+  @@index([createdAt])
+}
+
+// Emails and webhook deliveries that failed for a reason that may pass (no answer, a timeout, too many requests, the
+// other side's server error), tried again by the hourly job (lib/outbox.ts) for about a day. The content is kept only
+// while it still has to go out.
+model OutboxMessage {
+  id            String   @id @default(cuid())
+  kind          String
+  payloadJson   String
+  attempts      Int      @default(1)
+  nextAttemptAt DateTime
+  lastError     String?
+  status        String   @default("pending")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  @@index([status, nextAttemptAt])
+}
+
+// A browser that said yes to the store's notifications: from the visitor popup or Account >
+// Notifications. Push campaigns go to all of them. userId is set when a signed-in customer
+// subscribed; guests have none. (Staff order-alert devices are kept separately, in Setting.)
+model PushSubscription {
+  id        String   @id @default(cuid())
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userId    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([userId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  type      String
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, readAt])
+}
+
+model MediaAsset {
+  id          String   @id @default(cuid())
+  url         String
+  name        String
+  alt         String?
+  mimeType    String?
+  width       Int?
+  height      Int?
+  sizeBytes   Int?
+  createdAt   DateTime @default(now())
+}
+
+// Running numbers handed out one at a time (lib/order-number.ts: "order" -> 1001, 1002, ...).
+model Counter {
+  name      String   @id
+  value     Int
+  updatedAt DateTime @updatedAt
+}
+
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model MetafieldDefinition {
+  id          String   @id @default(cuid())
+  namespace   String
+  key         String
+  name        String
+  description String?
+  type        String   @default("single_line_text_field")
+  ownerType   String   @default("PRODUCT")
+  isList      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  values      MetafieldValue[]
+  @@unique([namespace, key, ownerType])
+}
+
+model MetafieldValue {
+  id          String   @id @default(cuid())
+  definitionId String
+  ownerType   String
+  ownerId     String
+  value       String
+  definition  MetafieldDefinition @relation(fields:[definitionId], references:[id], onDelete:Cascade)
+  product     Product  @relation(fields:[ownerId], references:[id], onDelete:Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@unique([definitionId, ownerId])
+  @@index([ownerType, ownerId])
+}
+
+model WalletTransaction {
+  id          String   @id @default(cuid())
+  userId      String
+  amount      Int
+  currency    String   @default("USD")
+  type        String
+  reason      String?
+  referenceId String?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+  @@index([userId, currency])
+  @@unique([userId, referenceId, type])
+}
+
+model CoinTransaction {
+  id          String   @id @default(cuid())
+  userId      String
+  amount      Int
+  type        String
+  reason      String?
+  referenceId String?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+  @@unique([userId, referenceId, type])
+}
+
+// Request counters shared by every Worker instance (lib/rate-limit.ts consumeDurableRateLimit).
+// The in-memory limiter alone resets per isolate, so on Cloudflare it barely slowed attackers.
+model RateLimitBucket {
+  id      String   @id @default(cuid())
+  key     String   @unique
+  count   Int      @default(0)
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
+model DeliveryTracking {
+  id                    String   @id @default(cuid())
+  orderId               String   @unique
+  trackingToken         String   @unique
+  latitude              Float?
+  longitude             Float?
+  etaMinutes            Int?
+  lastLocationUpdatedAt DateTime?
+  active                Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([active])
+  @@index([lastLocationUpdatedAt])
+}
+
+// The people who deliver (Admin > Orders > Drivers, lib/drivers.ts). Each has a private link
+// (/driver/<token>) to their own list, where they mark orders delivered and the cash collected.
+// A new link replaces the old one; a driver who is turned off can't open theirs.
+model Driver {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  token     String   @unique
+  // The link stops working after this (lib/drivers.ts): a new link resets it, and the admin can make one any time.
+  tokenExpiresAt DateTime?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  orders    Order[]
+}
+
+// The store's own running costs for Reports > Profit (lib/expenses.ts): rent, salaries,
+// internet... A monthly cost counts every month from startsOn until endsOn (or for good); a
+// one-off counts on its day.
+model Expense {
+  id        String    @id @default(cuid())
+  name      String
+  amount    Int
+  currency  String    @default("USD")
+  monthly   Boolean   @default(true)
+  startsOn  DateTime  @db.Date
+  endsOn    DateTime? @db.Date
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  @@index([startsOn])
+}
+
+// A wholesale or bulk-order inquiry from the /wholesale form (Admin > Customers > Wholesale inquiries).
+model WholesaleInquiry {
+  id           String   @id @default(cuid())
+  businessName String
+  contactName  String
+  email        String
+  phone        String
+  city         String?
+  interest     String?
+  message      String?
+  // NEW until someone handles it: CONTACTED, WON or NOT_A_FIT (Admin > Customers > Wholesale inquiries).
+  status       String   @default("NEW")
+  handledAt    DateTime?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// Team chat (Admin › Team chat, docs/team-chat-2026-11.md): the staff's own messages. One "team" room
+// everyone on the staff can read, and one direct chat per pair of staff members. Kept 90 days.
+model StaffChannel {
+  id            String               @id @default(cuid())
+  // "team", or "dm:<userId>:<userId>" (the two ids sorted) for a direct chat.
+  key           String               @unique
+  kind          String               @default("team")
+  lastMessageAt DateTime?
+  createdAt     DateTime             @default(now())
+  messages      StaffMessage[]
+  members       StaffChannelMember[]
+}
+
+model StaffMessage {
+  id         String       @id @default(cuid())
+  channelId  String
+  channel    StaffChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  authorId   String
+  authorName String
+  text       String
+  // Deleted by its author or the owner: the text is cleared and "Message deleted" shows.
+  deletedAt  DateTime?
+  createdAt  DateTime     @default(now())
+
+  @@index([channelId, createdAt])
+  @@index([createdAt])
+}
+
+// Each person's place in a channel: read up to when, and whether its phone notifications are muted.
+// Direct chats have a row for both people from the start; the team room gets one when someone opens it.
+model StaffChannelMember {
+  channelId  String
+  channel    StaffChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  userId     String
+  lastReadAt DateTime     @default(now())
+  muted      Boolean      @default(false)
+
+  @@id([channelId, userId])
+  @@index([userId])
+}
+
+// ---- The shop's till: registers, shifts, cash and exchange rates (docs/pos-registers-2026-12.md) ----
+// Money: USD in cents, LBP in whole pounds. Statuses are plain strings so new ones need no enum migration.
+
+// A cash drawer at the counter. Its state (open, suspended, closed) is its current shift's.
+model PosRegister {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  // ACTIVE, or RETIRED (kept for history, no new shifts)
+  status    String     @default("ACTIVE")
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  shifts    PosShift[]
+}
+
+// One cashier's time at one register: opened with a counted float, closed with a counted drawer.
+model PosShift {
+  id                String            @id @default(cuid())
+  registerId        String
+  cashierId         String
+  terminalId        String
+  // OPEN, SUSPENDED or CLOSED
+  status            String            @default("OPEN")
+  // Set while the shift is not closed, empty after: one open shift per register and per cashier (unique).
+  registerOpenKey   String?           @unique
+  cashierOpenKey    String?           @unique
+  openedAt          DateTime          @default(now())
+  closedAt          DateTime?
+  openingUsd        Int
+  openingLbp        Int
+  openRate          Int?
+  expectedUsd       Int?
+  expectedLbp       Int?
+  countedUsd        Int?
+  countedLbp        Int?
+  closeRate         Int?
+  closeNote         String?
+  closedById        String?
+  closeApprovedById String?
+  lastActivityAt    DateTime          @default(now())
+  register          PosRegister       @relation(fields: [registerId], references: [id])
+  movements         PosCashMovement[]
+  @@index([registerId, openedAt])
+  @@index([cashierId, openedAt])
+  @@index([openedAt])
+}
+
+// Cash put into or taken out of a drawer during a shift. amount is signed: + into the drawer, - out of it.
+model PosCashMovement {
+  id           String   @id @default(cuid())
+  shiftId      String
+  // CASH_IN, CASH_OUT, PETTY_CASH, DEPOSIT, WITHDRAWAL or ADJUSTMENT
+  type         String
+  // USD (cents) or LBP (whole pounds)
+  currency     String
+  amount       Int
+  reason       String
+  cashierId    String
+  approvedById String?
+  createdAt    DateTime @default(now())
+  shift        PosShift @relation(fields: [shiftId], references: [id])
+  @@index([shiftId])
+}
+
+// The LBP-per-USD rate the shop uses, kept with its history. A sale locks the rate current when it is made.
+model PosExchangeRate {
+  id          String   @id @default(cuid())
+  lbpPerUsd   Int
+  effectiveAt DateTime @default(now())
+  setById     String
+  note        String?
+  createdAt   DateTime @default(now())
+  @@index([effectiveAt])
+}
+
+// A manager's approval PIN (hashed like a password), with a lockout after wrong tries.
+model PosManagerPin {
+  userId      String    @id
+  pinHash     String
+  failedCount Int       @default(0)
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+}
+
+// On-account sales (docs/pos-on-account-2026-12.md): a customer the shop lets take goods now and pay later. The
+// account holds the credit limit; the balance is the sum of its entries (what the customer owes, in cents).
+model CustomerAccount {
+  userId      String   @id
+  creditLimit Int      @default(0)
+  // Days the customer has to pay a sale on account or an invoice (docs/erp-receivables-2026-12.md); 0 = on receipt.
+  termsDays   Int      @default(30)
+  // No automatic overdue reminders for this customer (lib/receivables-reminders.ts); staff can still send one by hand.
+  remindersOff Boolean @default(false)
+  // No monthly statement email for this customer (lib/monthly-statements.ts).
+  statementsOff Boolean @default(false)
+  note        String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model CustomerAccountEntry {
+  id           String   @id @default(cuid())
+  userId       String
+  // CHARGE (a sale on account or an invoice), PAYMENT (money received), REFUND (a return put back on the account),
+  // ADJUSTMENT (a correction, or an invoice voided), WRITE_OFF (owed money the shop gave up on: a bad debt)
+  type         String
+  // + the customer owes more, - the customer owes less
+  amount       Int
+  currency     String
+  orderId      String?
+  returnId     String?
+  // An invoice's own charge, or the entry voiding it (prisma/models/receivables.prisma)
+  invoiceId    String?
+  // PAYMENT: CASH, CASH_LBP, CARD, BANK_TRANSFER
+  method       String?
+  lbp          Int?
+  rate         Int?
+  // A payment taken at the POS: the shift whose drawer it went into
+  shiftId      String?
+  actorId      String?
+  approvedById String?
+  note         String?
+  clientRef    String?  @unique
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([shiftId])
+  @@index([createdAt])
+  @@index([invoiceId])
+}
+
+// Void history (docs/pos-staff-voids-2026-12.md): items taken out of a sale before it was paid (a line removed, a
+// quantity lowered, the whole cart cleared, a held sale deleted). Nothing was charged; this is the record a manager
+// reads. The price is the product's own at the time, looked up on the server.
+model PosVoid {
+  id         String   @id @default(cuid())
+  cashierId  String
+  shiftId    String?
+  terminalId String?
+  // LINE_REMOVED, QTY_REDUCED, CART_CLEARED, HELD_DISCARDED
+  kind       String
+  productId  String?
+  variantId  String?
+  name       String
+  sku        String?
+  quantity   Int
+  unitPrice  Int
+  value      Int
+  currency   String
+  clientRef  String?  @unique
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([cashierId, createdAt])
+  @@index([shiftId])
+}
