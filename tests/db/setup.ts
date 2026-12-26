@@ -1,23 +1,15 @@
 import { after, before } from 'node:test'
-import pg from 'pg'
 import type { Company } from '@/lib/control/companies'
 import { migrateCompanyDatabase, migrateControl } from '../../scripts/lib/migrate'
+import { admin, stamp, urlOf } from '../../scripts/lib/test-databases'
 
 // Real databases for tests/db: a control database and one database for each company, all new for each test file and
-// removed afterwards. TEST_DATABASE_URL is a throwaway PostgreSQL server where databases may be created.
-export const server = process.env.TEST_DATABASE_URL || ''
-if (!/^postgres(ql)?:\/\/[^@]*@(127\.0\.0\.1|localhost|\[::1\])[:/]/.test(server)) throw new Error('tests/db needs TEST_DATABASE_URL: a throwaway PostgreSQL on this machine')
+// removed afterwards. See scripts/lib/test-databases.ts.
+export { admin }
 process.env.AUTH_SECRET ||= 'db-test-auth-secret-0123456789abcdef'
 process.env.DATA_ENCRYPTION_KEY ||= 'db-test-data-key-0123456789abcdef01'
 
-export const urlOf = (name: string) => { const u = new URL(server); u.pathname = `/${name}`; return u.href }
-export async function admin(sql: string, url = server) {
-  const client = new pg.Client({ connectionString: url })
-  await client.connect()
-  try { return (await client.query(sql)).rows } finally { await client.end() }
-}
 const made: string[] = []
-export const stamp = `t${Date.now().toString(36)}${process.pid}`
 export async function emptyDatabase(label: string) { const name = `${stamp}_${label}`; await admin(`CREATE DATABASE ${name}`); made.push(name); return urlOf(name) }
 
 export type World = { a: Company; b: Company }

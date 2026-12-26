@@ -13,6 +13,7 @@
     "lint": "oxlint",
     "test": "tsx --test \"tests/*.test.ts\"",
     "test:db": "tsx --test \"tests/db/*.dbtest.ts\"",
+    "e2e": "tsx scripts/e2e/phase1.ts",
     "backend:audit": "node scripts/backend-audit.mjs",
     "brand:check": "node scripts/brand-check.mjs",
     "i18n:check": "tsx scripts/i18n-check.ts",
