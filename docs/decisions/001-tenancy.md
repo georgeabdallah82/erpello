@@ -1,6 +1,6 @@
 # Decision 001: how each company's data is kept separate
 
-**Status: waiting for approval.** Written 26 December 2026. Prices and limits were read from the official Neon and Cloudflare pages that day (links at the end).
+**Status: approved on 26 December 2026.** Prices and limits were read from the official Neon and Cloudflare pages that day (links at the end).
 
 ## Recommendation
 
@@ -112,3 +112,16 @@ From Phase 1, automatic tests run with two companies, using the same record numb
 - Workers limits: https://developers.cloudflare.com/workers/platform/limits/
 - Workers prices: https://developers.cloudflare.com/workers/platform/pricing/
 - Hyperdrive limits: https://developers.cloudflare.com/hyperdrive/platform/limits/
+
+## Result of the trial (26 December 2026)
+
+Run in a local Workers runtime with 30 company databases on PostgreSQL:
+
+| Tried | Result |
+|---|---|
+| 300 requests over 30 companies, 20 at once | All answered, none from the wrong company |
+| The same without a transaction lock | 76 of 100 hung, so each company has its own lock (`lib/prisma.ts`) |
+| Memory | About 2 MB for each company in use. At most 6 are kept; the rest are closed. Stays flat after 100 companies |
+| A new connection for each sign-in query | Hung under load, so each request has one small pool (`lib/control/db.ts`) |
+
+**Not measured: Neon itself.** There was no Neon account to test with. Two things to check on the first real deploy: how long a company that has been quiet waits for its database to wake, and the same load test over Neon's own connection, which is a different path in the code from the one tested here.

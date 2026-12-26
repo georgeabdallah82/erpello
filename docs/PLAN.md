@@ -1,6 +1,6 @@
 # Erpello: the plan (Phase 0)
 
-**Status: waiting for your approval.** No app code has been written.
+**Status: approved on 26 December 2026.**
 
 Source studied: `ecommerce-pro`, commit `20c590df`, read only. Nothing was pushed, changed or deployed there, and none of its live services were contacted.
 
