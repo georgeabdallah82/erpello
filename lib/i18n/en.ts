@@ -69,6 +69,7 @@ export const en = {
   'role.SUPER_ADMIN': 'Admin', 'role.SUPER_ADMIN.body': 'Everything, including people and roles.', 'role.ADMIN': 'Deputy admin', 'role.ADMIN.body': 'Everything except people, company settings and approval rules.', 'role.MANAGER': 'Manager', 'role.MANAGER.body': 'Daily work: orders, stock, customers. Sees the books but not salaries.',
   'role.SUPPORT': 'Sales support', 'role.SUPPORT.body': 'Orders, returns and customers.', 'role.EDITOR': 'Product editor', 'role.EDITOR.body': 'Products, categories and pictures.',
 
+  'activity.everyone': 'Everyone in the company', 'activity.byErpello': 'Changes made here by Erpello: {count}.', 'activity.byErpello.see': 'See them',
   'activity.title': 'Activity log', 'activity.intro': 'Who changed what, and when.', 'activity.who': 'Who', 'activity.what': 'What', 'activity.person': 'Person', 'activity.empty': 'Nothing recorded yet.', 'activity.page': 'Page {page} of {pages}',
   'action.user.signed_in': 'Signed in', 'action.user.two_step_on': 'Turned on 2-step login', 'action.user.backup_code_used': 'Used a backup code', 'action.user.backup_codes_new': 'Made new backup codes', 'action.user.password_changed': 'Changed their password',
   'action.user.confirmed': 'Confirmed it was them', 'action.user.created': 'Added a person', 'action.user.updated': 'Changed a person', 'action.user.turned_off': 'Turned a person off', 'action.user.turned_on': 'Turned a person on', 'action.user.role_changed': 'Changed a person’s role',

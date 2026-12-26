@@ -71,6 +71,7 @@ export const ar: Record<MessageKey, string> = {
   'role.SUPER_ADMIN': 'مدير النظام', 'role.SUPER_ADMIN.body': 'كل شيء، بما في ذلك الأشخاص والأدوار.', 'role.ADMIN': 'نائب مدير النظام', 'role.ADMIN.body': 'كل شيء ما عدا الأشخاص وإعدادات الشركة وقواعد الموافقة.', 'role.MANAGER': 'مدير', 'role.MANAGER.body': 'العمل اليومي: الطلبات والمخزون والعملاء. يرى الدفاتر ولا يرى الرواتب.',
   'role.SUPPORT': 'دعم المبيعات', 'role.SUPPORT.body': 'الطلبات والمرتجعات والعملاء.', 'role.EDITOR': 'محرر المنتجات', 'role.EDITOR.body': 'المنتجات والفئات والصور.',
 
+  'activity.everyone': 'كل من في الشركة', 'activity.byErpello': 'تغييرات أجراها Erpello هنا: {count}.', 'activity.byErpello.see': 'عرضها',
   'activity.title': 'سجل النشاط', 'activity.intro': 'من غيّر ماذا ومتى.', 'activity.who': 'من', 'activity.what': 'ماذا', 'activity.person': 'الشخص', 'activity.empty': 'لا شيء مسجل بعد.', 'activity.page': 'صفحة {page} من {pages}',
   'action.user.signed_in': 'سجّل الدخول', 'action.user.two_step_on': 'فعّل الدخول بخطوتين', 'action.user.backup_code_used': 'استخدم رمزاً احتياطياً', 'action.user.backup_codes_new': 'أنشأ رموزاً احتياطية جديدة', 'action.user.password_changed': 'غيّر كلمة المرور',
   'action.user.confirmed': 'أكّد هويته', 'action.user.created': 'أضاف شخصاً', 'action.user.updated': 'عدّل بيانات شخص', 'action.user.turned_off': 'أوقف شخصاً', 'action.user.turned_on': 'فعّل شخصاً', 'action.user.role_changed': 'غيّر دور شخص',

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { timeStep, totpAt } from '@/lib/two-step'
+import { admin } from '../lib/test-databases'
 
 // The admin page of whoever runs Erpello: signing in, adding a company by itself, turning one off, and staying apart
 // from every company's people.
@@ -57,8 +58,10 @@ export async function operatorChecks({ BASE, browser, check, shot, controlUrl, u
     await page.getByRole('button', { name: 'Add a person' }).click(); await page.getByLabel('Name').fill('Sami'); await page.getByLabel('Email').fill('sami@bakery.example'); await page.getByLabel('Role', { exact: true }).selectOption({ label: 'Admin' }); await page.getByRole('button', { name: 'Add and make a link' }).click()
     await page.getByTestId('link').waitFor(); await page.getByRole('button', { name: 'Close' }).click(); await page.getByRole('row').filter({ hasText: 'sami@bakery.example' }).waitFor()
     // The client's admin: the same power over their own people, none over Erpello, and the visit is in their log.
-    await door.goto(`${BASE}/admin/activity`); await door.getByRole('row').filter({ hasText: 'Erpello opened this company' }).waitFor(); await door.getByRole('row').filter({ hasText: 'Added a person' }).filter({ hasText: 'Sami' }).waitFor(); assert.ok(!(await door.content()).includes('boss@'))
-    const id = await door.locator('#who option', { hasText: 'Erpello' }).getAttribute('value')
+    // The log opens on their own people; Erpello's changes are one click away.
+    await door.goto(`${BASE}/admin/activity`); await door.getByRole('row').filter({ hasText: 'Signed in' }).first().waitFor(); assert.equal(await door.getByRole('row').filter({ hasText: 'Erpello opened this company' }).count(), 0); assert.equal(await door.getByRole('row').filter({ hasText: 'Sami' }).count(), 0)
+    await door.getByRole('link', { name: 'See them' }).click(); await door.getByRole('row').filter({ hasText: 'Erpello opened this company' }).waitFor(); await door.getByRole('row').filter({ hasText: 'Added a person' }).filter({ hasText: 'Sami' }).waitFor(); assert.ok(!(await door.content()).includes('boss@'))
+    const [{ id }] = await admin(`SELECT id FROM operator_account WHERE email = 'boss@erpello.example'`, controlUrl)
     for (const [path, method, body] of [['users', 'PATCH', { id, isActive: false }], ['users', 'PATCH', { id, role: 'EDITOR' }], ['users/link', 'POST', { id, kind: 'join' }]] as const) assert.ok([403, 404].includes(await door.evaluate(([p, m, b]: any) => fetch(`/api/admin/${p}`, { method: m, headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.status), [path, method, body])), path)
     await door.goto(`${BASE}/admin/users`); await door.getByRole('button', { name: 'Add a person' }).click(); await door.getByLabel('Name').fill('Zeina'); await door.getByLabel('Email').fill('zeina@bakery.example'); assert.equal(await door.getByLabel('Role', { exact: true }).getByRole('option', { name: /Erpello/ }).count(), 0)
     assert.deepEqual(await door.evaluate(() => Promise.all(['companies', 'companies/open', 'companies/modules'].map((p, i) => fetch(`/api/operator/${p}`, { method: i === 2 ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(r => r.status)))), [401, 401, 401]); await owner.close()
