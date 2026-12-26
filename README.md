@@ -7,4 +7,4 @@ An ERP for small and medium businesses: sales, stock, buying, accounting and pay
 - Why it is built this way: [docs/decisions](docs/decisions)
 - Rules for working on it: [CLAUDE.md](CLAUDE.md)
 
-Finished: Phase 1, the foundation. No sales, stock or accounting screens yet.
+Finished: Phase 1, the foundation. From Phase 2: products, spreadsheets, locations, transfers and stock takes. No buying, sales or accounting screens yet.

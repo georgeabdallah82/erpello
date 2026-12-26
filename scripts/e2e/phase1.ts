@@ -9,6 +9,7 @@ import { admin, stamp, urlOf } from '../lib/test-databases'
 import { operatorChecks } from './operator'
 import { readTable } from '@/lib/table-file'
 import { PRODUCT_PAGES, productChecks } from './products'
+import { STOCK_PAGES, stockChecks } from './stock'
 
 // Drives the built Worker the way people use it: two companies, a real browser, a real PostgreSQL. Run
 // `npm run build:cloudflare` first.   TEST_DATABASE_URL=postgresql://... npm run e2e   (SHOTS=folder saves pictures)
@@ -122,24 +123,25 @@ async function main() {
       assert.equal((await maya.join(supportLink)).status, 410, 'a link works once')
       await maya.signIn()
       assert.match((await maya.ok('/admin')).text, /Maya Saad/)
-      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
+      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import', ...STOCK_PAGES, '/admin/transfers/new']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
       assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/import', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/export')).status, 403)
       assert.equal((await maya.send('/api/admin/company', 'PATCH', { name: 'X', country: 'LB', timeZone: 'Asia/Beirut' })).status, 403)
       assert.equal((await maya.send('/api/admin/users', 'POST', { name: 'X', email: 'x@x.example', role: 'SUPER_ADMIN' })).status, 403)
     })
     const products = await productChecks({ BASE, page, check, shot, sql: query => admin(query, urlOf(names[1])) })
-    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES]
+    const stock = await stockChecks({ BASE, page, password: PASSWORD, product: products.id, check, shot, sql: query => admin(query, urlOf(names[1])) }), ONE: Record<string, string> = { product: products.path, ...stock.pages }
+    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       for (const lang of ['en', 'ar']) {
         await context.addCookies([{ name: 'erpello_lang', value: lang, url: BASE }])
         for (const width of [1280, 390]) {
           await page.setViewportSize({ width, height: 860 })
-          for (const path of [...PAGES, products.path]) {
+          for (const path of [...PAGES, ...Object.values(ONE)]) {
             await page.goto(BASE + path); await page.locator('h1').waitFor()
             assert.equal(await page.locator('html').getAttribute('dir'), lang === 'ar' ? 'rtl' : 'ltr')
             const over = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
             assert.ok(over <= 0, `${path} ${lang} ${width}: ${over}px too wide`)
-            if (lang === 'ar' || width === 390) await shot(`${lang}-${width}${path === products.path ? '-product' : path.replaceAll('/', '-')}`)
+            if (lang === 'ar' || width === 390) await shot(`${lang}-${width}${Object.keys(ONE).filter(k => ONE[k] === path).map(k => `-${k}`)[0] ?? path.replaceAll('/', '-')}`)
           }
         }
       }
@@ -147,9 +149,9 @@ async function main() {
       await context.addCookies([{ name: 'erpello_lang', value: 'en', url: BASE }]); await page.setViewportSize({ width: 1280, height: 860 })
     })
     await check('no error in the browser on any page', async () => {
-      // Refused on purpose (409): a name and a code already taken, and an import after someone else's change. Exactly those.
+      // Refused on purpose (409): a name and a code already taken, an import after someone else's change, more sent than there is, and a count of what changed meanwhile. Exactly those.
       const taken = problems.filter(p => /status of 409/.test(p))
-      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
+      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import', 'transfers', 'stock']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
     })
 
     // ---- One company against the other ----
@@ -161,7 +163,7 @@ async function main() {
       await omar.join(joinB); await omar.signIn(); await omar.confirm()
       for (const path of [...PAGES, `/admin/activity?who=${ranaId}`, `/admin?company=${idA}`]) {
         const { text } = await omar.ok(path)
-        for (const secret of [A.name, 'Rana', 'Maya', 'cedar', '123456-601', 'Hamra', 'Cashier', 'Koura', 'Pantry', 'Harvest', ranaId, idA, logoA]) assert.ok(path.includes(secret) /* he typed it himself */ || !text.includes(secret), `${path} shows ${secret}`)
+        for (const secret of [A.name, 'Rana', 'Maya', 'cedar', '123456-601', 'Hamra', 'Cashier', 'Koura', 'Pantry', 'Harvest', 'Dora', 'TR-0', 'ST-0', ranaId, idA, logoA]) assert.ok(path.includes(secret) /* he typed it himself */ || !text.includes(secret), `${path} shows ${secret}`)
         assert.match(text, /Jasmine Foods/)
       }
       for (const path of [logoA, `companies/${idA}/${logoA}`, `../${idA}/${logoA}`, `..%2F${idA}%2F${logoA}`]) assert.ok([404, 400].includes((await omar.send(`/api/files/${path}`)).status), path)
@@ -171,12 +173,18 @@ async function main() {
       assert.equal((await omar.send('/api/admin/login/company', 'POST', { id: idA })).status, 401)
       // Products: page, photo, and every way to change one.
       assert.equal((await omar.send(products.path)).status, 404); assert.ok(!(await omar.send(products.path)).text.includes('Koura'))
+      for (const path of Object.values(ONE)) assert.equal((await omar.send(path)).status, 404, path)
       assert.equal((await omar.send(`/api/files/${products.photo}`)).status, 404)
+      const [transferId, takeId] = [stock.transfer, stock.take].map(p => p.split('/').at(-1)), item = { productId: products.id, locationId: stock.location }
+      assert.deepEqual((await omar.ok(`/api/admin/stock/find?q=koura&location=${stock.location}`)).data.items, []); assert.equal((await omar.send(`/api/admin/stock-takes/${takeId}/sheet`)).status, 404)
       const whole = { name: 'X', sku: 'X', basePrice: 1, status: 'ACTIVE' }
       for (const [path, method, body, status] of [
         [`/api/admin/products/${products.id}`, 'PATCH', { ...whole, updatedAt: '' }, 404], [`/api/admin/products/${products.id}`, 'DELETE', undefined, 404], [`/api/admin/products/${products.id}/duplicate`, 'POST', undefined, 404],
         ['/api/admin/products', 'POST', { ...whole, categoryIds: [products.category] }, 409], ['/api/admin/products/prices', 'POST', { scope: { type: 'category', value: products.category }, change: { mode: 'set', value: 1 } }, 400], ['/api/admin/products/prices', 'POST', { action: 'undo' }, 400],
         ['/api/admin/categories', 'PATCH', { id: products.category, name: 'X' }, 404], ['/api/admin/categories', 'DELETE', { id: products.category }, 404], ['/api/admin/custom-fields', 'PATCH', { id: products.field, name: 'X' }, 404], ['/api/admin/custom-fields', 'DELETE', { id: products.field }, 404],
+        ['/api/admin/locations', 'PATCH', { id: stock.location, name: 'X' }, 404], ['/api/admin/locations', 'DELETE', { id: stock.location }, 404], ['/api/admin/stock', 'POST', { ...item, kind: 'add', quantity: 1, reason: 'mine now' }, 400], ['/api/admin/stock', 'PATCH', { ...item, level: 1 }, 400],
+        ['/api/admin/transfers', 'POST', { fromId: stock.location, toId: 'x', lines: [{ productId: products.id, quantity: 1 }] }, 400], ...['send', 'receive', 'cancel'].map(action => [`/api/admin/transfers/${transferId}`, 'PATCH', { action }, 404] as const),
+        ['/api/admin/stock-takes', 'POST', { locationId: stock.location }, 400], ...['remove', 'cancel'].map(action => [`/api/admin/stock-takes/${takeId}`, 'PATCH', { action }, 404] as const), [`/api/admin/stock-takes/${takeId}`, 'PATCH', { action: 'count', ...item, counted: 1 }, 404],
       ] as const) assert.equal((await omar.send(path, method, body)).status, status, `${method} ${path}`)
       // B's export holds nothing of A, also when it asks for A's category; B's import of A's SKU finds no product.
       const cookie = `erpello_session=${omar.cookies.get('erpello_session')}`
