@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client'
 export const PRODUCT_HISTORY = ['CustomerInvoiceLine', 'CustomerQuoteLine', 'DraftOrderItem', 'FulfillmentLine', 'InventoryTransferItem', 'OrderEditItem', 'OrderItem', 'PosVoid', 'PriceListItem', 'PurchaseOrderItem', 'PurchaseReceiptLine', 'RepeatInvoiceLine', 'ReturnItem', 'StockBatch', 'SupplierBillLine', 'SupplierReturnLine'] as const
 export const VARIANT_HISTORY = ['DraftOrderItem', 'FulfillmentLine', 'InventoryTransferItem', 'OrderEditItem', 'OrderItem', 'PosVoid', 'PurchaseOrderItem', 'PurchaseReceiptLine', 'ReturnItem', 'StockBatch', 'SupplierBillLine', 'SupplierReturnLine'] as const
 // Part of the product itself (they go with it), or a log that keeps its own copy.
-export const PRODUCT_OWN = ['CollectionProduct', 'InventoryItem', 'ProductCostChange', 'ProductImage', 'ProductTag', 'ProductVariant'] as const
+export const PRODUCT_OWN = ['CollectionProduct', 'InventoryItem', 'ProductCostChange', 'ProductImage', 'ProductPack', 'ProductTag', 'ProductVariant'] as const
 
 type Tx = Pick<Prisma.TransactionClient, '$queryRaw'>
 async function used(tx: Tx, column: 'productId' | 'variantId', tables: readonly string[], ids: string[]): Promise<Set<string>> {

@@ -39,7 +39,8 @@ async function makePlan(tx: Tx, table: Table, options: Options) {
 export const previewImport = (table: Table, options: Options) => makePlan(db, table, options)
 
 const chunks = <T,>(list: T[], size = 500) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size))
-const own = ({ photos: _p, tags: _t, categoryIds: _c, fields: _f, variants: _v, ...columns }: ProductInput) => columns
+// The file has no packs: a product keeps the ones it has.
+const own = ({ packs: _k, photos: _p, tags: _t, categoryIds: _c, fields: _f, variants: _v, ...columns }: ProductInput) => columns
 const newId = () => crypto.randomUUID()
 
 // All or nothing, in a few large steps: one by one, a long file takes minutes over the internet.

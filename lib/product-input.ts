@@ -1,4 +1,5 @@
 import { MAX_CENTS } from '@/lib/money'
+import { MAX_PACKS, MAX_PACK_SIZE, type Pack } from '@/lib/packs'
 import { userError } from '@/lib/user-error'
 import { optionKey, type Option } from '@/lib/variant-plan'
 
@@ -15,7 +16,7 @@ export type ProductInput = {
   name: string; sku: string; barcode: string | null; description: string | null; brand: string | null; vendor: string | null; productType: string | null
   basePrice: number; compareAtPrice: number | null; costPrice: number | null; status: ProductStatus
   weight: number | null; weightUnit: string | null; taxable: boolean; trackInventory: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
-  photos: string[]; tags: string[]; categoryIds: string[]; fields: { definitionId: string; value: string }[]; variants: VariantInput[]
+  photos: string[]; tags: string[]; categoryIds: string[]; fields: { definitionId: string; value: string }[]; variants: VariantInput[]; packs: Pack[]
 }
 
 const text = (value: unknown, max: number) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '').trim().slice(0, max)
@@ -56,6 +57,14 @@ export function readProduct(raw: unknown): ProductInput {
   // Every size and colour answers the same questions, and no two give the same answers.
   if (new Set(variants.map(v => Object.keys(v.options).sort().join('|'))).size > 1 || new Set(variants.map(v => optionKey(v.options).toLowerCase())).size < variants.length) throw userError('products.err.options')
   const barcode = optional(b.barcode, 120)
+  if (list(b.packs).length > MAX_PACKS) throw userError('packs.err.tooMany', 400, undefined, { max: MAX_PACKS })
+  const packs = list(b.packs).map((p: any): Pack => {
+    const packName = text(p?.name, 40).replace(/\s+/g, ' '), size = p?.size
+    if (!packName) throw userError('packs.err.name')
+    if (!Number.isInteger(size) || size < 2 || size > MAX_PACK_SIZE) throw userError('packs.err.size', 400, undefined, { name: packName, max: MAX_PACK_SIZE })
+    return { name: packName, size }
+  }).sort((a, b) => a.size - b.size)
+  if (new Set(packs.map(p => p.name.toLowerCase())).size < packs.length) throw userError('packs.err.twice')
   // One code, one item: a scan must never find two things. An item's own barcode may equal its own SKU.
   const seen = new Set<string>()
   for (const item of [{ sku, barcode }, ...variants]) for (const code of unique([item.sku, item.barcode ?? ''])) {
@@ -68,6 +77,6 @@ export function readProduct(raw: unknown): ProductInput {
     weight, weightUnit: weight === null ? null : WEIGHT_UNITS.find(u => u === b.weightUnit) ?? 'kg',
     taxable: b.taxable !== false, trackInventory: b.trackInventory !== false, continueSellingWhenOutOfStock: b.continueSellingWhenOutOfStock === true, requiresShipping: b.requiresShipping !== false,
     photos, tags: unique(list(b.tags).map(t => text(t, 80))).slice(0, 100), categoryIds: unique(list(b.categoryIds).map(c => text(c, 64))).slice(0, 200),
-    fields: list(b.fields).slice(0, 200).map((f: any) => ({ definitionId: text(f?.definitionId, 64), value: text(f?.value, 2000) })).filter(f => f.definitionId && f.value), variants,
+    fields: list(b.fields).slice(0, 200).map((f: any) => ({ definitionId: text(f?.definitionId, 64), value: text(f?.value, 2000) })).filter(f => f.definitionId && f.value), variants, packs,
   }
 }

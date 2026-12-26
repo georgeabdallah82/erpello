@@ -6,6 +6,7 @@ import { MoneyInput, NumInput } from '@/components/num-input'
 import { useSend } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
 import { formatMoney } from '@/lib/money'
+import { nextShare } from '@/lib/packs'
 import { PAYMENT_METHODS, REFUND_METHODS, returnVat, type PaymentMethod } from '@/lib/payables'
 
 const Problem = ({ text }: { text: string }) => text ? <p className="note note-bad" role="alert">{text}</p> : null
@@ -37,13 +38,13 @@ export function VoidButton({ url, name, body }: { url: string; name: string; bod
       <Problem text={error} /><div className="row"><button className="btn btn-danger" disabled={busy}>{t('bills.void')}</button><button type="button" className="btn" onClick={() => setReason(null)}>{t('common.cancel')}</button></div></form></Dialog>}{confirm}</>
 }
 
-type Line = { id: string; description: string; unitCost: number; left: number }
+type Line = { id: string; description: string; unitCost: number; quantity: number; total: number; left: number }
 // Goods that go back to the supplier. `place`: the location they leave, or null when no stock moves.
 export function ReturnGoods({ bill, lines, place }: { bill: { id: string; total: number; vatAmount: number; vatReturned: number }; lines: Line[]; place: string | null }) {
   const { t, locale } = useI18n(), router = useRouter(), { run, busy } = useSend(), [error, setError] = useState('')
   const [form, setForm] = useState<{ clientRef: string; counts: Record<string, number>; reason: string; refund: number; method: string } | null>(null)
   const set = (next: object) => { setError(''); setForm(f => f && { ...f, ...next }) }
-  const goods = form ? lines.reduce((n, l) => n + (form.counts[l.id] ?? 0) * l.unitCost, 0) : 0, vat = returnVat({ billTotal: bill.total, billVat: bill.vatAmount, vatReturned: bill.vatReturned, goods })
+  const goods = form ? lines.reduce((n, l) => n + nextShare(l.total, l.quantity - l.left, Math.min(form.counts[l.id] ?? 0, l.left), l.quantity), 0) : 0, vat = returnVat({ billTotal: bill.total, billVat: bill.vatAmount, vatReturned: bill.vatReturned, goods })
   const save = async (e: React.FormEvent) => { e.preventDefault(); const res = await run(`/api/admin/bills/${bill.id}`, 'PATCH', { action: 'return', clientRef: form!.clientRef, reason: form!.reason, lines: lines.map(l => ({ id: l.id, quantity: form!.counts[l.id] ?? 0 })), refundAmount: form!.refund, refundMethod: form!.method }); if (res.ok) { setForm(null); router.refresh() } else setError(res.error ?? '') }
   return <><button type="button" className="btn" onClick={() => { setError(''); setForm({ clientRef: crypto.randomUUID(), counts: {}, reason: '', refund: 0, method: 'CASH' }) }}>{t('bills.return')}</button>
     {form && <Dialog title={t('bills.return')} onClose={() => setForm(null)}><form className="stack" onSubmit={save}><p>{place ? t('bills.return.stock', { place }) : t('bills.return.noStock')}</p>

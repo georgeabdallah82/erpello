@@ -1,6 +1,7 @@
 import { addBatches, companyToday, day, readDay, readLot } from '@/lib/batches'
 import { averageIn, holdProducts } from '@/lib/costs'
 import { getCompanyProfile } from '@/lib/company/profile'
+import { nextShare, share, type Pack } from '@/lib/packs'
 import { billForDelivery, holdSupplier } from '@/lib/payables-server'
 import { db } from '@/lib/prisma'
 import { TIMES, moveStock, nextNumber, openLocation, readQuantity, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
@@ -15,7 +16,8 @@ export const MAX_LINES = 500
 export const MAX_TOTAL = 1_000_000_000 // 10,000,000.00
 export const receiptRef = (id: string) => `purchase:${id}`
 export const vatOn = (goods: number, bps: number) => Math.round(goods * bps / 10_000)
-export type Line = Unit & { quantity: number; unitCost: number | null }
+// `quantity` is always in pieces and `unitCost` for one of them. Bought in packs, the line has its own exact total.
+export type Line = Unit & { quantity: number; unitCost: number | null; pack?: Pack; total?: number }
 
 export function readLines(raw: unknown): Line[] {
   if (!Array.isArray(raw)) throw userError('error.invalid')
@@ -23,16 +25,21 @@ export function readLines(raw: unknown): Line[] {
   const lines = raw.map(x => {
     const unitCost = (x as { unitCost?: unknown })?.unitCost ?? null
     if (unitCost !== null && (!Number.isInteger(unitCost) || (unitCost as number) < 0 || (unitCost as number) > MAX_TOTAL)) throw userError('purchases.err.cost')
-    return { ...readUnit(x), quantity: readQuantity((x as { quantity?: unknown })?.quantity), unitCost: unitCost as number | null }
+    // With a pack, the page sends how many packs, and the price of one.
+    const quantity = readQuantity((x as { quantity?: unknown })?.quantity), sent = (x as { pack?: { name?: unknown; size?: unknown } | null })?.pack
+    if (!sent) return { ...readUnit(x), quantity, unitCost: unitCost as number | null }
+    const pack = { name: String(sent.name ?? ''), size: readQuantity(sent.size, 2) }, total = quantity * ((unitCost as number | null) ?? 0)
+    return { ...readUnit(x), quantity: readQuantity(quantity * pack.size), unitCost: unitCost === null ? null : share(total, 1, quantity * pack.size), pack, total }
   })
   if (!lines.length) throw userError('purchases.err.empty')
   if (new Set(lines.map(unitKey)).size !== lines.length) throw userError('purchases.err.twice')
   if (goodsTotal(lines) > MAX_TOTAL) throw userError('purchases.err.total')
   return lines
 }
-export const lineCost = (l: { quantity: number; unitCost: number | null }) => l.quantity * (l.unitCost ?? 0)
-export const goodsTotal = (lines: { quantity: number; unitCost: number | null }[]) => lines.reduce((n, l) => n + lineCost(l), 0)
-export const addItems = (tx: Tx, purchaseOrderId: string, lines: Line[]) => tx.purchaseOrderItem.createMany({ data: lines.map(l => ({ purchaseOrderId, productId: l.productId, variantId: l.variantId, quantityOrdered: l.quantity, unitCost: l.unitCost, totalCost: lineCost(l) })) })
+type Costed = { quantity: number; unitCost: number | null; total?: number }
+export const lineCost = (l: Costed) => l.total ?? l.quantity * (l.unitCost ?? 0)
+export const goodsTotal = (lines: Costed[]) => lines.reduce((n, l) => n + lineCost(l), 0)
+export const addItems = (tx: Tx, purchaseOrderId: string, lines: Line[]) => tx.purchaseOrderItem.createMany({ data: lines.map(l => ({ purchaseOrderId, productId: l.productId, variantId: l.variantId, quantityOrdered: l.quantity, unitCost: l.unitCost, totalCost: lineCost(l), packName: l.pack?.name ?? null, packSize: l.pack?.size ?? null })) })
 
 type Status = 'DRAFT' | 'ORDERED' | 'PARTIALLY_RECEIVED'
 async function held(tx: Tx, id: string, seen: unknown, statuses: Status[]) {
@@ -46,10 +53,13 @@ async function held(tx: Tx, id: string, seen: unknown, statuses: Status[]) {
 export async function saveOrder(actorId: string, id: string | null, input: { supplierId?: unknown; locationId?: unknown; vatPercent?: unknown; expectedOn?: unknown; notes?: unknown; lines?: unknown; seen?: unknown }) {
   const lines = readLines(input.lines), vatBps = readVatPercent(input.vatPercent), expectedOn = readDay(input.expectedOn), notes = String(input.notes ?? '').trim().slice(0, 500) || null
   return db.$transaction(async tx => {
-    if (id) await held(tx, id, input.seen, ['DRAFT'])
+    const before = id ? await held(tx, id, input.seen, ['DRAFT']) : null
     const supplier = input.supplierId ? await openSupplier(tx, input.supplierId) : null, location = await openLocation(tx, input.locationId)
     // Says now, not on delivery day, when an item can't have stock.
     await shelves(tx, location.id, lines)
+    // A pack is one the product has, or the one this draft already had.
+    const packed = lines.filter(l => l.pack), packs = packed.length ? await tx.productPack.findMany({ where: { productId: { in: packed.map(l => l.productId) } } }) : []
+    for (const l of packed) if (![...packs, ...(before?.items ?? []).map(i => ({ productId: i.productId, name: i.packName, size: i.packSize }))].some(p => p.productId === l.productId && p.name === l.pack!.name && p.size === l.pack!.size)) throw userError('packs.err.gone', 409, undefined, { name: l.pack!.name })
     const data = { supplierId: supplier?.id ?? null, locationId: location.id, vatBps, expectedOn, notes, totalCost: goodsTotal(lines) }
     if (id) await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId: id } })
     const order = id ? await tx.purchaseOrder.update({ where: { id }, data }) : await tx.purchaseOrder.create({ data: { ...data, createdById: actorId, number: await nextNumber(tx, 'purchaseOrder', 'PO') } })
@@ -94,13 +104,13 @@ export async function receiveOrder(actorId: string, id: string, input: { lines?:
       const item = order.items.find(i => i.id === g.itemId)
       if (!item) throw userError('purchases.err.changed', 409)
       if (g.quantity > item.quantityOrdered - item.quantityReceived) throw userError('purchases.err.more')
-      return { ...g, productId: item.productId, variantId: item.variantId, unitCost: item.unitCost! }
+      return { ...g, productId: item.productId, variantId: item.variantId, unitCost: item.unitCost!, total: nextShare(item.totalCost, item.quantityReceived, g.quantity, item.quantityOrdered) }
     })
     const month = day(receivedOn).slice(0, 7)
     if (await tx.accountingPeriodClose.findUnique({ where: { month } })) throw userError('purchases.err.closed', 409, undefined, { month })
     const goods = goodsTotal(lines), receipt = await tx.purchaseReceipt.create({ data: { number: await nextNumber(tx, 'purchaseReceipt', 'GR'), purchaseOrderId: id, receivedOn, reference, goodsTotal: goods, vatBps: order.vatBps, vatAmount: vatOn(goods, order.vatBps), createdById: actorId } })
     // The database adds each line to what the order has received, and refuses more than was ordered.
-    await tx.purchaseReceiptLine.createMany({ data: lines.map(l => ({ receiptId: receipt.id, orderItemId: l.itemId, productId: l.productId, variantId: l.variantId, quantity: l.quantity, unitCost: l.unitCost, lot: l.lot, expiresOn: l.expiresOn })) })
+    await tx.purchaseReceiptLine.createMany({ data: lines.map(l => ({ receiptId: receipt.id, orderItemId: l.itemId, productId: l.productId, variantId: l.variantId, quantity: l.quantity, unitCost: l.unitCost, total: l.total, lot: l.lot, expiresOn: l.expiresOn })) })
     const shelf = await shelves(tx, location.id, lines), at = (l: Unit) => shelf.get(unitKey(l))!
     await moveStock(tx, { type: 'RECEIPT', reason: null, referenceId: receiptRef(receipt.id), actorId, costed: false }, lines.map(l => ({ inventoryId: at(l), delta: l.quantity, unitCost: l.unitCost })))
     await averageIn(tx, receipt.number, lines)

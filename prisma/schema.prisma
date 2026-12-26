@@ -201,6 +201,7 @@ model Product {
   orderItems         OrderItem[]
   inventory          InventoryItem[]
   tags               ProductTag[]
+  packs              ProductPack[]
   collections        CollectionProduct[]
   metafields         MetafieldValue[]
   supplier           Supplier?            @relation(fields: [vendor], references: [name], onDelete: Restrict)
@@ -271,6 +272,16 @@ model InventoryMovement {
   createdAt      DateTime              @default(now())
   inventory      InventoryItem         @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
   @@index([inventoryId, createdAt])
+}
+
+// A box, carton or pallet of a product: another way to say how many pieces.
+model ProductPack {
+  id        String  @id @default(cuid())
+  productId String
+  name      String
+  size      Int
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  @@unique([productId, name])
 }
 
 model ProductTag {

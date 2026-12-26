@@ -2,13 +2,13 @@ import { reply, route } from '@/lib/api'
 import { audit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth'
 import { saveOrder } from '@/lib/purchase-orders'
-import { costOf, draftOrders } from '@/lib/reorder'
+import { draftOrders, suggestion } from '@/lib/reorder'
 import { readUnit } from '@/lib/stock'
 
-// What to suggest as the cost of an item (?productId, ?variantId).
+// What to suggest as the cost of an item, and the packs it comes in (?productId, ?variantId).
 export const GET = route(async req => {
   await requirePermission('purchaseOrders.manage')
-  return reply({ unitCost: await costOf(readUnit(Object.fromEntries(new URL(req.url).searchParams))) })
+  return reply(await suggestion(readUnit(Object.fromEntries(new URL(req.url).searchParams))))
 })
 // { action: 'reorder', lines } makes one draft for each supplier; anything else is one new draft.
 export const POST = route(async req => {

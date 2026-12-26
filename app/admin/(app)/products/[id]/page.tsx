@@ -12,7 +12,7 @@ export async function generateMetadata() { return { title: (await getI18n()).t('
 export default async function ProductPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await pageUser('products.view')
   if (!user) return <Denied />
-  const p = await db.product.findUnique({ where: { id: (await params).id }, include: { images: { orderBy: { sortOrder: 'asc' } }, variants: { orderBy: { id: 'asc' } }, tags: true, collections: true, metafields: true } })
+  const p = await db.product.findUnique({ where: { id: (await params).id }, include: { images: { orderBy: { sortOrder: 'asc' } }, variants: { orderBy: { id: 'asc' } }, packs: { orderBy: { size: 'asc' }, select: { name: true, size: true } }, tags: true, collections: true, metafields: true } })
   if (!p) notFound()
   const canEdit = hasPermission(user, 'products.manage')
   // What it costs is only for people who manage products.
@@ -20,7 +20,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     id: p.id, updatedAt: p.updatedAt.toISOString(), name: p.name, sku: p.sku, barcode: p.barcode ?? '', description: p.description ?? '', brand: p.brand ?? '', vendor: p.vendor ?? '', productType: p.productType ?? '',
     basePrice: p.basePrice, compareAtPrice: p.compareAtPrice, costPrice: canEdit ? p.costPrice : null, status: p.status, weight: p.weight, weightUnit: p.weightUnit ?? 'kg',
     taxable: p.taxable, trackInventory: p.trackInventory, continueSellingWhenOutOfStock: p.continueSellingWhenOutOfStock, requiresShipping: p.requiresShipping,
-    photos: p.images.map(i => i.url), tags: p.tags.map(x => x.value).join(', '), categoryIds: p.collections.map(c => c.collectionId), fields: Object.fromEntries(p.metafields.map(m => [m.definitionId, m.value])),
+    photos: p.images.map(i => i.url), tags: p.tags.map(x => x.value).join(', '), categoryIds: p.collections.map(c => c.collectionId), fields: Object.fromEntries(p.metafields.map(m => [m.definitionId, m.value])), packs: p.packs,
     variants: p.variants.map(v => ({ id: v.id, name: v.name, sku: v.sku, barcode: v.barcode ?? '', optionJson: v.optionJson, options: parseOptionJson(v.optionJson), price: v.price, compareAtPrice: v.compareAtPrice, costPrice: canEdit ? v.costPrice : null })),
   }} />
 }

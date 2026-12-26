@@ -119,7 +119,7 @@ export function readSheet(table: Table, fields: Field[]): Sheet {
 export type Mode = 'all' | 'new' | 'update'
 export type Options = { mode: Mode; asDraft: boolean; newCategories: boolean }
 type StoredVariant = { id: string; name: string; sku: string; barcode: string | null; optionJson: string; price: number | null; compareAtPrice: number | null; costPrice: number | null }
-export type Stored = Omit<ProductInput, 'photos' | 'tags' | 'categoryIds' | 'fields' | 'variants'> & { id: string; updatedAt: Date; images: { url: string }[]; tags: { value: string }[]; collections: { collectionId: string }[]; metafields: { definitionId: string; value: string }[]; variants: StoredVariant[] }
+export type Stored = Omit<ProductInput, 'photos' | 'tags' | 'categoryIds' | 'fields' | 'variants' | 'packs'> & { id: string; updatedAt: Date; images: { url: string }[]; tags: { value: string }[]; collections: { collectionId: string }[]; metafields: { definitionId: string; value: string }[]; variants: StoredVariant[] }
 export type Catalog = { products: Stored[]; categories: { id: string; name: string }[]; fields: Field[]; owners: { code: string; productId: string; name: string }[] }
 // A category to be made has its name in place of an id until it is saved.
 export const NEW_CATEGORY = 'new:'

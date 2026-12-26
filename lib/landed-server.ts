@@ -32,7 +32,7 @@ export async function holdLanded(tx: Tx, receipts: string[]) {
   return lines
 }
 export async function addLanded(tx: Tx, bill: { id: string; number: string }, goods: number, { by, receipts }: { by: Split; receipts: string[] }, lines: Awaited<ReturnType<typeof holdLanded>>) {
-  const parts = splitAmount(goods, lines.map(l => (by === 'VALUE' ? l.quantity * l.unitCost : l.quantity)))
+  const parts = splitAmount(goods, lines.map(l => (by === 'VALUE' ? l.total : l.quantity)))
   if (!parts) throw userError('landed.err.free')
   const rows = await tx.$queryRaw<{ id: string; left: number }[]>`SELECT l."id", CASE WHEN ${COST_KNOWN} THEN ${LEFT} ELSE 0 END AS left FROM "PurchaseReceiptLine" l JOIN "PurchaseReceipt" r ON r."id" = l."receiptId" JOIN "Product" p ON p."id" = l."productId" LEFT JOIN "ProductVariant" v ON v."id" = l."variantId"
     WHERE l."receiptId" IN (SELECT jsonb_array_elements_text(${JSON.stringify(receipts)}::jsonb))`, left = new Map(rows.map(r => [r.id, r.left]))
