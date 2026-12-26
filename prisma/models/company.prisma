@@ -1,0 +1,30 @@
+// The company's own details (Settings > Company): one row.
+model CompanyProfile {
+  id        Int      @id @default(1)
+  name      String
+  nameAr    String?
+  legalName String?
+  vatNumber String?
+  phone     String?
+  email     String?
+  address   String?
+  addressAr String?
+  // The logo's place in this company's own files (lib/files.ts).
+  logoFile  String?
+  country   String   @default("LB")
+  timeZone  String   @default("Asia/Beirut")
+  language  String   @default("en")
+  currency  String   @default("USD")
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+// Roles a company makes for itself, next to the built-in ones (lib/permissions.ts).
+model StaffRole {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String   @default("")
+  permissions String[] @default([])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  users       User[]
+}

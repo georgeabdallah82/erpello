@@ -1,0 +1,153 @@
+// Customer invoices and receivables (docs/erp-receivables-2026-12.md): what customers owe the shop.
+// - The customer's account ledger (CustomerAccountEntry, schema.prisma) stays the one place the balance comes from: an
+//   invoice adds a CHARGE entry for its total, a write-off a WRITE_OFF entry, a void an ADJUSTMENT taking it back off.
+// - An invoice is for a sale made outside the till (wholesale, an order by phone): numbered INV-00001, with lines, a
+//   date and a due date (the customer's payment terms by default).
+// - Nothing is deleted: a wrong invoice is voided with a reason, once, and stays on the statement. The database refuses
+//   anything else (migration erp_receivables).
+model CustomerInvoice {
+  id          String                @id @default(cuid())
+  number      String                @unique
+  userId      String
+  currency    String
+  total       Int
+  issuedOn    DateTime
+  dueOn       DateTime
+  // VAT added to the lines (docs/vat-summary-2026-12.md): the rate in hundredths of a percent (1100 = 11%) and the
+  // amount, which is part of the total. 0 when none.
+  vatBps      Int                   @default(0)
+  vatAmount   Int                   @default(0)
+  // Shown in Lebanese pounds at this many LBP per USD, fixed on the day it was issued (docs/lbp-invoices-2026-12.md);
+  // null: in the store's currency only. Balances and the books stay in the store's currency.
+  lbpRate     Int?
+  // The customer's own purchase order number, if they gave one.
+  reference   String?
+  notes       String?
+  createdById String?
+  voidedAt    DateTime?
+  voidedById  String?
+  voidReason  String?
+  clientRef   String?               @unique
+  createdAt   DateTime              @default(now())
+  // The customer's private link (lib/invoice-access.ts, docs/customer-invoices-print-2026-12.md): turned off, an end
+  // date, and a version a new link moves on by one (the old link then stops working).
+  linkOffAt     DateTime?
+  linkExpiresOn DateTime?
+  linkVersion   Int                 @default(0)
+  lines       CustomerInvoiceLine[]
+  payments    InvoicePayment[]
+  proofs      InvoicePaymentProof[]
+  creditNotes CreditNote[]
+
+  @@index([userId, issuedOn])
+  @@index([dueOn])
+}
+
+model CustomerInvoiceLine {
+  id          String          @id @default(cuid())
+  invoiceId   String
+  invoice     CustomerInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  description String
+  productId   String?
+  quantity    Int
+  unitPrice   Int
+  total       Int
+
+  @@index([invoiceId])
+}
+
+// A card payment the customer makes from their invoice link (docs/invoice-online-payment-2026-12.md). One row per
+// attempt, written before the gateway is asked for a session, so any money the gateway takes has a record to match.
+// gatewayRef is the gateway's order id (INVPAY-...). Paid: entryId is the PAYMENT entry on the customer's account.
+model InvoicePayment {
+  id               String          @id @default(cuid())
+  // Empty: a payment of the customer's whole balance from their account page (docs/balance-payment-2026-12.md).
+  invoiceId        String?
+  invoice          CustomerInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  userId           String
+  gatewayRef       String          @unique
+  provider         String
+  amount           Int
+  currency         String
+  // pending, paid, failed, review
+  status           String          @default("pending")
+  sessionId        String?
+  successIndicator String?
+  entryId          String?         @unique
+  reviewReason     String?
+  createdAt        DateTime        @default(now())
+  paidAt           DateTime?
+
+  @@index([invoiceId, createdAt])
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+// "I paid by transfer" (bank, Whish or OMT) from the invoice link (docs/invoice-transfer-proof-2026-12.md): the
+// customer sends a screenshot, staff check it and approve or reject it. Approved, entryId is the PAYMENT entry on the
+// customer's account (method BANK_TRANSFER) for the amount staff confirmed. The picture is kept privately
+// (lib/payment-proof-storage.ts), never at a public address.
+model InvoicePaymentProof {
+  id           String          @id @default(cuid())
+  // Empty: a receipt for the customer's whole balance, sent from their account page.
+  invoiceId    String?
+  invoice      CustomerInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  userId       String
+  key          String          @unique
+  contentType  String
+  sizeBytes    Int
+  // What the customer says they sent, and their note.
+  statedAmount Int?
+  note         String?
+  // waiting, approved, rejected
+  status       String          @default("waiting")
+  amount       Int?
+  entryId      String?         @unique
+  reviewedById String?
+  reviewedAt   DateTime?
+  rejectReason String?
+  createdAt    DateTime        @default(now())
+
+  @@index([invoiceId, createdAt])
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+// Credit notes (docs/credit-notes-2026-12.md): part or all of an invoice taken back (a price corrected, goods returned,
+// a goodwill discount), with lines, the invoice's VAT rate and a reason. CREDIT_NOTE entry on the customer's account
+// for its total, on that invoice first. payoutMethod: the money given back at once (CASH, BANK_TRANSFER or CARD), a
+// PAYOUT entry for it; empty, it stays as the customer's credit. Never changed or deleted (migration credit_notes).
+model CreditNote {
+  id           String           @id @default(cuid())
+  number       String           @unique
+  invoiceId    String
+  invoice      CustomerInvoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  userId       String
+  currency     String
+  total        Int
+  vatBps       Int              @default(0)
+  vatAmount    Int              @default(0)
+  reason       String
+  issuedOn     DateTime
+  payoutMethod String?
+  payoutAmount Int              @default(0)
+  createdById  String?
+  clientRef    String?          @unique
+  createdAt    DateTime         @default(now())
+  lines        CreditNoteLine[]
+
+  @@index([invoiceId])
+  @@index([userId, issuedOn])
+}
+
+model CreditNoteLine {
+  id           String     @id @default(cuid())
+  creditNoteId String
+  creditNote   CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Restrict)
+  description  String
+  quantity     Int
+  unitPrice    Int
+  total        Int
+
+  @@index([creditNoteId])
+}
