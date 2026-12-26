@@ -37,9 +37,25 @@ model SupplierBill {
   lines           SupplierBillLine[]
   payments        SupplierPayment[]
   returns         SupplierReturn[]
+  // Freight, customs and the like: how it is split over its deliveries' items, VALUE or QUANTITY. Empty: an ordinary bill.
+  landedBy        String?
+  landed          LandedCost[]
   @@index([supplierId, issuedOn])
   @@index([purchaseOrderId])
   @@index([dueOn])
+}
+
+// The part of a freight or customs bill that belongs to one line of a delivery. `pieces`: how many were still in stock to carry it.
+model LandedCost {
+  id            String              @id @default(cuid())
+  billId        String
+  receiptLineId String
+  amount        Int
+  pieces        Int
+  bill          SupplierBill        @relation(fields: [billId], references: [id], onDelete: Restrict)
+  receiptLine   PurchaseReceiptLine @relation(fields: [receiptLineId], references: [id], onDelete: Restrict)
+  @@unique([billId, receiptLineId])
+  @@index([receiptLineId])
 }
 
 model SupplierBillLine {

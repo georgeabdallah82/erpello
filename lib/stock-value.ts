@@ -37,12 +37,12 @@ export async function stockValue(filter: ValueFilter, page: number, size: number
 export const valueByPlace = () => db.$queryRaw<{ id: string | null; name: string | null; pieces: number; value: number }[]>`SELECT l."id", l."name", sum(x.n)::float8 AS pieces, COALESCE(sum(x.n * ${COST}), 0)::float8 AS value
   FROM ${PLACES} x JOIN "Product" p ON p."id" = x."productId" LEFT JOIN "ProductVariant" v ON v."id" = x."variantId" LEFT JOIN "StoreLocation" l ON l."id" = x."locationId" GROUP BY l."id", l."name" HAVING bool_or(x.n <> 0) ORDER BY (l."id" IS NULL), lower(l."name")`
 
-export type CostRow = { id: string; at: Date; productId: string; name: string; size: string | null; oldCost: number | null; newCost: number | null; source: string; reference: string | null; orderId: string | null; pieces: number | null; received: number | null; unitCost: number | null; value: number }
+export type CostRow = { id: string; at: Date; productId: string; name: string; size: string | null; oldCost: number | null; newCost: number | null; source: string; reference: string | null; orderId: string | null; billId: string | null; pieces: number | null; received: number | null; unitCost: number | null; value: number }
 export async function costChanges({ q, productId }: { q: string; productId: string }, page: number, size: number) {
   const from = Prisma.sql`FROM "ProductCostChange" c JOIN "Product" p ON p."id" = c."productId" LEFT JOIN "ProductVariant" v ON v."id" = c."variantId"
     WHERE (${productId} = '' OR c."productId" = ${productId}) AND (${q} = '' OR strpos(lower(p."name"), lower(${q})) > 0 OR strpos(lower(COALESCE(v."sku", p."sku")), lower(${q})) > 0)`
   const [{ total }] = await db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total ${from}`, pages = Math.max(1, Math.ceil(total / size)), at = Math.min(pages, Math.max(1, page))
-  const rows = await db.$queryRaw<CostRow[]>`SELECT c."id", c."createdAt" AS at, c."productId", p."name", v."name" AS size, c."oldCost", c."newCost", c."source", c."reference", (SELECT r."purchaseOrderId" FROM "PurchaseReceipt" r WHERE c."source" = 'receipt' AND r."number" = c."reference") AS "orderId",
+  const rows = await db.$queryRaw<CostRow[]>`SELECT c."id", c."createdAt" AS at, c."productId", p."name", v."name" AS size, c."oldCost", c."newCost", c."source", c."reference", (SELECT r."purchaseOrderId" FROM "PurchaseReceipt" r WHERE c."source" = 'receipt' AND r."number" = c."reference") AS "orderId", (SELECT b."id" FROM "SupplierBill" b WHERE c."source" IN ('landed', 'landed_void') AND b."number" = c."reference") AS "billId",
       c."quantityOnHand" AS pieces, c."quantityReceived" AS received, c."receivedUnitCost" AS "unitCost", c."valueChange"::float8 AS value ${from} ORDER BY c."createdAt" DESC, c."id" LIMIT ${size} OFFSET ${(at - 1) * size}`
   return { rows, total, page: at, pages }
 }
