@@ -11,7 +11,7 @@ export const ACCOUNT_KEYS = ['cash', 'bank', 'card', 'receivable', 'vat_input', 
 export type AccountKey = typeof ACCOUNT_KEYS[number]
 export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE'
 // What an entry came from. `memo` says which one; the page adds these words in the reader's language.
-export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery'] as const
+export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery', 'bill', 'supplier_payment', 'supplier_return'] as const
 export type EntrySource = typeof ENTRY_SOURCES[number]
 export type Line = { account: AccountKey; debit?: number; credit?: number }
 // A document's wanted lines on its own day. No lines = it should have posted nothing (a voided bill).
@@ -41,14 +41,33 @@ export const entryDate = (own: string, closed: ReadonlySet<string>, today: strin
 // ---- What each record posts ----
 // Stock found (+) or lost (-), at what it cost. What was on the shelves when the company started is not a gain: it is
 // what the owner brought.
-export function stockPosting(d: { documentKey: string; source: Exclude<EntrySource, 'delivery'>; date: string; memo: string; value: number }): Posting {
+export function stockPosting(d: { documentKey: string; source: 'opening_stock' | 'stock_take' | 'stock_change' | 'transfer_missing'; date: string; memo: string; value: number }): Posting {
   const { value, ...own } = d, v = Math.abs(value), other: AccountKey = d.source === 'opening_stock' ? 'equity' : 'stock_adjustments'
   return { ...own, lines: !v ? [] : value > 0 ? [{ account: 'stock', debit: v }, { account: other, credit: v }] : [{ account: other, debit: v }, { account: 'stock', credit: v }] }
 }
 // Goods from a supplier: on the shelf, and owed. The VAT is not a cost, it is reclaimed.
 export function deliveryPosting(r: { id: string; number: string; date: string; supplier: string | null; goods: number; vat: number }): Posting {
-  return { documentKey: `purchase:${r.id}`, source: 'delivery', date: r.date, memo: [r.number, r.supplier].filter(Boolean).join(' \u00b7 '),
+  return { documentKey: `purchase:${r.id}`, source: 'delivery', date: r.date, memo: named(r.number, r.supplier),
     lines: r.goods + r.vat <= 0 ? [] : [...(r.goods ? [{ account: 'stock' as const, debit: r.goods }] : []), ...(r.vat ? [{ account: 'vat_input' as const, debit: r.vat }] : []), { account: 'payable', credit: r.goods + r.vat }] }
+}
+const named = (...parts: (string | null)[]) => parts.filter(Boolean).join(' \u00b7 ')
+// Where money that is not the till's goes in and out.
+const moneyAccount = (method: string | null): AccountKey => method === 'CASH' ? 'cash' : 'bank'
+// A bill entered by hand. A delivery's bill posts nothing: the delivery did. `date`: the day it was voided, once it was.
+export function billPosting(b: { id: string; number: string; supplier: string; date: string; total: number; vat: number; voided: boolean }): Posting {
+  return { documentKey: `bill:${b.id}`, source: 'bill', date: b.date, memo: named(b.number, b.supplier),
+    lines: b.voided ? [] : [{ account: 'supplier_costs', debit: b.total - b.vat }, ...(b.vat ? [{ account: 'vat_input' as const, debit: b.vat }] : []), { account: 'payable', credit: b.total }] }
+}
+export function supplierPaymentPosting(p: { id: string; number: string; supplier: string; date: string; amount: number; method: string; voided: boolean }): Posting {
+  // The credit of a return moves no money: the return itself takes it off what is owed.
+  return { documentKey: `spay:${p.id}`, source: 'supplier_payment', date: p.date, memo: named(p.number, p.supplier), lines: p.voided || p.method === 'RETURN' ? [] : [{ account: 'payable', debit: p.amount }, { account: moneyAccount(p.method), credit: p.amount }] }
+}
+// Goods sent back: off the shelf (or off the costs, for a bill entered by hand) with their VAT; what the supplier didn't
+// pay back at once comes off what is owed.
+export function supplierReturnPosting(r: { id: string; number: string; supplier: string; date: string; total: number; vat: number; refund: number; refundMethod: string | null; stock: boolean }): Posting {
+  return { documentKey: `sret:${r.id}`, source: 'supplier_return', date: r.date, memo: named(r.number, r.supplier), lines: [
+    ...(r.total > r.refund ? [{ account: 'payable' as const, debit: r.total - r.refund }] : []), ...(r.refund ? [{ account: moneyAccount(r.refundMethod), debit: r.refund }] : []),
+    { account: r.stock ? 'stock' : 'supplier_costs', credit: r.total - r.vat }, ...(r.vat ? [{ account: 'vat_input' as const, credit: r.vat }] : [])] }
 }
 
 // ---- Reading ----

@@ -36,10 +36,16 @@ export async function entries(filter: EntryFilter, page: number, size: number) {
 export async function recordLinks(keys: string[]): Promise<Map<string, string>> {
   const ids = (prefix: string) => keys.filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length)), moves = [...ids('invmove:'), ...ids('latecost:')], receipts = ids('purchase:'), asked = new Set(keys), out = new Map<string, string>()
   for (const [prefix, path] of [['stocktake:', 'stock-takes'], ['opening:', 'stock-takes'], ['transfer:', 'transfers']] as const) for (const id of ids(prefix)) out.set(prefix + id, `/admin/${path}/${id}`)
-  const [moved, received] = await Promise.all([
+  for (const id of ids('bill:')) out.set(`bill:${id}`, `/admin/bills/${id}`)
+  const paid = ids('spay:'), returned = ids('sret:')
+  const [moved, received, payments, returns] = await Promise.all([
     moves.length ? db.inventoryMovement.findMany({ where: { id: { in: moves } }, select: { id: true, inventory: { select: { productId: true } } } }) : [],
     receipts.length ? db.purchaseReceipt.findMany({ where: { id: { in: receipts } }, select: { id: true, purchaseOrderId: true } }) : [],
+    paid.length ? db.supplierPayment.findMany({ where: { id: { in: paid } }, select: { id: true, supplierId: true } }) : [],
+    returned.length ? db.supplierReturn.findMany({ where: { id: { in: returned } }, select: { id: true, billId: true } }) : [],
   ])
+  for (const p of payments) out.set(`spay:${p.id}`, `/admin/payables/${p.supplierId}`)
+  for (const r of returns) out.set(`sret:${r.id}`, `/admin/bills/${r.billId}`)
   for (const m of moved) for (const key of [`invmove:${m.id}`, `latecost:${m.id}`]) if (asked.has(key)) out.set(key, `/admin/stock/${m.inventory.productId}`)
   for (const r of received) out.set(`purchase:${r.id}`, `/admin/purchase-orders/${r.purchaseOrderId}`)
   return out

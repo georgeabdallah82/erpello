@@ -1,4 +1,6 @@
 import { addBatches, companyToday, day, readDay, readLot } from '@/lib/batches'
+import { getCompanyProfile } from '@/lib/company/profile'
+import { billForDelivery, holdSupplier } from '@/lib/payables-server'
 import { db } from '@/lib/prisma'
 import { TIMES, moveStock, nextNumber, openLocation, readQuantity, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { openSupplier, readVatPercent } from '@/lib/suppliers'
@@ -6,7 +8,7 @@ import { userError } from '@/lib/user-error'
 
 // Buying: an order to a supplier. A draft can change; a placed order is what the supplier was told, so it can't, unless
 // it goes back to a draft before anything arrives. Each delivery is recorded by itself (PurchaseReceipt), puts the
-// goods on the shelf at the order's cost, and is what the supplier's bill is made from.
+// goods on the shelf at the order's cost, and makes the supplier's bill (lib/payables-server.ts).
 // `seen` is when the order was last saved as the person's page showed it.
 export const MAX_LINES = 500
 export const MAX_TOTAL = 1_000_000_000 // 10,000,000.00
@@ -74,7 +76,8 @@ export const finishOrder = (id: string, seen: unknown) => db.$transaction(async 
 
 // `lines`: what arrived now, by order item, with its lot and expiry date where the box has them.
 export async function receiveOrder(actorId: string, id: string, input: { lines?: unknown; receivedOn?: unknown; reference?: unknown; seen?: unknown }) {
-  const today = await companyToday(), receivedOn = readDay(input.receivedOn) ?? readDay(today)!, reference = String(input.reference ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null
+  // Read before the save starts: inside it, a second connection could be one that other saves are waiting for.
+  const today = await companyToday(), { currency } = await getCompanyProfile(), receivedOn = readDay(input.receivedOn) ?? readDay(today)!, reference = String(input.reference ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null
   if (day(receivedOn) > today) throw userError('batches.err.future')
   if (!Array.isArray(input.lines) || input.lines.length > MAX_LINES) throw userError('error.invalid')
   const given = (input.lines as Record<string, unknown>[]).map(l => {
@@ -84,7 +87,7 @@ export async function receiveOrder(actorId: string, id: string, input: { lines?:
   if (!given.length) throw userError('purchases.err.nothing')
   if (new Set(given.map(l => l.itemId)).size !== given.length) throw userError('error.invalid')
   return db.$transaction(async tx => {
-    const order = await held(tx, id, input.seen, ['ORDERED', 'PARTIALLY_RECEIVED']), location = await openLocation(tx, order.locationId)
+    const order = await held(tx, id, input.seen, ['ORDERED', 'PARTIALLY_RECEIVED']), supplier = await holdSupplier(tx, order.supplierId), location = await openLocation(tx, order.locationId)
     const lines = given.map(g => {
       const item = order.items.find(i => i.id === g.itemId)
       if (!item) throw userError('purchases.err.changed', 409)
@@ -100,7 +103,8 @@ export async function receiveOrder(actorId: string, id: string, input: { lines?:
     await moveStock(tx, { type: 'RECEIPT', reason: null, referenceId: receiptRef(receipt.id), actorId, costed: false }, lines.map(l => ({ inventoryId: at(l), delta: l.quantity, unitCost: l.unitCost })))
     const lots = lines.filter(l => l.lot)
     if (lots.length) await addBatches(tx, actorId, location.id, lots.map(l => ({ productId: l.productId, variantId: l.variantId, inventoryId: at(l), batch: { id: '', lot: l.lot!, expiresOn: l.expiresOn && day(l.expiresOn), receivedOn: day(receivedOn), quantity: l.quantity } })))
+    const bill = await billForDelivery(tx, supplier, receipt, currency)
     const whole = order.items.every(i => i.quantityReceived + (lines.find(l => l.itemId === i.id)?.quantity ?? 0) === i.quantityOrdered)
-    return { receipt, order: await tx.purchaseOrder.update({ where: { id }, data: whole ? { status: 'RECEIVED', receivedAt: new Date() } : { status: 'PARTIALLY_RECEIVED' } }) }
+    return { receipt, bill, order: await tx.purchaseOrder.update({ where: { id }, data: whole ? { status: 'RECEIVED', receivedAt: new Date() } : { status: 'PARTIALLY_RECEIVED' } }) }
   }, TIMES)
 }

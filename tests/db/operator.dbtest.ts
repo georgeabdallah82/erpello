@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { admin, emptyDatabase, twoCompanies } from './setup'
+import { ERPELLO, activity } from '@/lib/activity'
 import { runAsCompany } from '@/lib/company/current'
 import { control } from '@/lib/control/db'
 import { createCompany, ownerLink, readDatabaseUrl } from '@/lib/control/new-company'
@@ -120,6 +121,18 @@ describe('the super admin inside a client\'s company', () => {
     await assert.rejects(openAsOperator(boss, 'co_none'), key('operator.err.gone')); assert.equal(await operatorAccess(boss, 'co_none'), null)
     // It is not a membership: the operator is nobody in the companies' own sign-in.
     assert.equal(await accessTo(boss.id, world.a.id), null)
+  })
+  it('the activity log opens on the company\'s own people; what the super admin did is listed by itself, never hidden', async () => {
+    const boss = (await operatorByEmail('boss@run.example'))!, page = { page: 1, size: 50 }
+    await runAsCompany(world.a, async () => {
+      const rana = await db.user.create({ data: { name: 'Rana', email: 'log@cedar.example', role: 'ADMIN' } })
+      await db.auditLog.createMany({ data: [{ actorId: rana.id, action: 'product.updated', entity: 'Product' }, { actorId: null, action: 'books.updated', entity: 'Setting' }, { actorId: boss.id, action: 'product.deleted', entity: 'Product' }] })
+      const all = await activity(page), mine = await activity({ ...page, who: ERPELLO }), hers = await activity({ ...page, who: rana.id })
+      assert.ok(all.rows.every(r => r.actorId !== boss.id)); assert.deepEqual(all.rows.filter(r => ['product.updated', 'books.updated'].includes(r.action)).length, 2); assert.equal(all.byErpello, 3); assert.ok(!all.people.some(p => p.id === boss.id))
+      assert.deepEqual(mine.rows.map(r => r.action), ['product.deleted', 'operator.opened', 'operator.opened']); assert.deepEqual(hers.rows.map(r => r.action), ['product.updated'])
+      assert.equal((await activity({ ...page, who: 'nobody' })).who, '')
+    })
+    await runAsCompany(world.b, async () => { const { rows, byErpello } = await activity({ ...page, who: ERPELLO }); assert.deepEqual([rows.length, byErpello], [0, 0]) })
   })
   it('modules are each client\'s own', async () => {
     const { company } = await createCompany(input(await emptyDatabase('mods'), { name: 'Mods', modules: ['stock'] })), of = async (name: string) => (await allCompanies()).find(c => c.name === name)!.modules

@@ -32,6 +32,8 @@ export const MENU: MenuArea[] = [
       { href: '/admin/reorder', label: 'page.reorder', permission: 'purchaseOrders.view', icon: 'reorder' },
       { href: '/admin/purchase-orders', label: 'page.purchases', permission: 'purchaseOrders.view', icon: 'purchases' },
       { href: '/admin/suppliers', label: 'page.suppliers', permission: 'purchaseOrders.view', icon: 'suppliers' },
+      { href: '/admin/bills', label: 'page.bills', permission: 'payables.view', icon: 'bills' },
+      { href: '/admin/payables', label: 'page.owed', permission: 'payables.view', icon: 'owed' },
     ] },
   ] },
   { id: 'money', label: 'area.money', icon: 'money', groups: [
