@@ -1,0 +1,42 @@
+name: Companies
+
+# Run by hand (Actions > Companies > Run workflow): add a company, or make a new link for an owner who can't sign in.
+# The link is shown in this run's log, so keep the repository private.
+on:
+  workflow_dispatch:
+    inputs:
+      action: { description: What to do, type: choice, options: [add a company, new link for an owner], required: true }
+      slug: { description: "Short name: small letters, numbers, dashes (cedar)", required: true }
+      name: { description: Company name (only when adding) }
+      owner_name: { description: Owner's name (only when adding) }
+      owner_email: { description: Owner's email, required: true }
+      canary: { description: Gets database updates first (your own test company), type: boolean, default: false }
+
+permissions:
+  contents: read
+concurrency: { group: deploy, cancel-in-progress: false }
+
+jobs:
+  company:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CONTROL_DATABASE_URL: ${{ secrets.CONTROL_DATABASE_URL }}
+      DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+      NEW_COMPANY_DATABASE_URL: ${{ secrets.NEW_COMPANY_DATABASE_URL }}
+      APP_URL: ${{ vars.APP_URL }}
+      SLUG: ${{ inputs.slug }}
+      NAME: ${{ inputs.name }}
+      OWNER_NAME: ${{ inputs.owner_name }}
+      OWNER_EMAIL: ${{ inputs.owner_email }}
+      CANARY: ${{ inputs.canary && '--canary' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - if: inputs.action == 'add a company'
+        run: npm run -s company -- add --slug "$SLUG" --name "$NAME" --owner-name "$OWNER_NAME" --owner-email "$OWNER_EMAIL" $CANARY
+      - if: inputs.action != 'add a company'
+        run: npm run -s company -- link --slug "$SLUG" --email "$OWNER_EMAIL"

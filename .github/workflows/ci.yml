@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, types, tests, audits
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npx next typegen && npm run typecheck
+      - run: npm test
+      - run: npm run backend:audit
+      - run: npm run brand:check
+      - run: npm run i18n:check
+      - name: Known problems in the packages we ship
+        run: npm audit --omit=dev
+
+  database:
+    name: Database tests, Worker build, browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - name: PostgreSQL
+        run: docker run -d --name pg -e POSTGRES_PASSWORD=test -p 5432:5432 postgres:16 -c max_connections=400
+      - run: npm ci --no-audit --no-fund
+      - run: timeout 60 sh -c 'until docker exec pg pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+      - run: npm run test:db
+      - name: Build (Cloudflare)
+        env:
+          DATABASE_URL: postgresql://build:build@127.0.0.1:5432/build
+        run: npm run build:cloudflare
+      - name: Browser
+        run: npm install --no-save --no-audit --no-fund playwright@1.56.1 && npx playwright install --with-deps chromium
+      - name: Two companies, end to end
+        env:
+          SHOTS: shots
+        run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots, path: shots, if-no-files-found: ignore }
+
+  # Only from main, only after everything above passed, and only once SETUP.md is done: without the secrets it does
+  # nothing and says so. It can only reach the Worker named in wrangler.jsonc ("erpello").
+  deploy:
+    name: Deploy
+    needs: [checks, database]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency: { group: deploy, cancel-in-progress: false }
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CONTROL_DATABASE_URL: ${{ secrets.CONTROL_DATABASE_URL }}
+      AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+      DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - name: Is set-up done?
+        id: ready
+        run: |
+          missing=""
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CONTROL_DATABASE_URL AUTH_SECRET DATA_ENCRYPTION_KEY; do [ -n "${!name}" ] || missing="$missing $name"; done
+          if [ -n "$missing" ]; then echo "::notice::Not deployed. Still to set (SETUP.md):$missing"; else echo "yes=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.yes
+      - uses: actions/setup-node@v7
+        if: steps.ready.outputs.yes
+        with: { node-version: 22, cache: npm }
+      - if: steps.ready.outputs.yes
+        run: npm ci --no-audit --no-fund
+      - if: steps.ready.outputs.yes
+        env:
+          DATABASE_URL: postgresql://build:build@127.0.0.1:5432/build
+        run: npm run build:cloudflare
+      # Databases first, so new code never meets tables it doesn't know. If any company fails, nothing is deployed.
+      - name: Update every database
+        if: steps.ready.outputs.yes
+        run: npm run db:migrate
+      - name: Deploy
+        if: steps.ready.outputs.yes
+        run: |
+          secrets="$RUNNER_TEMP/secrets.json"; trap 'rm -f "$secrets"' EXIT
+          node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify(Object.fromEntries(["CONTROL_DATABASE_URL","AUTH_SECRET","DATA_ENCRYPTION_KEY"].map(k => [k, process.env[k]]))))' "$secrets"
+          npx wrangler deploy --var "BUILD_COMMIT:$GITHUB_SHA" --secrets-file "$secrets"
+      - name: Is this version live?
+        if: steps.ready.outputs.yes && env.APP_URL != ''
+        run: |
+          for i in $(seq 1 20); do
+            [ "$(curl -fsS -m 15 "$APP_URL/api/health" | jq -r .commit)" = "$GITHUB_SHA" ] && { echo "Live."; exit 0; }
+            sleep 6
+          done
+          echo "::error::$APP_URL does not run this version"; exit 1
