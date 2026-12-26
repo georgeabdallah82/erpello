@@ -16,8 +16,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   if (!access) return null
   const user = await db.user.findUnique({ where: { id: access.userId }, include: { staffRole: true } })
   if (!user || !user.isActive || user.role === 'CUSTOMER' || isSessionRevoked(access.issuedAt, user.sessionsRevokedAt) || access.operator !== (user.role === 'OPERATOR')) return null
-  // Never more than the company has bought, whoever asks.
-  const permissions = withinModules(user.staffRoleId ? cleanPermissions(user.staffRole?.permissions) : permissionsFor(user.role), access.company.modules)
+  // Never more than the company has bought. Whoever runs Erpello sees every module, in every client.
+  const own = user.staffRoleId ? cleanPermissions(user.staffRole?.permissions) : permissionsFor(user.role), permissions = access.operator ? own : withinModules(own, access.company.modules)
   return { id: user.id, name: user.name, email: access.operator ? access.identity.email : user.email, phone: user.phone, role: user.role, staffRoleId: user.staffRoleId, roleName: user.staffRole?.name ?? null, permissions, access }
 }
 export async function requireStaff() {

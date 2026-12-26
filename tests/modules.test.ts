@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { MODULES, MODULE_IDS, knownModules, readModules, toggleModule, withinModules } from '@/lib/modules'
+import { MODULES, MODULE_IDS, isBought, knownModules, readModules, toggleModule, withinModules } from '@/lib/modules'
 import { MENU, itemsOf, visibleMenu } from '@/lib/menu'
 import { ALL_PERMISSIONS, ROLE_PERMISSIONS, type Permission } from '@/lib/permissions'
 import { UserError } from '@/lib/user-error'
@@ -23,5 +23,6 @@ describe('what a client has bought', () => {
     for (const bad of [['buying'], ['stock', 'stock'], ['gold'], 'stock', undefined]) assert.throws(() => readModules(bad), UserError)
     assert.deepEqual(knownModules(['gold', 'stock']), ['stock']); assert.deepEqual(knownModules(null), [])
   })
+  it('says which pages a client hasn\'t bought, for the super admin', () => { assert.ok(isBought('staff', [])); assert.ok(isBought('products.view', [])); assert.ok(!isBought('payables.view', ['stock'])); assert.ok(isBought('payables.view', ['stock', 'buying'])) })
   it('the super admin has no profile page inside a client', () => { assert.ok(!pages([...MODULE_IDS], true).includes('/admin/profile')); assert.ok(pages([], true).includes('/admin')) })
 })

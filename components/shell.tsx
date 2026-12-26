@@ -1,5 +1,5 @@
 'use client'
-import { Activity, ArrowLeftRight, Barcode, BookOpen, Boxes, Building2, CalendarClock, ChevronDown, ClipboardCheck, FileSpreadsheet, FolderTree, Handshake, HeartPulse, House, ListPlus, LogOut, MapPin, Menu, Package, Repeat, ScrollText, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, Wallet, X, Coins, HandCoins, ReceiptText } from 'lucide-react'
+import { Activity, ArrowLeftRight, Barcode, BookOpen, Boxes, Building2, CalendarClock, ChevronDown, ClipboardCheck, FileSpreadsheet, FolderTree, Handshake, HeartPulse, House, ListPlus, Lock, LogOut, MapPin, Menu, Package, Repeat, ScrollText, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, Wallet, X, Coins, HandCoins, ReceiptText } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -8,15 +8,16 @@ import { LanguageSwitch } from '@/components/language-switch'
 import { send } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
 import { itemsOf, locate, visibleMenu } from '@/lib/menu'
+import { isBought, type ModuleId } from '@/lib/modules'
 import type { Permission } from '@/lib/permissions'
 
 const ICONS: Record<string, typeof House> = { home: House, user: UserRound, settings: Settings, company: Building2, users: Users, activity: Activity, health: HeartPulse, stock: Package, categories: FolderTree, prices: Tags, import: FileSpreadsheet, fields: ListPlus, levels: Boxes, money: Wallet, books: BookOpen, entries: ScrollText, transfers: ArrowLeftRight, takes: ClipboardCheck, locations: MapPin, batches: CalendarClock, labels: Barcode, reorder: TrendingDown, purchases: ShoppingCart, suppliers: Handshake, stockValue: Coins, bills: ReceiptText, owed: HandCoins }
 const OPEN = 'erpello-open-company'
-const Icon = ({ name }: { name: string }) => { const I = ICONS[name] ?? House; return <I size={18} aria-hidden="true" /> }
+export const Icon = ({ name }: { name: string }) => { const I = ICONS[name] ?? House; return <I size={18} aria-hidden="true" /> }
 
 // The areas on ink, this area's pages beside them, and a bar with the page search and the account menu. On a phone the
 // areas and pages are a drawer.
-export function Shell({ operator, company, companies, user, permissions, children }: { operator: boolean; company: { id: string; name: string }; companies: { id: string; name: string }[]; user: { name: string; email: string; role: string }; permissions: Permission[]; children: React.ReactNode }) {
+export function Shell({ operator, modules, company, companies, user, permissions, children }: { operator: boolean; modules: ModuleId[]; company: { id: string; name: string }; companies: { id: string; name: string }[]; user: { name: string; email: string; role: string }; permissions: Permission[]; children: React.ReactNode }) {
   const { t, locale } = useI18n(), pathname = usePathname(), router = useRouter()
   const menu = useMemo(() => visibleMenu(p => permissions.includes(p), operator), [permissions, operator])
   const here = locate(menu, pathname), area = here?.area ?? menu[0]
@@ -46,7 +47,7 @@ export function Shell({ operator, company, companies, user, permissions, childre
       <aside id="side" className={open ? 'side open' : 'side'}>
         <div className="rail"><Link href="/admin" aria-label={t('nav.home')}><img src="/brand/erpello-mark-reversed.svg" alt="" /></Link><nav aria-label={t('nav.areas')}>{menu.map(a => <Link key={a.id} href={itemsOf(a)[0].href} aria-current={a.id === area.id ? 'true' : undefined}><Icon name={a.icon} />{t(a.label)}</Link>)}</nav></div>
         <div className="pages"><strong><bdi>{company.name}</bdi></strong>
-          <nav className="stack" aria-label={t('nav.sections')}>{area.groups.map((g, i) => <div className="group" key={g.label ?? i}>{g.label && <strong>{t(g.label)}</strong>}{g.items.map(item => <Link key={item.href} href={item.href} aria-current={here?.item.href === item.href ? 'page' : undefined} onClick={() => setOpen(false)}><Icon name={item.icon} />{t(item.label)}</Link>)}</div>)}</nav></div>
+          <nav className="stack" aria-label={t('nav.sections')}>{area.groups.map((g, i) => <div className="group" key={g.label ?? i}>{g.label && <strong>{t(g.label)}</strong>}{g.items.map(item => <Link key={item.href} href={item.href} aria-current={here?.item.href === item.href ? 'page' : undefined} onClick={() => setOpen(false)}><Icon name={item.icon} />{t(item.label)}{!isBought(item.permission, modules) && <Lock size={14} className="locked" role="img" aria-label={t('operator.notBought')} />}</Link>)}</div>)}</nav></div>
       </aside>
       <div className="work">
         <header className="bar">
@@ -64,7 +65,7 @@ export function Shell({ operator, company, companies, user, permissions, childre
             </div>}
           </div>
         </header>
-        {operator && <div className="visit"><span>{t('operator.visit', { name: company.name })}</span><button type="button" className="btn btn-small" onClick={leave}>{t('operator.leave')}</button></div>}
+        {operator && <div className="visit"><span>{t('operator.visit', { name: company.name })}{here && !isBought(here.item.permission, modules) && <> <strong>{t('operator.notBought.body')}</strong></>}</span><button type="button" className="btn btn-small" onClick={leave}>{t('operator.leave')}</button></div>}
         <main id="page" className="page" key={locale} onClick={() => setOpen(false)}>{children}</main>
       </div>
     </div>

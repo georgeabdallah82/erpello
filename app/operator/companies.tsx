@@ -1,23 +1,29 @@
 'use client'
-import { LogOut } from 'lucide-react'
+import { Building2, LogOut, Menu, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Confirm } from '@/components/confirm'
 import { CopyButton } from '@/components/copy-button'
 import { Dialog } from '@/components/dialog'
+import { Icon } from '@/components/shell'
 import { LanguageSwitch } from '@/components/language-switch'
 import { send, useSend } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
-import { MODULE_IDS, MODULES, toggleModule, type ModuleId } from '@/lib/modules'
+import { MENU, itemsOf, type MenuItem } from '@/lib/menu'
+import { MODULE_IDS, MODULES, isBought, toggleModule, type ModuleId } from '@/lib/modules'
 
 type Row = { id: string; name: string; on: boolean; owner: string; people: number; modules: ModuleId[]; canary: boolean; database: 'current' | 'behind' | 'failed'; added: string }
 type Link = { kind: 'join' | 'reset'; name: string; path: string }
 const EMPTY = { name: '', ownerName: '', ownerEmail: '', databaseUrl: '', canary: false, modules: [...MODULE_IDS] as ModuleId[] }
+// What a client sees, less their home page and own profile.
+const AREAS = MENU.filter(a => a.id !== 'home')
 const DATABASE_PILL = { current: 'pill pill-ok', behind: 'pill pill-wait', failed: 'pill pill-bad' }
 
 export function Companies({ email, rows, log }: { email: string; rows: Row[]; log: { id: string; what: string; company: string; who: string; when: string }[] }) {
   const { t } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend('operator')
   const [adding, setAdding] = useState<typeof EMPTY | null>(null), [linking, setLinking] = useState<Row | null>(null), [turningOff, setTurningOff] = useState<Row | null>(null), [link, setLink] = useState<Link | null>(null), [choosing, setChoosing] = useState<Row | null>(null), [error, setError] = useState('')
+  // A module's page belongs to a client, so choosing one asks which.
+  const [areaId, setAreaId] = useState(''), [drawer, setDrawer] = useState(false), [going, setGoing] = useState<MenuItem | null>(null), area = AREAS.find(a => a.id === areaId)
   const act = async (url: string, method: string, body: unknown) => {
     setError('')
     const res = await run(url, method, body)
@@ -27,25 +33,37 @@ export function Companies({ email, rows, log }: { email: string; rows: Row[]; lo
     router.refresh()
   }
   const text = (key: 'name' | 'ownerName' | 'ownerEmail' | 'databaseUrl', label: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) => <div className="field"><label htmlFor={key}>{label}</label><input id={key} required value={adding![key]} onChange={e => setAdding({ ...adding!, [key]: e.target.value })} {...extra} />{hint && <small>{hint}</small>}</div>
-  const open = async (r: Row) => { setError(''); const res = await run('/api/operator/companies/open', 'POST', { id: r.id }); if (res.ok) window.location.assign('/admin'); else setError(res.error ?? '') }
+  const open = async (r: Row, href = '/admin') => { setError(''); const res = await run('/api/operator/companies/open', 'POST', { id: r.id }); if (res.ok) window.location.assign(href); else setError(res.error ?? '') }
   const boxes = (has: ModuleId[], change: (modules: ModuleId[]) => void) => <fieldset className="stack"><legend>{t('operator.modules')}</legend>
     <label className="tick"><input type="checkbox" checked disabled readOnly /><span>{t('module.base')}<small>{t('module.base.body')}</small></span></label>
     {MODULE_IDS.map(m => <label key={m} className="tick"><input type="checkbox" checked={has.includes(m)} onChange={e => change(toggleModule(has, m, e.target.checked))} /><span>{t(`module.${m}`)}<small>{t(`module.${m}.body`)}{MODULES[m].needs.map(n => ` ${t('operator.modules.needs', { name: t(`module.${n}`) })}`)}</small></span></label>)}</fieldset>
   const problem = error && <p className="note note-bad" role="alert">{error}</p>
   const address = link && `${window.location.origin}${link.path}`
   return <>
-    <header className="topbar"><img src="/brand/erpello-logo-reversed.svg" alt={t('app.name')} /><span className="areas">{t('operator.title')}</span><LanguageSwitch className="top-btn" />
-      <button type="button" className="top-btn" aria-label={t('nav.signOut')} title={email} onClick={async () => { await send('/api/operator/logout', 'POST', {}, ''); window.location.assign('/operator/login') }}><LogOut size={18} aria-hidden="true" /></button></header>
-    <main className="page operator">
+    <div className="app">
+      <aside id="side" className={drawer ? 'side open' : 'side'}>
+        <div className="rail"><a href="/operator" aria-label={t('app.name')}><img src="/brand/erpello-mark-reversed.svg" alt="" /></a><nav aria-label={t('operator.modules')}>
+          <button type="button" aria-current={area ? undefined : 'true'} onClick={() => setAreaId('')}><Building2 size={18} aria-hidden="true" />{t('operator.companies')}</button>
+          {AREAS.map(a => <button type="button" key={a.id} aria-current={a.id === areaId ? 'true' : undefined} onClick={() => setAreaId(a.id)}><Icon name={a.icon} />{t(a.label)}</button>)}</nav></div>
+        <div className="pages"><strong>{t(area ? area.label : 'operator.title')}</strong>
+          <nav className="stack" aria-label={t('nav.sections')}>{area ? area.groups.map((g, i) => <div className="group" key={g.label ?? i}>{g.label && <strong>{t(g.label)}</strong>}{g.items.map(item => <button type="button" key={item.href} onClick={() => { setError(''); setDrawer(false); setGoing(item) }}><Icon name={item.icon} />{t(item.label)}</button>)}</div>)
+            : AREAS.map(a => <div className="group" key={a.id}><strong>{t(a.label)}</strong><p>{itemsOf(a).map(i => t(i.label)).join(t('common.comma'))}</p></div>)}</nav></div>
+      </aside>
+      <div className="work"><header className="bar">
+        <button type="button" className="bar-btn menu-btn" aria-expanded={drawer} aria-controls="side" onClick={() => setDrawer(d => !d)}>{drawer ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}{t('nav.menu')}</button>
+        <a href="/operator" className="bar-logo" aria-label={t('app.name')}><img src="/brand/erpello-logo-reversed.svg" alt="" /></a><span className="muted ltr wide-only">{email}</span>
+        <div className="row nowrap"><LanguageSwitch className="bar-btn" /><button type="button" className="bar-btn" aria-label={t('nav.signOut')} title={t('nav.signOut')} onClick={async () => { await send('/api/operator/logout', 'POST', {}, ''); window.location.assign('/operator/login') }}><LogOut size={18} aria-hidden="true" /></button></div></header>
+    <main className="page operator" onClick={() => setDrawer(false)}>
       <div className="page-head"><div><h1>{t('operator.companies')}</h1><p>{t('operator.intro')}</p></div><button type="button" className="btn btn-main" onClick={() => { setError(''); setAdding(EMPTY) }}>{t('operator.add')}</button></div>
-      {!adding && !linking && !turningOff && !choosing && problem}
-      {rows.length ? <div className="table-wrap"><table><thead><tr><th>{t('operator.company')}</th><th>{t('common.status')}</th><th>{t('operator.modules')}</th><th className="num">{t('operator.people')}</th><th>{t('operator.database')}</th><th>{t('operator.added')}</th><th aria-label={t('common.edit')} /></tr></thead><tbody>{rows.map(r => <tr key={r.id}>
-        <td><strong><bdi>{r.name}</bdi></strong>{r.canary && <> <span className="pill">{t('operator.canary.short')}</span></>}<div className="muted"><span className="ltr">{r.owner}</span></div></td>
-        <td><span className={r.on ? 'pill pill-ok' : 'pill'}>{t(r.on ? 'operator.on' : 'operator.off')}</span></td><td>{(r.modules.length ? r.modules : ['base' as const]).map(m => t(`module.${m}`)).join(t('common.comma'))}</td><td className="num">{r.people}</td><td><span className={DATABASE_PILL[r.database]}>{t(`operator.database.${r.database}`)}</span></td><td>{r.added}</td>
+      {!adding && !linking && !turningOff && !choosing && !going && problem}
+      {rows.length ? <div className="table-wrap"><table><thead><tr><th>{t('operator.company')}</th><th>{t('common.status')}</th><th>{t('operator.modules')}</th><th className="num">{t('operator.people')}</th><th aria-label={t('common.edit')} /></tr></thead><tbody>{rows.map(r => <tr key={r.id}>
+        <td><strong><bdi>{r.name}</bdi></strong>{r.canary && <> <span className="pill">{t('operator.canary.short')}</span></>}<div className="muted"><span className="ltr">{r.owner}</span></div><div className="muted">{t('operator.added')}{' '}{r.added}</div></td>
+        <td><span className={r.on ? 'pill pill-ok' : 'pill'}>{t(r.on ? 'operator.on' : 'operator.off')}</span><div className="under"><span className={DATABASE_PILL[r.database]} aria-label={`${t('operator.database')}: ${t(`operator.database.${r.database}`)}`}>{t(`operator.database.${r.database}`)}</span></div></td><td>{(r.modules.length ? r.modules : ['base' as const]).map(m => t(`module.${m}`)).join(t('common.comma'))}</td><td className="num">{r.people}</td>
         <td><div className="row nowrap end"><button type="button" className="btn btn-small btn-main" disabled={busy} aria-label={`${t('operator.open')}: ${r.name}`} onClick={() => open(r)}>{t('operator.open')}</button><button type="button" className="btn btn-small" disabled={busy} aria-label={`${t('operator.modules')}: ${r.name}`} onClick={() => { setError(''); setChoosing(r) }}>{t('operator.modules')}</button>{r.on && <button type="button" className="btn btn-small" disabled={busy} aria-label={`${t('operator.link')}: ${r.name}`} onClick={() => { setError(''); setLinking(r) }}>{t('operator.link')}</button>}
           {r.on ? <button type="button" className="btn btn-small btn-danger" disabled={busy} aria-label={`${t('operator.turnOff')}: ${r.name}`} onClick={() => { setError(''); setTurningOff(r) }}>{t('operator.turnOff')}</button> : <button type="button" className="btn btn-small" disabled={busy} aria-label={`${t('operator.turnOn')}: ${r.name}`} onClick={() => act('/api/operator/companies', 'PATCH', { id: r.id, status: 'active' })}>{t('operator.turnOn')}</button>}</div></td></tr>)}</tbody></table></div> : <p className="card">{t('operator.empty')}</p>}
       {log.length > 0 && <section className="card"><h2>{t('operator.log')}</h2><ul className="plain-list">{log.map(l => <li key={l.id}><span>{l.what}{l.company && <>{': '}<bdi>{l.company}</bdi></>}</span><span className="muted"><span className="ltr">{l.who}</span>{' · '}{l.when}</span></li>)}</ul></section>}
-    </main>
+    </main></div></div>
+    {going && <Dialog title={t('operator.which', { page: t(going.label) })} onClose={() => setGoing(null)}><div className="stack">{rows.length ? <ul className="plain-list">{rows.map(r => <li key={r.id}><span><strong><bdi>{r.name}</bdi></strong>{!r.on && <> <span className="pill">{t('operator.off')}</span></>}{!isBought(going.permission, r.modules) && <> <span className="pill">{t('operator.notBought')}</span></>}</span><button type="button" className="btn btn-small btn-main" disabled={busy} aria-label={`${t('operator.open')}: ${r.name}`} onClick={() => open(r, going.href)}>{t('operator.open')}</button></li>)}</ul> : <p>{t('operator.empty')}</p>}{problem}<div className="row"><button type="button" className="btn" onClick={() => setGoing(null)}>{t('common.cancel')}</button></div></div></Dialog>}
     {adding && <Dialog title={t('operator.add')} onClose={() => setAdding(null)}><form className="stack" onSubmit={e => { e.preventDefault(); void act('/api/operator/companies', 'POST', adding) }}>
       {text('name', t('operator.name'), { dir: 'auto', maxLength: 120 })}{text('ownerName', t('operator.ownerName'), { dir: 'auto', maxLength: 120 })}{text('ownerEmail', t('operator.ownerEmail'), { type: 'email', className: 'ltr' })}
       {text('databaseUrl', t('operator.address'), { type: 'password', className: 'ltr', autoComplete: 'off' }, t('operator.address.hint'))}
