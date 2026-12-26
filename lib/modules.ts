@@ -5,11 +5,13 @@ import { userError } from '@/lib/user-error'
 // included, so its pages, buttons, API and menu entries are all closed by the checks they already make.
 // A permission in no module is part of every client's Erpello (products, people, settings), or its module isn't built yet.
 // A new module is listed here when it works, and a client gets it when the super admin turns it on.
-export const MODULE_IDS = ['stock', 'buying'] as const
+export const MODULE_IDS = ['stock', 'buying', 'accounting'] as const
 export type ModuleId = typeof MODULE_IDS[number]
 export const MODULES: Record<ModuleId, { needs: ModuleId[]; permissions: Permission[] }> = {
   stock: { needs: [], permissions: ['inventory.view', 'inventory.manage', 'transfers.view', 'transfers.manage'] },
   buying: { needs: ['stock'], permissions: ['purchaseOrders.view', 'purchaseOrders.manage', 'payables.view', 'payables.manage'] },
+  // The books are kept for every company, so whoever gets this later finds them complete.
+  accounting: { needs: [], permissions: ['accounting.view', 'accounting.manage', 'accounting.reopen'] },
 }
 
 // Read from the database: a name this version doesn't know gives nothing.

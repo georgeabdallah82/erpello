@@ -11,6 +11,7 @@
   // Companies' files: each under companies/<company id>/ (lib/files.ts). Never public.
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "erpello-files" }],
   "placement": { "mode": "smart" },
-  "observability": { "enabled": true }
-  // No scheduled jobs yet: they come with the modules that need them, and go through lib/company/jobs.ts.
+  "observability": { "enabled": true },
+  // Every night (00:17 UTC): worker.ts asks app/api/internal/daily, which goes through lib/company/jobs.ts.
+  "triggers": { "crons": ["17 0 * * *"] }
 }

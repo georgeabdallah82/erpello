@@ -1,0 +1,60 @@
+// The books, the arithmetic. No database here: lib/accounting-sync.ts reads the company's records and writes entries;
+// this says what each record should have posted, and the difference from what it did post.
+//
+// Every posting is double-entry, in whole cents of the company's currency. A record's "document" (a delivery, a stock
+// take...) has a key. The posting run compares what the document should have posted with what it already did and posts
+// only the difference: a first run posts everything, a voided bill gets a reversing entry, a repeated run posts nothing.
+
+// The accounts the posting run needs (LedgerAccount.systemKey), made by the first migration.
+export const ACCOUNT_KEYS = ['cash', 'bank', 'card', 'receivable', 'vat_input', 'staff_advances', 'stock', 'fixed_assets', 'accumulated_depreciation', 'payable', 'prepaid', 'credit', 'tax', 'equity', 'drawings', 'sales', 'delivery', 'discounts', 'refunds', 'asset_disposal',
+  'cogs', 'stock_adjustments', 'running_costs', 'wages', 'supplier_costs', 'petty_cash', 'over_short', 'loyalty', 'bad_debts', 'bank_charges', 'depreciation', 'rounding'] as const
+export type AccountKey = typeof ACCOUNT_KEYS[number]
+export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE'
+// What an entry came from. `memo` says which one; the page adds these words in the reader's language.
+export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery'] as const
+export type EntrySource = typeof ENTRY_SOURCES[number]
+export type Line = { account: AccountKey; debit?: number; credit?: number }
+// A document's wanted lines on its own day. No lines = it should have posted nothing (a voided bill).
+export type Posting = { documentKey: string; source: EntrySource; date: string; memo: string; lines: Line[] }
+
+const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0)
+export const isBalanced = (lines: Line[]) => sum(lines.map(l => l.debit || 0)) === sum(lines.map(l => l.credit || 0))
+// Net per account (debit +, credit -).
+export function net(lines: Line[]) {
+  const out = new Map<string, number>()
+  for (const l of lines) out.set(l.account, (out.get(l.account) || 0) + (l.debit || 0) - (l.credit || 0))
+  return out
+}
+// What a document still has to post: wanted minus posted, for each account. Both balance, so the difference does too.
+export function delta(wanted: Line[], posted: ReadonlyMap<string, number>): Line[] {
+  const w = net(wanted), out: Line[] = []
+  for (const k of [...new Set([...w.keys(), ...posted.keys()])].sort() as AccountKey[]) {
+    const d = (w.get(k) || 0) - (posted.get(k) || 0)
+    if (d > 0) out.push({ account: k, debit: d })
+    else if (d < 0) out.push({ account: k, credit: -d })
+  }
+  return out
+}
+// The day an entry is dated: its own, or today when that month is closed.
+export const entryDate = (own: string, closed: ReadonlySet<string>, today: string) => closed.has(own.slice(0, 7)) ? { date: today, lateFrom: own } : { date: own, lateFrom: null }
+
+// ---- What each record posts ----
+// Stock found (+) or lost (-), at what it cost. What was on the shelves when the company started is not a gain: it is
+// what the owner brought.
+export function stockPosting(d: { documentKey: string; source: Exclude<EntrySource, 'delivery'>; date: string; memo: string; value: number }): Posting {
+  const { value, ...own } = d, v = Math.abs(value), other: AccountKey = d.source === 'opening_stock' ? 'equity' : 'stock_adjustments'
+  return { ...own, lines: !v ? [] : value > 0 ? [{ account: 'stock', debit: v }, { account: other, credit: v }] : [{ account: other, debit: v }, { account: 'stock', credit: v }] }
+}
+// Goods from a supplier: on the shelf, and owed. The VAT is not a cost, it is reclaimed.
+export function deliveryPosting(r: { id: string; number: string; date: string; supplier: string | null; goods: number; vat: number }): Posting {
+  return { documentKey: `purchase:${r.id}`, source: 'delivery', date: r.date, memo: [r.number, r.supplier].filter(Boolean).join(' \u00b7 '),
+    lines: r.goods + r.vat <= 0 ? [] : [...(r.goods ? [{ account: 'stock' as const, debit: r.goods }] : []), ...(r.vat ? [{ account: 'vat_input' as const, debit: r.vat }] : []), { account: 'payable', credit: r.goods + r.vat }] }
+}
+
+// ---- Reading ----
+export type Balance = { id: string; code: string; name: string; type: AccountType; systemKey: string | null; debit: number; credit: number }
+// Each account's balance on one side only, and the two totals, which are always equal.
+export function trialBalance(accounts: Balance[]) {
+  const rows = accounts.map(a => ({ ...a, debit: Math.max(0, a.debit - a.credit), credit: Math.max(0, a.credit - a.debit) }))
+  return { rows, debit: sum(rows.map(r => r.debit)), credit: sum(rows.map(r => r.credit)) }
+}

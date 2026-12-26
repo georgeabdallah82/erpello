@@ -34,6 +34,8 @@ model JournalEntry {
   documentKey String
   currency    String
   createdById String?
+  // Set when the entry's own day was in a closed month: that day. `date` is then the day it was posted.
+  lateFrom    DateTime?     @db.Date
   createdAt   DateTime      @default(now())
   lines       JournalLine[]
   @@index([documentKey])
