@@ -15,7 +15,7 @@ type Tx = Prisma.TransactionClient
 
 // The barcode and SKU rule looks across two tables, which no unique index can do. One save at a time per company, so
 // two people can't take the same code in the same moment.
-async function lockCodes(tx: Tx) { await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('product-codes'))` }
+export async function lockCodes(tx: Tx) { await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('product-codes'))` }
 
 // The POS and stock counts look a scanned code up among products and sizes, by barcode or SKU. So a code may belong to
 // one item only, whichever kind of code it is.
