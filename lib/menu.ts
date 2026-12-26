@@ -1,7 +1,7 @@
 import type { MessageKey } from '@/lib/i18n'
 import type { Permission } from '@/lib/permissions'
 
-// The menu. Every page is listed once here, so the top bar, the sidebar, the search and the page title agree. An item
+// The menu. Every page is listed once here, so the areas, their pages, the search and the page title agree. An item
 // shows when the person has its permission ('staff' = everyone; `own` = their own account, so not whoever runs Erpello), an area when it has at least one item. Only pages that
 // work are listed; Sell, Customers and Insights join as their modules arrive (docs/PLAN.md).
 export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string; own?: true }
@@ -29,7 +29,9 @@ export const MENU: MenuArea[] = [
       { href: '/admin/stock-value', label: 'page.stockValue', permission: 'stockValue.view', icon: 'stockValue' },
       { href: '/admin/locations', label: 'page.locations', permission: 'inventory.view', icon: 'locations' },
     ] },
-    { label: 'group.buying', items: [
+  ] },
+  { id: 'buying', label: 'area.buying', icon: 'purchases', groups: [
+    { items: [
       { href: '/admin/reorder', label: 'page.reorder', permission: 'purchaseOrders.view', icon: 'reorder' },
       { href: '/admin/purchase-orders', label: 'page.purchases', permission: 'purchaseOrders.view', icon: 'purchases' },
       { href: '/admin/suppliers', label: 'page.suppliers', permission: 'purchaseOrders.view', icon: 'suppliers' },
