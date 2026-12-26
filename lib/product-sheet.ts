@@ -1,5 +1,6 @@
 import { cleanFieldValue } from '@/lib/custom-fields'
 import { LOCALES, messagesFor, translator, type MessageKey, type Vars } from '@/lib/i18n'
+import { MEASURES } from '@/lib/measures'
 import { PRODUCT_STATUSES, WEIGHT_UNITS, readProduct, type ProductInput } from '@/lib/product-input'
 import type { Table } from '@/lib/table-file'
 import { UserError } from '@/lib/user-error'
@@ -10,7 +11,7 @@ import { optionKey, parseOptionJson, type Option } from '@/lib/variant-plan'
 // - Only filled-in cells count: a file with SKU and Price changes prices and nothing else; an empty cell keeps what is there.
 // - Each product ends up as the same whole product its page would send, checked by the same rules (readProduct).
 
-type Kind = 'code' | 'text' | 'money' | 'number' | 'bool' | 'status' | 'list' | 'options'
+type Kind = 'code' | 'text' | 'money' | 'number' | 'bool' | 'status' | 'list' | 'options' | 'measure'
 const column = <K extends string>(key: K, label: MessageKey, kind: Kind, width = 14, aliases: string[] = []) => ({ key, label, kind, width, aliases })
 export const COLUMNS = [
   column('sku', 'products.sku', 'code', 16),
@@ -30,6 +31,7 @@ export const COLUMNS = [
   column('description', 'products.description', 'text', 40),
   column('taxable', 'import.col.taxable', 'bool', 10, ['taxable']),
   column('trackInventory', 'import.col.track', 'bool', 12, ['track stock']),
+  column('measure', 'measure.by', 'measure', 12, ['unit', 'uom', 'unit of measure']),
   column('continueSellingWhenOutOfStock', 'import.col.oversell', 'bool', 18, ['sell when out of stock']),
   column('requiresShipping', 'import.col.ships', 'bool', 18, ['requires shipping']),
   column('weight', 'products.weight', 'number', 10),
@@ -73,6 +75,7 @@ function readCell(kind: Kind, raw: string, name: string): { value: Value } | { p
   if (kind === 'number') { const v = decimal(raw); return v === null ? wrong('import.err.number') : { value: v } }
   if (kind === 'bool') { const v = fold(raw); return words('common.yes').includes(v) || ['y', 'true', '1'].includes(v) ? { value: true } : words('common.no').includes(v) || ['n', 'false', '0'].includes(v) ? { value: false } : wrong('import.err.bool') }
   if (kind === 'status') { const v = PRODUCT_STATUSES.find(s => s === raw.toUpperCase() || words(`products.status.${s}`).includes(fold(raw))); return v ? { value: v } : wrong('import.err.status') }
+  if (kind === 'measure') { const v = MEASURES.find(m => m === raw.toUpperCase() || words(`measure.name.${m}`).includes(fold(raw)) || words(`measure.${m}`).includes(fold(raw))); return v ? { value: v } : wrong('measure.err.unknown') }
   if (kind === 'list') return { value: parseList(raw) }
   if (kind === 'options') { const v = parseOptions(raw); return v ? { value: v } : wrong('import.err.options') }
   return { value: text }
@@ -233,7 +236,7 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
         e.changes.push({ label: 'products.price', from: null, to: money(next.basePrice) }, { label: 'common.status', from: null, to: { key: `products.status.${next.status}` } })
       } else for (const c of COLUMNS) {
         if (c.key === 'sku' || c.key === 'variantOf' || c.key === 'options' || c.key === 'categories' || c.key === 'tags') continue
-        changed(c.label, c.kind === 'money' ? money : c.kind === 'bool' ? yesNo : c.kind === 'status' ? x => ({ key: `products.status.${x as ProductInput['status']}` }) : text, before[c.key], next[c.key])
+        changed(c.label, c.kind === 'money' ? money : c.kind === 'bool' ? yesNo : c.kind === 'status' ? x => ({ key: `products.status.${x as ProductInput['status']}` }) : c.kind === 'measure' ? x => ({ key: `measure.name.${x as ProductInput['measure']}` }) : text, before[c.key], next[c.key])
       }
       const nameOf = (id: string) => categoryNames.get(id) ?? wanted.get(id.slice(NEW_CATEGORY.length)) ?? id
       const lists: [MessageKey, string[], string[]][] = [['products.categories', (before?.collections ?? []).map(c => nameOf(c.collectionId)), next.categoryIds.map(nameOf)], ['products.tags', (before?.tags ?? []).map(x => x.value), next.tags]]

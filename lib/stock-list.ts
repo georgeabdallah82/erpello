@@ -1,11 +1,12 @@
 import { Prisma } from '@prisma/client'
+import type { Measure } from '@/lib/measures'
 import { db } from '@/lib/prisma'
 import { UNITS } from '@/lib/stock'
 
 // Reading stock: the list of levels, and finding an item by its name or a scanned code.
 export const STATES = ['ok', 'low', 'out'] as const
 export type State = typeof STATES[number]
-export type Level = { productId: string; variantId: string | null; name: string; size: string | null; sku: string; onHand: number; reserved: number; state: State }
+export type Level = { productId: string; variantId: string | null; name: string; size: string | null; sku: string; onHand: number; reserved: number; state: State; measure: string }
 
 // Everything whose stock is counted and that isn't archived, and anything at all that still has some. That includes stock left on
 // a product itself from before it had sizes: it shows as a line of its own, so it can be moved or taken off.
@@ -13,9 +14,9 @@ const levels = (locationId: string, q: string) => {
   const here = locationId ? Prisma.sql`AND i."locationId" = ${locationId}` : Prisma.empty
   return Prisma.sql`WITH unit AS (
       SELECT * FROM ${UNITS} u UNION ALL
-      SELECT p."id", NULL, p."name", NULL, p."sku", p."barcode", false, p."status"::text, p."costPrice" FROM "Product" p WHERE EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."productId" = p."id")
+      SELECT p."id", NULL, p."name", NULL, p."sku", p."barcode", false, p."status"::text, p."costPrice", p."measure" FROM "Product" p WHERE EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."productId" = p."id")
     ), level AS (
-      SELECT u."productId", u."variantId", u.name, u.size, u.sku, s."onHand", s.reserved, CASE WHEN s."onHand" - s.reserved <= 0 THEN 'out' WHEN s.low THEN 'low' ELSE 'ok' END AS state
+      SELECT u."productId", u."variantId", u.name, u.size, u.sku, u."measure", s."onHand", s.reserved, CASE WHEN s."onHand" - s.reserved <= 0 THEN 'out' WHEN s.low THEN 'low' ELSE 'ok' END AS state
       FROM unit u CROSS JOIN LATERAL (SELECT COALESCE(sum(i."quantity"), 0)::int AS "onHand", COALESCE(sum(i."reserved"), 0)::int AS reserved, COALESCE(bool_or(i."quantity" - i."reserved" <= i."lowStockThreshold"), false) AS low
         FROM "InventoryItem" i WHERE i."productId" = u."productId" AND i."variantId" IS NOT DISTINCT FROM u."variantId" ${here}) s
       WHERE ((u.tracked AND u.status <> 'ARCHIVED') OR s."onHand" <> 0)
@@ -31,12 +32,12 @@ export async function stockLevels(input: { q: string; locationId: string; state?
   return { rows, counts, total, page, pages }
 }
 
-export type Found = { productId: string; variantId: string | null; name: string; size: string | null; sku: string; onHand: number; free: number; exact: boolean }
+export type Found = { productId: string; variantId: string | null; name: string; size: string | null; sku: string; onHand: number; free: number; exact: boolean; measure: Measure }
 // A scanned barcode or a whole SKU finds exactly its item; otherwise names and SKUs that hold the words.
 export async function findItems(raw: unknown, locationId: unknown, all = false): Promise<Found[]> {
   const q = String(raw ?? '').trim().slice(0, 120), at = String(locationId ?? '')
   if (q.length < 2) return []
-  const rows = await db.$queryRaw<Found[]>`SELECT u."productId", u."variantId", u.name, u.size, u.sku, COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, COALESCE(u.barcode = ${q} OR lower(u.sku) = lower(${q}), false) AS exact
+  const rows = await db.$queryRaw<Found[]>`SELECT u."productId", u."variantId", u.name, u.size, u.sku, u."measure", COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, COALESCE(u.barcode = ${q} OR lower(u.sku) = lower(${q}), false) AS exact
     FROM ${UNITS} u LEFT JOIN "InventoryItem" i ON i."productId" = u."productId" AND i."variantId" IS NOT DISTINCT FROM u."variantId" AND i."locationId" = ${at}
     WHERE (u.tracked OR ${all}) AND u.status <> 'ARCHIVED' AND (u.barcode = ${q} OR strpos(lower(u.sku), lower(${q})) > 0 OR strpos(lower(u.name), lower(${q})) > 0)
     ORDER BY exact DESC, lower(u.name), u.size NULLS FIRST LIMIT 25`

@@ -2,12 +2,12 @@ import { reply, route } from '@/lib/api'
 import { audit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth'
 import { changeBatch, deleteBatch, recordBatch, writeOffBatch } from '@/lib/batches'
-import { readUnit } from '@/lib/stock'
+import { readItem } from '@/lib/stock'
 
 export const POST = route(async req => {
   const actor = await requirePermission('inventory.manage')
   const body = await req.json() as Record<string, unknown>
-  const batch = await recordBatch(actor.id, { unit: readUnit(body), locationId: body.locationId, lot: body.lot, expiresOn: body.expiresOn, receivedOn: body.receivedOn, quantity: body.quantity, note: body.note })
+  const batch = await recordBatch(actor.id, { unit: readItem(body), locationId: body.locationId, lot: body.lot, expiresOn: body.expiresOn, receivedOn: body.receivedOn, quantity: body.quantity, note: body.note })
   await audit(actor.id, 'stock_batch.recorded', 'StockBatch', batch.id, { lot: batch.lot, expiresOn: batch.expiresOn, quantity: batch.receivedQty, productId: batch.productId, variantId: batch.variantId })
   return reply({ lot: batch.lot })
 })

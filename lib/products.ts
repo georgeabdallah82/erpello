@@ -78,7 +78,12 @@ export const createProduct = (p: ProductInput) => db.$transaction(async tx => { 
 // `seen` is when the product was last saved as the person's page showed it: someone else's change is never lost.
 export async function updateProduct(id: string, p: ProductInput, seen: unknown) {
   const { product, changed, gone } = await db.$transaction(async tx => {
-    await lockCodes(tx); await holdProducts(tx, [id])
+    await lockCodes(tx)
+    // Only what was never used can be counted in something else. Held whole then, so nobody uses it meanwhile.
+    if ((await tx.product.findUnique({ where: { id }, select: { measure: true } }))?.measure !== p.measure) {
+      await tx.$queryRaw`SELECT 1 AS ok FROM "Product" WHERE "id" = ${id} FOR UPDATE`
+      if ((await usedProducts(tx, [id])).size) throw userError('measure.err.used', 409)
+    } else await holdProducts(tx, [id])
     const before = await tx.product.findUnique({ where: { id }, include: { variants: true, images: true, packs: true } })
     if (!before) throw userError('products.err.gone', 404)
     if (before.updatedAt.toISOString() !== seen) throw userError('products.err.changed', 409)

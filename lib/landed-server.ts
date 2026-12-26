@@ -1,12 +1,13 @@
 import { Prisma } from '@prisma/client'
 import { addToCosts, holdProducts } from '@/lib/costs'
 import { MAX_DELIVERIES, SPLITS, splitAmount, type Split } from '@/lib/landed'
+import { scaleOf } from '@/lib/measures'
 import { db } from '@/lib/prisma'
 import type { Tx, Unit } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
 
 // Freight and customs in the cost of the goods (docs/decisions/014-landed-cost.md). Such a bill names the deliveries it is
-// for. Each item gets its part, by value or by pieces. What is still in stock then costs more; the part of what is already
+// for. Each item gets its part, by value or by pieces (a kilo counts as one). What is still in stock then costs more; the part of what is already
 // gone stays a cost of what was sold. Called inside the bill's own save, which holds the supplier.
 export function readLanded(raw: unknown): { by: Split; receipts: string[] } | null {
   if (raw == null) return null
@@ -32,7 +33,7 @@ export async function holdLanded(tx: Tx, receipts: string[]) {
   return lines
 }
 export async function addLanded(tx: Tx, bill: { id: string; number: string }, goods: number, { by, receipts }: { by: Split; receipts: string[] }, lines: Awaited<ReturnType<typeof holdLanded>>) {
-  const parts = splitAmount(goods, lines.map(l => (by === 'VALUE' ? l.total : l.quantity)))
+  const parts = splitAmount(goods, lines.map(l => (by === 'VALUE' ? l.total : l.quantity / scaleOf(l.measure))))
   if (!parts) throw userError('landed.err.free')
   const rows = await tx.$queryRaw<{ id: string; left: number }[]>`SELECT l."id", CASE WHEN ${COST_KNOWN} THEN ${LEFT} ELSE 0 END AS left FROM "PurchaseReceiptLine" l JOIN "PurchaseReceipt" r ON r."id" = l."receiptId" JOIN "Product" p ON p."id" = l."productId" LEFT JOIN "ProductVariant" v ON v."id" = l."variantId"
     WHERE l."receiptId" IN (SELECT jsonb_array_elements_text(${JSON.stringify(receipts)}::jsonb))`, left = new Map(rows.map(r => [r.id, r.left]))
@@ -53,10 +54,10 @@ export async function removeLanded(tx: Tx, bill: { id: string; number: string })
 
 // ---- Reading ----
 // What a bill is part of: each item's share, and how much of the bill the stock carries.
-export type LandedRow = { id: string; name: string; size: string | null; sku: string; receipt: string; orderId: string; quantity: number; amount: number }
+export type LandedRow = { id: string; name: string; size: string | null; sku: string; receipt: string; orderId: string; quantity: number; amount: number; measure: string }
 export async function landedOf(bill: { id: string; number: string }) {
   const [rows, [{ stocked }]] = await Promise.all([
-    db.$queryRaw<LandedRow[]>`SELECT c."id", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, r."number" AS receipt, r."purchaseOrderId" AS "orderId", l."quantity", c."amount"
+    db.$queryRaw<LandedRow[]>`SELECT c."id", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, r."number" AS receipt, r."purchaseOrderId" AS "orderId", l."quantity", l."measure", c."amount"
       FROM "LandedCost" c JOIN "PurchaseReceiptLine" l ON l."id" = c."receiptLineId" JOIN "PurchaseReceipt" r ON r."id" = l."receiptId" JOIN "Product" p ON p."id" = l."productId" LEFT JOIN "ProductVariant" v ON v."id" = l."variantId" WHERE c."billId" = ${bill.id} ORDER BY r."number", p."name", v."name", c."id"`,
     db.$queryRaw<{ stocked: number }[]>`SELECT COALESCE(sum("valueChange"), 0)::float8 AS stocked FROM "ProductCostChange" WHERE "source" = 'landed' AND "reference" = ${bill.number}`,
   ])
@@ -67,5 +68,5 @@ export const landedOn = (receipts: string[]) => db.$queryRaw<{ receiptId: string
   FROM "LandedCost" c JOIN "SupplierBill" b ON b."id" = c."billId" AND b."voidedAt" IS NULL JOIN "Supplier" s ON s."id" = b."supplierId" JOIN "PurchaseReceiptLine" l ON l."id" = c."receiptLineId" WHERE l."receiptId" IN (SELECT jsonb_array_elements_text(${JSON.stringify(receipts)}::jsonb)) GROUP BY 1, 2, 3, 4 ORDER BY b."number"`
 // The deliveries to choose from: the latest, and the one asked for.
 export type DeliveryChoice = { id: string; number: string; day: string; supplier: string; goods: number; pieces: number }
-export const deliveryChoices = (asked = '') => db.$queryRaw<DeliveryChoice[]>`SELECT r."id", r."number", to_char(r."receivedOn", 'YYYY-MM-DD') AS day, COALESCE(s."name", '') AS supplier, r."goodsTotal" AS goods, (SELECT sum(l."quantity") FROM "PurchaseReceiptLine" l WHERE l."receiptId" = r."id")::int AS pieces
+export const deliveryChoices = (asked = '') => db.$queryRaw<DeliveryChoice[]>`SELECT r."id", r."number", to_char(r."receivedOn", 'YYYY-MM-DD') AS day, COALESCE(s."name", '') AS supplier, r."goodsTotal" AS goods, (SELECT sum(l."quantity"::numeric / measure_scale(l."measure")) FROM "PurchaseReceiptLine" l WHERE l."receiptId" = r."id")::float8 AS pieces
   FROM "PurchaseReceipt" r JOIN "PurchaseOrder" o ON o."id" = r."purchaseOrderId" LEFT JOIN "Supplier" s ON s."id" = o."supplierId" ORDER BY (r."id" = ${asked}) DESC, r."receivedOn" DESC, r."createdAt" DESC LIMIT 200`

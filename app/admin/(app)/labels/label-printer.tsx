@@ -9,15 +9,16 @@ import type { LabelItem } from '@/lib/barcodes'
 import { canEncode, code128Path } from '@/lib/code128'
 import { useI18n } from '@/lib/i18n/client'
 import { LABEL_LAYOUTS, MAX_EACH, MAX_LABELS, labelPages, moduleWidthMm, sideMm, type LabelLayoutKey } from '@/lib/labels'
+import { per, scaleOf } from '@/lib/measures'
 import { formatMoney } from '@/lib/money'
 
 type Row = LabelItem & { count: number }
 const key = (i: { productId: string; variantId: string | null }) => `${i.productId}:${i.variantId ?? ''}`
 const LAYOUTS = Object.keys(LABEL_LAYOUTS) as LabelLayoutKey[]
 function Label({ item, layout, showPrice }: { item: LabelItem; layout: LabelLayoutKey; showPrice: boolean }) {
-  const { locale } = useI18n(), size = LABEL_LAYOUTS[layout], bars = code128Path(item.code, 40)
+  const { t, locale } = useI18n(), size = LABEL_LAYOUTS[layout], bars = code128Path(item.code, 40)
   return <div className={size.h < 32 ? 'label label-small' : 'label'} style={{ inlineSize: `${size.w}mm`, blockSize: `${size.h}mm`, paddingInline: `${sideMm(layout)}mm` }}>
-    <div className="label-top"><span className="label-name"><bdi>{item.name}</bdi>{item.size && <> <bdi>{item.size}</bdi></>}</span>{showPrice && <strong>{formatMoney(item.price, locale)}</strong>}</div>
+    <div className="label-top"><span className="label-name"><bdi>{item.name}</bdi>{item.size && <> <bdi>{item.size}</bdi></>}</span>{showPrice && <strong>{formatMoney(item.price, locale)}{scaleOf(item.measure) !== 1 && <small> {per(t, item.measure)}</small>}</strong>}</div>
     <svg viewBox={`0 0 ${bars.width} 40`} preserveAspectRatio="none" aria-hidden="true"><path d={bars.d} fill="#000" /></svg><div className="label-code ltr">{item.code}</div></div>
 }
 
@@ -50,7 +51,7 @@ export function LabelPrinter({ start, locations, canGive }: { start: LabelItem[]
   const set = (r: Row, count: number) => setRows(now => now.map(x => (key(x) === key(r) ? { ...x, count: Math.max(0, Math.min(MAX_EACH, Math.trunc(count))) } : x)))
   return <>
     <section className="card"><h2>{t('labels.items')}</h2><ItemPicker locationId={locations[0]?.id ?? ''} all onPick={i => void add({ product: i.productId, ...(i.variantId ? { variant: i.variantId } : {}) }, () => 1)} />
-      <div className="row">{locations.map(l => <button key={l.id} type="button" className="btn" disabled={loading} onClick={() => void add({ location: l.id }, i => i.onHand)}>{t('labels.addStock', { name: l.name })}</button>)}<button type="button" className="btn" disabled={loading} onClick={() => void add({ missing: '1' }, () => 1)}>{t('labels.addMissing')}</button></div>
+      <div className="row">{locations.map(l => <button key={l.id} type="button" className="btn" disabled={loading} onClick={() => void add({ location: l.id }, i => (scaleOf(i.measure) === 1 ? i.onHand : 1))}>{t('labels.addStock', { name: l.name })}</button>)}<button type="button" className="btn" disabled={loading} onClick={() => void add({ missing: '1' }, () => 1)}>{t('labels.addMissing')}</button></div>
       {error && <p className="note note-bad" role="alert">{error}</p>}{note && <p className="note" role="status">{note}</p>}
       {canGive && missing.length > 0 && <div className="note stack"><p>{t('labels.give.body', { count: missing.length })}</p><div className="row"><button type="button" className="btn" disabled={busy} onClick={() => void give()}>{t('labels.give')}</button></div></div>}
       {rows.length ? <><div className="table-wrap"><table><thead><tr><th>{t('products.product')}</th><th>{t('labels.code')}</th><th className="num">{t('labels.count')}</th><th aria-label={t('labels.remove')} /></tr></thead><tbody>{rows.map(r => { const name = r.size ? `${r.name}, ${r.size}` : r.name, ok = canEncode(r.code); return <tr key={key(r)}>

@@ -1,22 +1,24 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/prisma'
+import { scaleOf } from '@/lib/measures'
 import { share, type Pack } from '@/lib/packs'
 import { MAX_TOTAL, addItems, goodsTotal, readLines, type Line } from '@/lib/purchase-orders'
-import { TIMES, UNITS, nextNumber, openLocation, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
+import { TIMES, UNITS, nextNumber, openLocation, readItem, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
 
 // What to reorder: how fast each item sells, how long what is left lasts, and how many to buy so it lasts the chosen
 // number of days. What is already ordered or on its way between locations counts as there, so nothing is bought twice.
 export const SALES_DAYS = 30
 export const COVER_DAYS = [14, 30, 60] as const
-export type ReorderStock = Unit & { name: string; size: string | null; sku: string; supplier: string | null; free: number; coming: number; low: number; sold: number; cost: number | null }
+export type ReorderStock = Unit & { name: string; size: string | null; sku: string; supplier: string | null; free: number; coming: number; low: number; sold: number; cost: number | null; measure: string }
 export type ReorderRow = ReorderStock & { daysLeft: number | null; suggested: number }
 
 // Sold out first, then what runs out soonest. `daysLeft` is empty when nothing sold: there is no way to tell.
 export function reorderList(stock: ReorderStock[], coverDays: number): ReorderRow[] {
   const rows = stock.flatMap(s => {
     const perDay = Math.max(0, s.sold) / SALES_DAYS, have = s.free + s.coming, low = have <= s.low
-    const suggested = Math.max(0, Math.ceil(perDay * coverDays) - have, low ? s.low + 1 - have : 0)
+    // Whole kilos: nobody orders 3.487.
+    const whole = scaleOf(s.measure), suggested = Math.ceil(Math.max(0, Math.ceil(perDay * coverDays) - have, low ? s.low + 1 - have : 0) / whole) * whole
     return suggested ? [{ ...s, suggested, daysLeft: perDay ? Math.floor(Math.max(0, s.free) / perDay) : null }] : []
   })
   const end = (r: ReorderRow) => (r.free <= 0 ? -1 : r.daysLeft ?? Infinity)
@@ -33,7 +35,7 @@ export async function whatToReorder(coverDays: number) {
   const stock = await db.$queryRaw<ReorderStock[]>`WITH shelf AS (SELECT "productId", "variantId", sum("quantity" - "reserved")::int AS free, max("lowStockThreshold") AS low FROM "InventoryItem" GROUP BY 1, 2),
       coming AS ${COMING},
       sold AS (SELECT i."productId", i."variantId", (-sum(m."quantity"))::int AS n FROM "InventoryMovement" m JOIN "InventoryItem" i ON i."id" = m."inventoryId" WHERE m."type" IN ('SALE_FULFILLMENT', 'RETURN') AND m."createdAt" >= ${since} GROUP BY 1, 2)
-    SELECT u."productId", u."variantId", u.name, u.size, u.sku, p."vendor" AS supplier, s.free, COALESCE(c.n, 0) AS coming, s.low, COALESCE(d.n, 0) AS sold, u.cost FROM ${UNITS} u JOIN "Product" p ON p."id" = u."productId"
+    SELECT u."productId", u."variantId", u.name, u.size, u.sku, p."vendor" AS supplier, s.free, COALESCE(c.n, 0) AS coming, s.low, COALESCE(d.n, 0) AS sold, u.cost, u."measure" FROM ${UNITS} u JOIN "Product" p ON p."id" = u."productId"
       JOIN shelf s ON s."productId" = u."productId" AND s."variantId" IS NOT DISTINCT FROM u."variantId"
       LEFT JOIN coming c ON c."productId" = u."productId" AND c."variantId" IS NOT DISTINCT FROM u."variantId" LEFT JOIN sold d ON d."productId" = u."productId" AND d."variantId" IS NOT DISTINCT FROM u."variantId"
     WHERE u.tracked AND u.status = 'ACTIVE' AND (d.n > 0 OR s.free + COALESCE(c.n, 0) <= s.low)`
@@ -69,7 +71,7 @@ export async function suggestion(unit: Unit): Promise<{ unitCost: number | null;
 // showed as coming: if someone ordered some meanwhile, nothing is made and the person looks again.
 export async function draftOrders(actorId: string, raw: unknown) {
   if (!Array.isArray(raw)) throw userError('error.invalid')
-  const wanted = readLines(raw.map(x => ({ ...readUnit(x), quantity: (x as { quantity?: unknown })?.quantity }))), shown = new Map(raw.map(x => [unitKey(readUnit(x)), (x as { coming?: unknown }).coming]))
+  const wanted = readLines(raw.map(x => ({ ...readItem(x), quantity: (x as { quantity?: unknown })?.quantity }))), shown = new Map(raw.map(x => [unitKey(readUnit(x)), (x as { coming?: unknown }).coming]))
   return db.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('reorder'))`
     const usual = await tx.storeLocation.findFirst({ where: { isDefault: true }, select: { id: true } }), location = await openLocation(tx, usual?.id)

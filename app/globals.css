@@ -66,6 +66,10 @@ th { font-weight: 600; font-size: .85rem; color: var(--muted); white-space: nowr
 thead th { background: var(--panel); border-block-end-color: var(--line); padding-block: 11px; vertical-align: middle; }
 tbody th { font-size: inherit; color: inherit; }
 /* A row's name is what people look for: dark and bold, its line quiet until it is pointed at. */
+.delta { white-space: nowrap; }
+.qty { display: inline-flex; align-items: center; gap: 6px; }
+.field .qty { display: flex; }
+.qty input { flex: 1; min-inline-size: 0; }
 td div.muted { font-size: .9rem; min-inline-size: 96px; }
 td a:not([class]), td a.ltr { color: var(--ink); font-weight: 600; text-decoration-color: #b4b4bd; }
 td a:not([class]):hover, td a.ltr:hover { color: var(--orange-text); text-decoration-color: currentcolor; }

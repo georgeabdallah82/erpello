@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Denied } from '@/components/denied'
+import { Delta } from '@/components/delta'
 import { NoLocation } from '@/components/no-location'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { formatDateTime } from '@/lib/i18n'
@@ -17,7 +18,7 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
   const user = await pageUser('inventory.view')
   if (!user) return <Denied />
   const { t, locale } = await getI18n()
-  const p = await db.product.findUnique({ where: { id: (await params).id }, select: { id: true, name: true, sku: true, trackInventory: true, variants: { select: { id: true, name: true, sku: true }, orderBy: { id: 'asc' } } } })
+  const p = await db.product.findUnique({ where: { id: (await params).id }, select: { id: true, name: true, sku: true, measure: true, trackInventory: true, variants: { select: { id: true, name: true, sku: true }, orderBy: { id: 'asc' } } } })
   if (!p) notFound()
   const [locations, shelf, { timeZone }] = await Promise.all([openLocations(), db.inventoryItem.findMany({ where: { productId: p.id }, include: { location: { select: { name: true } } } }), getCompanyProfile()])
   const moves = await db.inventoryMovement.findMany({ where: { inventory: { productId: p.id } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: HISTORY })
@@ -36,12 +37,12 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
   const sizeOf = new Map(shelf.map(s => [s.id, { size: p.variants.find(v => v.id === s.variantId)?.name ?? null, location: s.location.name }])), who = new Map(people.map(x => [x.id, x.name]))
   return <><div className="page-head"><div><h1><bdi>{p.name}</bdi></h1><p><span className="ltr">{p.sku}</span></p></div>{hasPermission(user, 'products.view') && <Link className="btn" href={`/admin/products/${p.id}`}>{t('stock.toProduct')}</Link>}</div>
     {!p.trackInventory && <p className="note">{t('stock.untracked')}</p>}
-    {!locations.length ? <NoLocation /> : (p.trackInventory || rows.some(r => r.onHand)) && <StockItem rows={rows} canEdit={hasPermission(user, 'inventory.manage')} sizes={p.variants.length > 0} />}
+    {!locations.length ? <NoLocation /> : (p.trackInventory || rows.some(r => r.onHand)) && <StockItem measure={p.measure} rows={rows} canEdit={hasPermission(user, 'inventory.manage')} sizes={p.variants.length > 0} />}
     <section className="stack"><h2>{t('stock.history')}</h2>
       {moves.length ? <div className="table-wrap"><table><thead><tr><th>{t('common.date')}</th>{p.variants.length > 0 && <th>{t('stock.size')}</th>}<th>{t('stock.location')}</th><th>{t('stock.what')}</th><th className="num">{t('stock.quantity')}</th><th>{t('activity.who')}</th></tr></thead><tbody>{moves.map(m => {
         const source = m.referenceId ? from.get(m.referenceId) : undefined, at = sizeOf.get(m.inventoryId)
         const what = m.type === 'ADJUSTMENT' && m.referenceId?.startsWith('transfer:') ? 'stock.move.missing' as const : m.referenceId?.startsWith('opening:') ? 'stock.move.opening' as const : m.referenceId?.startsWith('stocktake:') ? 'stock.move.take' as const : m.referenceId?.startsWith('supplierreturn:') ? 'stock.move.toSupplier' as const : `stock.move.${m.type}` as const
-        return <tr key={m.id}><td>{formatDateTime(m.createdAt, locale, timeZone)}</td>{p.variants.length > 0 && <td><bdi>{at?.size}</bdi></td>}<td><bdi>{at?.location}</bdi></td><td>{t(what)}{source && <> <Link href={source.href} className="ltr">{source.label}</Link></>}{m.reason && <div className="muted"><bdi>{m.reason}</bdi></div>}</td><td className="num"><span className="ltr">{m.quantity > 0 ? `+${m.quantity}` : m.quantity}</span></td><td>{m.actorId ? who.get(m.actorId) : t('common.system')}</td></tr>
+        return <tr key={m.id}><td>{formatDateTime(m.createdAt, locale, timeZone)}</td>{p.variants.length > 0 && <td><bdi>{at?.size}</bdi></td>}<td><bdi>{at?.location}</bdi></td><td>{t(what)}{source && <> <Link href={source.href} className="ltr">{source.label}</Link></>}{m.reason && <div className="muted"><bdi>{m.reason}</bdi></div>}</td><td className="num"><Delta t={t} n={m.quantity} measure={p.measure} /></td><td>{m.actorId ? who.get(m.actorId) : t('common.system')}</td></tr>
       })}</tbody></table></div> : <p className="card">{t('stock.history.empty')}</p>}
       {moves.length === HISTORY && <p className="muted">{t('stock.history.more', { count: HISTORY })}</p>}
     </section></>

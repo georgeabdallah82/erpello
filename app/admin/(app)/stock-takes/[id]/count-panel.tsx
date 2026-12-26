@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Confirm } from '@/components/confirm'
 import { DownloadButton } from '@/components/download-button'
 import { ItemPicker } from '@/components/item-picker'
-import { NumInput } from '@/components/num-input'
+import { QtyInput } from '@/components/num-input'
 import { useSend } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
+import { qty, scaleOf } from '@/lib/measures'
 import type { Found } from '@/lib/stock-list'
 import type { SheetProblem } from '@/lib/stock-takes'
 
@@ -20,8 +21,8 @@ export function CountPanel({ id, locationId, counted, changed }: { id: string; l
   const url = `/api/admin/stock-takes/${id}`, fail = (text?: string) => setNote(text ? { ok: false, text } : null)
   const change = async (body: object) => { setAsk(null); setNote(null); const res = await run(url, 'PATCH', body); if (!res.ok) { fail(res.error); return false } router.refresh(); return true }
   const count = async () => {
-    const { productId, variantId, name, size } = item!
-    if (await change({ action: 'count', productId, variantId, counted: n })) { setNote({ ok: true, text: t('takes.saved', { name: size ? `${name} (${size})` : name, count: n! }) }); setItem(null); next.current = 'find-item' }
+    const { productId, variantId, name, size, measure } = item!
+    if (await change({ action: 'count', productId, variantId, measure, counted: n })) { setNote({ ok: true, text: t('takes.saved', { name: size ? `${name} (${size})` : name, count: qty(t, n!, measure) }) }); setItem(null); next.current = 'find-item' }
   }
   const upload = async (file: File | undefined) => {
     if (!file) return
@@ -35,7 +36,7 @@ export function CountPanel({ id, locationId, counted, changed }: { id: string; l
   }
   return <><section className="card"><h2>{t('takes.count')}</h2>
       <ItemPicker locationId={locationId} disabled={busy} onPick={i => { setItem(i); setN(null); setNote(null); next.current = 'counted' }} />
-      {item && <form className="stack" onSubmit={e => { e.preventDefault(); void count() }}><div className="field"><label htmlFor="counted">{t('takes.howMany', { name: item.size ? `${item.name} (${item.size})` : item.name })}</label><NumInput id="counted" required value={n} onValue={setN} /><small>{t('takes.systemShows', { count: item.onHand })}</small></div>
+      {item && <form className="stack" onSubmit={e => { e.preventDefault(); void count() }}><div className="field"><label htmlFor="counted">{t('takes.howMany', { name: item.size ? `${item.name} (${item.size})` : item.name })}</label><QtyInput measure={item.measure} id="counted" required value={n} onValue={setN} /><small>{t('takes.systemShows', { count: qty(t, item.onHand, item.measure) })}{scaleOf(item.measure) !== 1 && <> {t('measure.weights')}</>}</small></div>
         <div className="row"><button className="btn btn-main" disabled={busy}>{t('takes.saveCount')}</button><button type="button" className="btn" onClick={() => setItem(null)}>{t('common.cancel')}</button></div></form>}
       {note && <p className={note.ok ? 'note note-ok' : 'note note-bad'} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}
     </section>

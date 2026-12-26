@@ -69,6 +69,7 @@ model SupplierBillLine {
   total       Int
   packName    String?
   packSize    Int?
+  measure     String       @default("PIECE")
   bill        SupplierBill @relation(fields: [billId], references: [id], onDelete: Restrict)
   @@index([billId])
 }

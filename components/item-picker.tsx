@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { shownCompany } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
+import { qty } from '@/lib/measures'
 import type { Found } from '@/lib/stock-list'
 
 // Finds an item by name or SKU, or by a barcode scanner (it types the code and presses Enter: one match is taken at
@@ -24,6 +25,6 @@ export function ItemPicker({ locationId, all, disabled, onPick }: { locationId: 
   return <div className="stack"><div className="field"><label htmlFor="find-item">{t('stock.find')}</label>
       <input id="find-item" ref={box} type="search" dir="auto" autoComplete="off" disabled={disabled} value={text} placeholder={t('stock.find.hint')} onChange={e => { const q = e.target.value; setText(q); clearTimeout(timer.current); timer.current = setTimeout(() => void find(q, false), 300) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void find(text, true) } }} /></div>
     {error && <p className="note note-bad" role="alert">{error}</p>}
-    {found && (found.length ? <ul className="found" aria-label={t('stock.found')}>{found.map(i => <li key={`${i.productId}:${i.variantId ?? ''}`}><button type="button" className="btn" onClick={() => pick(i)}><span><bdi>{i.name}</bdi>{i.size && <> · <bdi>{i.size}</bdi></>} <span className="muted ltr">{i.sku}</span></span><span className="muted">{t('stock.onHand')}: {i.onHand}</span></button></li>)}</ul> : <p role="status">{t('stock.find.none')}</p>)}
+    {found && (found.length ? <ul className="found" aria-label={t('stock.found')}>{found.map(i => <li key={`${i.productId}:${i.variantId ?? ''}`}><button type="button" className="btn" onClick={() => pick(i)}><span><bdi>{i.name}</bdi>{i.size && <> · <bdi>{i.size}</bdi></>} <span className="muted ltr">{i.sku}</span></span><span className="muted">{t('stock.onHand')}: {qty(t, i.onHand, i.measure)}</span></button></li>)}</ul> : <p role="status">{t('stock.find.none')}</p>)}
   </div>
 }

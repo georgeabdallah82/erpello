@@ -23,7 +23,7 @@ Menus often list one page several times (seven stock reports, for example). Erpe
 
 | Phase | What | Added by this list |
 |---|---|---|
-| 2, buying | Supplier bills, payments, returns; average cost and stock value; freight and customs in the cost; buying by the box | Goods by weight (kilo); several barcodes for one item; supplier types and prices |
+| 2, buying | Supplier bills, payments, returns; average cost and stock value; freight and customs in the cost; buying by the box; goods by weight (kilo) | Several barcodes for one item; supplier types and prices |
 | 3, selling and POS | As planned | Salespeople and their reports; promotions and offers; serial numbers; customer addresses; loyalty points; debit notes; printed document settings |
 | 4, accounting | As planned, with simple payroll | Cost centres; cheques; fiscal years and year end; report groups; purchase requests and quotations; shipments; consignment |
 | Launch | Sign-up, plans, security review, backups (phases 5 and 6 of the plan) | |
@@ -49,7 +49,7 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 
 | Setup | Where it stands | In Erpello |
 |---|---|---|
-| UM. | Partly | Buying by the box works; kilos come next in phase 2 |
+| UM. | Partly | Boxes, kilos, litres and metres work; selling by them comes in phase 3 |
 | Cur. | Phase 3 | USD and LBP with the day's rate |
 | Taxes | Phase 3 |  |
 | Taxes group | **New**, phase 3 |  |

@@ -8,7 +8,7 @@ import { buildXlsx, readXlsx } from '@/lib/xlsx'
 const key = (k: string) => (e: unknown) => e instanceof UserError && e.key === k
 const csv = (...lines: string[]) => new TextEncoder().encode(lines.join('\n'))
 const cup: Stored = {
-  id: 'p1', updatedAt: new Date(0), sku: 'CUP', name: 'Cup', status: 'ACTIVE', basePrice: 4000, compareAtPrice: null, costPrice: 1500, barcode: '111', description: 'A nice cup', brand: null, vendor: null, productType: null,
+  id: 'p1', measure: 'PIECE', updatedAt: new Date(0), sku: 'CUP', name: 'Cup', status: 'ACTIVE', basePrice: 4000, compareAtPrice: null, costPrice: 1500, barcode: '111', description: 'A nice cup', brand: null, vendor: null, productType: null,
   weight: null, weightUnit: null, taxable: true, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, images: [], tags: [{ value: 'kitchen' }], collections: [{ collectionId: 'c1' }], metafields: [{ definitionId: 'f1', value: 'Koura' }],
   variants: [{ id: 'v1', name: 'S', sku: 'CUP-S', barcode: null, optionJson: '{"Size":"S"}', price: 4200, compareAtPrice: null, costPrice: null }],
 }
