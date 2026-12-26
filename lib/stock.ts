@@ -31,7 +31,7 @@ export async function openLocation(tx: Tx, id: unknown) {
 
 // Every item stock can be kept of: a product without sizes, or each size. Used inside other queries as "u".
 export const UNITS = Prisma.sql`(SELECT p."id" AS "productId", v."id" AS "variantId", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, CASE WHEN v."id" IS NULL THEN p."barcode" ELSE v."barcode" END AS barcode,
-  p."trackInventory" AS tracked, p."status"::text AS status, p."costPrice" AS cost FROM "Product" p LEFT JOIN "ProductVariant" v ON v."productId" = p."id")`
+  p."trackInventory" AS tracked, p."status"::text AS status, COALESCE(v."costPrice", p."costPrice") AS cost FROM "Product" p LEFT JOIN "ProductVariant" v ON v."productId" = p."id")`
 
 // The shelf row of each item in one location, made at zero where there is none yet. Refuses an item that doesn't exist,
 // isn't counted, or is a product that has sizes (stock is kept of the sizes), unless it already has a row there.
@@ -55,15 +55,17 @@ export type Shelf = { id: string; productId: string; variantId: string | null; q
 // Always locked in the same order, so two saves over the same items wait for each other and never block for good.
 export async function lockShelves(tx: Tx, ids: string[]): Promise<Map<string, Shelf>> {
   if (!ids.length) return new Map()
-  const rows = await tx.$queryRaw<Shelf[]>`SELECT i."id", i."productId", i."variantId", i."quantity", i."reserved", p."name", v."name" AS size, p."costPrice" AS cost
+  // The products first, shared: their costs stay as they are until this save ends (lib/costs.ts).
+  await tx.$queryRaw`SELECT 1 AS ok FROM "Product" WHERE "id" IN (SELECT i."productId" FROM "InventoryItem" i WHERE i."id" IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))) ORDER BY "id" FOR SHARE`
+  const rows = await tx.$queryRaw<Shelf[]>`SELECT i."id", i."productId", i."variantId", i."quantity", i."reserved", p."name", v."name" AS size, COALESCE(v."costPrice", p."costPrice") AS cost
     FROM "InventoryItem" i JOIN "Product" p ON p."id" = i."productId" LEFT JOIN "ProductVariant" v ON v."id" = i."variantId"
     WHERE i."id" IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)) ORDER BY i."id" FOR UPDATE OF i`
   return new Map(rows.map(r => [r.id, r]))
 }
 
-// `costed`: stock found or lost, which the books follow at what the product costs now (empty when nobody said, which is
-// not the same as nothing). A transfer is not: the company
-// has as much as before. A delivery, or goods sent back to a supplier, says itself what each piece cost.
+// `costed`: stock found, lost or sent back, which the books follow at what the item costs now (empty when nobody said, which
+// is not the same as nothing). A transfer is not: the company has as much as before. A delivery says itself what each
+// piece cost.
 type Move = { type: 'ADJUSTMENT' | 'DAMAGE' | 'TRANSFER' | 'RECEIPT' | 'RETURN'; reason: string | null; referenceId: string | null; actorId: string; costed: boolean }
 export async function moveStock(tx: Tx, move: Move, lines: { inventoryId: string; delta: number; unitCost?: number }[]) {
   const work = lines.filter(l => l.delta !== 0)

@@ -21,6 +21,6 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
     basePrice: p.basePrice, compareAtPrice: p.compareAtPrice, costPrice: canEdit ? p.costPrice : null, status: p.status, weight: p.weight, weightUnit: p.weightUnit ?? 'kg',
     taxable: p.taxable, trackInventory: p.trackInventory, continueSellingWhenOutOfStock: p.continueSellingWhenOutOfStock, requiresShipping: p.requiresShipping,
     photos: p.images.map(i => i.url), tags: p.tags.map(x => x.value).join(', '), categoryIds: p.collections.map(c => c.collectionId), fields: Object.fromEntries(p.metafields.map(m => [m.definitionId, m.value])),
-    variants: p.variants.map(v => ({ id: v.id, name: v.name, sku: v.sku, barcode: v.barcode ?? '', optionJson: v.optionJson, options: parseOptionJson(v.optionJson), price: v.price, compareAtPrice: v.compareAtPrice })),
+    variants: p.variants.map(v => ({ id: v.id, name: v.name, sku: v.sku, barcode: v.barcode ?? '', optionJson: v.optionJson, options: parseOptionJson(v.optionJson), price: v.price, compareAtPrice: v.compareAtPrice, costPrice: canEdit ? v.costPrice : null })),
   }} />
 }

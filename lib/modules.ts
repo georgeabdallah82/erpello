@@ -8,7 +8,7 @@ import { userError } from '@/lib/user-error'
 export const MODULE_IDS = ['stock', 'buying', 'accounting'] as const
 export type ModuleId = typeof MODULE_IDS[number]
 export const MODULES: Record<ModuleId, { needs: ModuleId[]; permissions: Permission[] }> = {
-  stock: { needs: [], permissions: ['inventory.view', 'inventory.manage', 'transfers.view', 'transfers.manage'] },
+  stock: { needs: [], permissions: ['inventory.view', 'inventory.manage', 'stockValue.view', 'transfers.view', 'transfers.manage'] },
   buying: { needs: ['stock'], permissions: ['purchaseOrders.view', 'purchaseOrders.manage', 'payables.view', 'payables.manage'] },
   // The books are kept for every company, so whoever gets this later finds them complete.
   accounting: { needs: [], permissions: ['accounting.view', 'accounting.manage', 'accounting.reopen'] },

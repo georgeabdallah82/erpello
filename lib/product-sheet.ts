@@ -37,7 +37,7 @@ export const COLUMNS = [
 ]
 export type ColumnKey = typeof COLUMNS[number]['key']
 // What a row for a size or colour can hold; its other cells belong to the product.
-const VARIANT_KEYS: ColumnKey[] = ['basePrice', 'compareAtPrice', 'barcode', 'options']
+const VARIANT_KEYS: ColumnKey[] = ['basePrice', 'compareAtPrice', 'costPrice', 'barcode', 'options']
 const STOCK_WORDS = ['stock', 'quantity', 'inventory', 'المخزون', 'الكمية']
 
 type Value = string | number | boolean | string[] | Option
@@ -118,7 +118,7 @@ export function readSheet(table: Table, fields: Field[]): Sheet {
 
 export type Mode = 'all' | 'new' | 'update'
 export type Options = { mode: Mode; asDraft: boolean; newCategories: boolean }
-type StoredVariant = { id: string; name: string; sku: string; barcode: string | null; optionJson: string; price: number | null; compareAtPrice: number | null }
+type StoredVariant = { id: string; name: string; sku: string; barcode: string | null; optionJson: string; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 export type Stored = Omit<ProductInput, 'photos' | 'tags' | 'categoryIds' | 'fields' | 'variants'> & { id: string; updatedAt: Date; images: { url: string }[]; tags: { value: string }[]; collections: { collectionId: string }[]; metafields: { definitionId: string; value: string }[]; variants: StoredVariant[] }
 export type Catalog = { products: Stored[]; categories: { id: string; name: string }[]; fields: Field[]; owners: { code: string; productId: string; name: string }[] }
 // A category to be made has its name in place of an id until it is saved.
@@ -180,10 +180,11 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
     for (const { row: r, entry: e } of g.variants) {
       const own = r.values, old = variants.find(x => x.sku === e.sku)
       if (!old && !own.options) { if (!r.problems.length) e.problems.push({ key: 'import.err.newOptions' }); continue }
-      const x = old ?? { id: null, name: '', sku: e.sku, barcode: null, optionJson: '', price: null, compareAtPrice: null, options: {} }
+      const x = old ?? { id: null, name: '', sku: e.sku, barcode: null, optionJson: '', price: null, compareAtPrice: null, costPrice: null, options: {} }
       if (own.options) x.options = own.options as Option
       if (own.basePrice !== undefined) x.price = own.basePrice as number
       if (own.compareAtPrice !== undefined) x.compareAtPrice = own.compareAtPrice as number
+      if (own.costPrice !== undefined) x.costPrice = own.costPrice as number
       if (own.barcode !== undefined) x.barcode = String(own.barcode)
       if (!old) variants.push(x)
     }

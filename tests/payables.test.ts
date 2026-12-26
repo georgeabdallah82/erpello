@@ -27,9 +27,11 @@ describe('what bills, payments and returns post', () => {
     for (const [method, account] of [['CASH', 'cash'], ['BANK_TRANSFER', 'bank'], ['CARD', 'bank'], ['CHEQUE', 'bank'], ['OTHER', 'bank']]) assert.deepEqual(amounts(supplierPaymentPosting({ ...own, amount: 500, method, voided: false })), { payable: 500, [account]: -500 })
     for (const p of [{ method: 'CASH', voided: true }, { method: 'RETURN', voided: false }]) assert.deepEqual(supplierPaymentPosting({ ...own, amount: 500, ...p }).lines, [])
   })
-  it('a return: credit, money back, or some of both; off the shelf or off the costs', () => {
-    const back = (refund: number, refundMethod: string | null, stock: boolean, vat = 220) => amounts(supplierReturnPosting({ ...own, total: 2220, vat, refund, refundMethod, stock }))
-    assert.deepEqual(back(0, null, true), { payable: 2220, stock: -2000, vat_input: -220 }); assert.deepEqual(back(2220, 'BANK_TRANSFER', true), { bank: 2220, stock: -2000, vat_input: -220 })
-    assert.deepEqual(back(1000, 'CASH', false, 0), { payable: 1220, cash: 1000, supplier_costs: -2220 })
+  it('a return: credit, money back, or some of both; off the shelf at what the stock costs, or off the costs', () => {
+    const back = (refund: number, refundMethod: string | null, stock: number | null, vat = 220) => amounts(supplierReturnPosting({ ...own, total: 2220, vat, refund, refundMethod, stock }))
+    assert.deepEqual(back(0, null, 2000), { payable: 2220, stock: -2000, vat_input: -220 }); assert.deepEqual(back(2220, 'BANK_TRANSFER', 2000), { bank: 2220, stock: -2000, vat_input: -220 })
+    assert.deepEqual(back(1000, 'CASH', null, 0), { payable: 1220, cash: 1000, supplier_costs: -2220 })
+    // Dearer or cheaper on the shelf than this supplier charged, or with no cost at all.
+    assert.deepEqual(back(0, null, 2300), { payable: 2220, stock: -2300, stock_adjustments: 300, vat_input: -220 }); assert.deepEqual(back(0, null, 1500), { payable: 2220, stock: -1500, stock_adjustments: -500, vat_input: -220 }); assert.deepEqual(back(0, null, 0), { payable: 2220, stock_adjustments: -2000, vat_input: -220 })
   })
 })

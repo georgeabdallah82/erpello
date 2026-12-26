@@ -1,6 +1,7 @@
 import { reply, route } from '@/lib/api'
 import { audit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth'
+import { holdProducts } from '@/lib/costs'
 import { db } from '@/lib/prisma'
 import { PRODUCT_STATUSES } from '@/lib/product-input'
 import { addToCategories, deleteProducts } from '@/lib/products'
@@ -25,7 +26,7 @@ export const POST = route(async req => {
   }
   const status = PRODUCT_STATUSES.find(s => s === body.action)
   if (!status) throw userError('error.invalid')
-  const { count } = await db.product.updateMany({ where: { id: { in: ids } }, data: { status } })
+  const { count } = await db.$transaction(async tx => { await holdProducts(tx, ids); return tx.product.updateMany({ where: { id: { in: ids } }, data: { status } }) })
   await audit(actor.id, 'product.status_changed', 'Product', undefined, { ids, status, count })
   return reply({ count, kept: [] })
 })

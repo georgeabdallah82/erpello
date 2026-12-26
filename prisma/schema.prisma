@@ -229,6 +229,8 @@ model ProductVariant {
   optionJson     String
   price          Int?
   compareAtPrice Int?
+  // Its own average cost. Empty: the product's (lib/costs.ts).
+  costPrice      Int?
   weight         Float?
   weightUnit     String?
   product        Product         @relation(fields: [productId], references: [id], onDelete: Cascade)

@@ -63,7 +63,7 @@ describe('purchase orders', () => {
     for (const action of [cancelOrder, reopenOrder]) await assert.rejects(action(o.id, seen(first.order)), key('purchases.err.changed'))
     const last = await receiveOrder(ME, o.id, { seen: seen(first.order), lines: rest }); assert.equal(last.order.status, 'RECEIVED'); assert.ok(last.order.receivedAt); assert.deepEqual([await onHand(u), await onHand(v)], [10, 4])
     assert.equal((await db.inventoryMovement.findFirst({ where: { inventory: v } }))!.unitCost, 0, 'free goods cost zero, not nothing known')
-    assert.equal(await costOf(u), 355); assert.equal(await costOf(v), 400, 'free goods are no price to go by')
+    assert.equal(await costOf(u), 355); assert.equal(await costOf(v), null, 'free goods are no price to go by')
   }))
   it('the same delivery saved twice at once is received once', inA(async () => {
     const u = await make('TWICE'), o = await placed([{ ...u, quantity: 5, unitCost: 100 }]), id = (await items(o.id)).get(u.productId)!.id

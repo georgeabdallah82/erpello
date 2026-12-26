@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import type { Translate } from '@/lib/i18n'
+import { holdProducts } from '@/lib/costs'
 import { db } from '@/lib/prisma'
 import { lockCodes } from '@/lib/products'
 import type { ProductInput } from '@/lib/product-input'
@@ -50,6 +51,7 @@ export async function applyImport(table: Table, options: Options, stamp: unknown
     if (now !== stamp) throw userError('import.err.moved', 409)
     if (!plan.saves.length) throw userError('import.err.nothing')
 
+    await holdProducts(tx, plan.saves.flatMap(s => s.before?.id ?? []))
     const made = new Map<string, string>(), last = await tx.collection.aggregate({ _max: { sortOrder: true } })
     if (plan.newCategories.length) await tx.collection.createMany({ data: plan.newCategories.map((name, i) => { const id = newId(); made.set(`${NEW_CATEGORY}${fold(name)}`, id); return { id, name, slug: `${slugify(name).slice(0, 80) || 'category'}-${id.slice(0, 8)}`, sortOrder: (last._max.sortOrder ?? -1) + 1 + i } }) })
 
@@ -65,8 +67,8 @@ export async function applyImport(table: Table, options: Options, stamp: unknown
       weight = x.weight, "weightUnit" = x."weightUnit", taxable = x.taxable, "trackInventory" = x."trackInventory", "continueSellingWhenOutOfStock" = x."continueSellingWhenOutOfStock", "requiresShipping" = x."requiresShipping", "updatedAt" = ${new Date()}
       FROM jsonb_to_recordset(${JSON.stringify(part.map(s => ({ id: s.id, ...own(s.next) })))}::jsonb) AS x(id text, name text, barcode text, description text, brand text, vendor text, "productType" text, "basePrice" int, "compareAtPrice" int, "costPrice" int, status text, weight float8, "weightUnit" text, taxable bool, "trackInventory" bool, "continueSellingWhenOutOfStock" bool, "requiresShipping" bool) WHERE p.id = x.id`
     for (const part of chunks(variants.filter(v => !v.was))) await tx.productVariant.createMany({ data: part.map(({ was: _w, id: _id, ...v }) => ({ id: newId(), ...v })) })
-    const changed = variants.filter(({ was: w, ...v }) => w && (w.name !== v.name || w.barcode !== v.barcode || w.price !== v.price || w.compareAtPrice !== v.compareAtPrice || w.optionJson !== v.optionJson))
-    for (const part of chunks(changed)) await tx.$executeRaw`UPDATE "ProductVariant" v SET name = x.name, barcode = x.barcode, "optionJson" = x."optionJson", price = x.price, "compareAtPrice" = x."compareAtPrice" FROM jsonb_to_recordset(${JSON.stringify(part.map(({ was: _w, ...v }) => v))}::jsonb) AS x(id text, name text, barcode text, "optionJson" text, price int, "compareAtPrice" int) WHERE v.id = x.id`
+    const changed = variants.filter(({ was: w, ...v }) => w && (w.name !== v.name || w.barcode !== v.barcode || w.price !== v.price || w.compareAtPrice !== v.compareAtPrice || w.costPrice !== v.costPrice || w.optionJson !== v.optionJson))
+    for (const part of chunks(changed)) await tx.$executeRaw`UPDATE "ProductVariant" v SET name = x.name, barcode = x.barcode, "optionJson" = x."optionJson", price = x.price, "compareAtPrice" = x."compareAtPrice", "costPrice" = x."costPrice" FROM jsonb_to_recordset(${JSON.stringify(part.map(({ was: _w, ...v }) => v))}::jsonb) AS x(id text, name text, barcode text, "optionJson" text, price int, "compareAtPrice" int, "costPrice" int) WHERE v.id = x.id`
 
     const oldIds = old.map(s => s.id)
     if (oldIds.length) { await tx.productTag.deleteMany({ where: { productId: { in: oldIds } } }); await tx.metafieldValue.deleteMany({ where: { ownerType: 'PRODUCT', ownerId: { in: oldIds } } }) }
@@ -96,7 +98,7 @@ export async function exportProducts(where: Prisma.ProductWhereInput | null, t: 
       sku: p.sku, name: p.name, basePrice: amount(p.basePrice), compareAtPrice: amount(p.compareAtPrice), costPrice: amount(p.costPrice), barcode: p.barcode, status: t(`products.status.${p.status}`), categories: p.collections.map(c => c.collection.name).join(' | '), tags: p.tags.map(x => x.value).join(' | '),
       brand: p.brand, vendor: p.vendor, productType: p.productType, description: p.description, taxable: yesNo(p.taxable), trackInventory: yesNo(p.trackInventory), continueSellingWhenOutOfStock: yesNo(p.continueSellingWhenOutOfStock), requiresShipping: yesNo(p.requiresShipping), weight: p.weight, weightUnit: p.weightUnit,
     }, new Map(p.metafields.map(m => [m.definitionId, m.value]))),
-    ...p.variants.map(v => row({ sku: v.sku, variantOf: p.sku, name: p.name, options: optionsText(parseOptionJson(v.optionJson)), basePrice: amount(v.price), compareAtPrice: amount(v.compareAtPrice), barcode: v.barcode })),
+    ...p.variants.map(v => row({ sku: v.sku, variantOf: p.sku, name: p.name, options: optionsText(parseOptionJson(v.optionJson)), basePrice: amount(v.price), compareAtPrice: amount(v.compareAtPrice), costPrice: amount(v.costPrice), barcode: v.barcode })),
   ])
   const file = await buildXlsx([{ name: t('page.products'), rows: [[...COLUMNS.map(c => t(c.label)), ...fields.map(f => t('import.col.field', { name: f.name }))], ...rows], widths: [...COLUMNS.map(c => c.width), ...fields.map(() => 18)], textColumns: COLUMNS.flatMap((c, i) => (c.kind === 'code' ? [i] : [])) }])
   return { file, count: products.length }

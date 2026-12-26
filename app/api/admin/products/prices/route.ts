@@ -3,6 +3,7 @@ import { reply, route } from '@/lib/api'
 import { audit } from '@/lib/audit'
 import { requirePermission } from '@/lib/auth'
 import { COMPARE_RULES, LAST_PRICE_CHANGE_KEY, PRICE_MODES, ROUNDINGS, changeError, previewPrices, type PriceChange, type PricedItem, type PriceUndo, type PriceUndoItem } from '@/lib/bulk-prices'
+import { holdProducts } from '@/lib/costs'
 import { db } from '@/lib/prisma'
 import { userError } from '@/lib/user-error'
 
@@ -21,17 +22,18 @@ async function itemsFor(scope: any): Promise<PricedItem[]> {
   if (scope?.type === 'category') where.collections = { some: { collectionId: String(scope.value ?? '') } }
   else if (scope?.type === 'supplier') where.vendor = { equals: String(scope.value ?? ''), mode: 'insensitive' }
   else if (scope?.type !== 'all') throw userError('error.invalid')
-  const products = await db.product.findMany({ where, take: MAX_PRODUCTS + 1, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, basePrice: true, compareAtPrice: true, costPrice: true, variants: { where: { price: { not: null } }, orderBy: { id: 'asc' }, select: { id: true, name: true, price: true, compareAtPrice: true } } } })
+  const products = await db.product.findMany({ where, take: MAX_PRODUCTS + 1, orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true, basePrice: true, compareAtPrice: true, costPrice: true, variants: { where: { price: { not: null } }, orderBy: { id: 'asc' }, select: { id: true, name: true, price: true, compareAtPrice: true, costPrice: true } } } })
   if (products.length > MAX_PRODUCTS) throw userError('prices.err.tooMany', 400, undefined, { max: MAX_PRODUCTS })
   if (!products.length) throw userError('prices.err.none')
   return products.flatMap((p): PricedItem[] => [
     { kind: 'product', id: p.id, productId: p.id, name: p.name, variant: '', price: p.basePrice, compareAt: p.compareAtPrice, cost: p.costPrice },
-    ...p.variants.map(v => ({ kind: 'variant' as const, id: v.id, productId: p.id, name: p.name, variant: v.name, price: v.price!, compareAt: v.compareAtPrice, cost: p.costPrice })),
+    ...p.variants.map(v => ({ kind: 'variant' as const, id: v.id, productId: p.id, name: p.name, variant: v.name, price: v.price!, compareAt: v.compareAtPrice, cost: v.costPrice ?? p.costPrice })),
   ])
 }
 // Sets many prices in two statements, each only where the price is still the one expected. Returns how many it set.
 // (The source saved them one by one, which over the internet takes minutes for a large list.)
 async function setPrices(tx: Prisma.TransactionClient, rows: { kind: string; id: string; productId: string; from: number; to: number; compareAt: number | null }[]) {
+  await holdProducts(tx, rows.map(r => r.productId))
   const json = (kind: string) => JSON.stringify(rows.filter(r => r.kind === kind).map(r => ({ id: r.id, was: r.from, price: r.to, compare: r.compareAt })))
   const products = await tx.$executeRaw`UPDATE "Product" p SET "basePrice" = x.price, "compareAtPrice" = x.compare FROM jsonb_to_recordset(${json('product')}::jsonb) AS x(id text, was int, price int, compare int) WHERE p.id = x.id AND p."basePrice" = x.was`
   const variants = await tx.$executeRaw`UPDATE "ProductVariant" v SET price = x.price, "compareAtPrice" = x.compare FROM jsonb_to_recordset(${json('variant')}::jsonb) AS x(id text, was int, price int, compare int) WHERE v.id = x.id AND v.price = x.was`

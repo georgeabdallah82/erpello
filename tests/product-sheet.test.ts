@@ -10,7 +10,7 @@ const csv = (...lines: string[]) => new TextEncoder().encode(lines.join('\n'))
 const cup: Stored = {
   id: 'p1', updatedAt: new Date(0), sku: 'CUP', name: 'Cup', status: 'ACTIVE', basePrice: 4000, compareAtPrice: null, costPrice: 1500, barcode: '111', description: 'A nice cup', brand: null, vendor: null, productType: null,
   weight: null, weightUnit: null, taxable: true, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, images: [], tags: [{ value: 'kitchen' }], collections: [{ collectionId: 'c1' }], metafields: [{ definitionId: 'f1', value: 'Koura' }],
-  variants: [{ id: 'v1', name: 'S', sku: 'CUP-S', barcode: null, optionJson: '{"Size":"S"}', price: 4200, compareAtPrice: null }],
+  variants: [{ id: 'v1', name: 'S', sku: 'CUP-S', barcode: null, optionJson: '{"Size":"S"}', price: 4200, compareAtPrice: null, costPrice: null }],
 }
 const catalog: Catalog = { products: [cup], categories: [{ id: 'c1', name: 'Kitchen' }, { id: 'c2', name: 'New in' }], fields: [{ id: 'f1', name: 'Origin', type: 'single_line_text_field' }, { id: 'f2', name: 'Harvest', type: 'date' }], owners: [{ code: 'CUP', productId: 'p1', name: 'Cup' }, { code: '999', productId: 'p9', name: 'Plate' }] }
 const plan = async (lines: string[], options: Partial<Options> = {}) => planImport(readSheet(await readTable(csv(...lines)), catalog.fields), catalog, { mode: 'all', asDraft: true, newCategories: false, ...options })

@@ -10,7 +10,7 @@ export const WEIGHT_UNITS = ['kg', 'g', 'lb', 'oz'] as const
 export const MAX_VARIANTS = 100, MAX_PHOTOS = 20, MAX_OPTIONS = 3
 export const PHOTO_PATH = /^products\/[a-f0-9-]{36}\.(?:png|jpg|webp)$/
 
-export type VariantInput = { id: string | null; name: string; sku: string; barcode: string | null; options: Option; price: number | null; compareAtPrice: number | null }
+export type VariantInput = { id: string | null; name: string; sku: string; barcode: string | null; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 export type ProductInput = {
   name: string; sku: string; barcode: string | null; description: string | null; brand: string | null; vendor: string | null; productType: string | null
   basePrice: number; compareAtPrice: number | null; costPrice: number | null; status: ProductStatus
@@ -51,7 +51,7 @@ export function readProduct(raw: unknown): ProductInput {
     const price = readCents(v?.price), variantName = Object.values(options).join(' / ')
     if (!variantName || Object.keys(options).length > MAX_OPTIONS) throw userError('products.err.options')
     if (!text(v?.sku, 120)) throw userError('products.err.variantSku', 400, undefined, { name: variantName })
-    return { id: optional(v?.id, 64), name: variantName, sku: text(v.sku, 120), barcode: optional(v.barcode, 120), options, price, compareAtPrice: compareAt(v.compareAtPrice, price ?? basePrice) }
+    return { id: optional(v?.id, 64), name: variantName, sku: text(v.sku, 120), barcode: optional(v.barcode, 120), options, price, compareAtPrice: compareAt(v.compareAtPrice, price ?? basePrice), costPrice: readCents(v.costPrice) }
   })
   // Every size and colour answers the same questions, and no two give the same answers.
   if (new Set(variants.map(v => Object.keys(v.options).sort().join('|'))).size > 1 || new Set(variants.map(v => optionKey(v.options).toLowerCase())).size < variants.length) throw userError('products.err.options')
