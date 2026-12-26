@@ -8,7 +8,9 @@
 model StockTake {
   id          String          @id @default(cuid())
   number      String          @unique
-  locationId  String?
+  locationId  String
+  // The company's first count: the books take it as opening stock, not as stock found.
+  opening     Boolean         @default(false)
   // OPEN, POSTED, CANCELLED
   status      String          @default("OPEN")
   note        String?

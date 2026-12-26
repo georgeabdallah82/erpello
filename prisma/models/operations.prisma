@@ -97,16 +97,16 @@ model StoreLocation {
 model InventoryTransfer {
   id             String                  @id @default(cuid())
   reference      String                  @unique
-  fromLocationId String?
-  toLocationId   String?
+  fromLocationId String
+  toLocationId   String
   status         InventoryTransferStatus @default(DRAFT)
   notes          String?
   shippedAt      DateTime?
   receivedAt     DateTime?
   createdAt      DateTime                @default(now())
   updatedAt      DateTime                @updatedAt
-  fromLocation   StoreLocation?         @relation("TransferFrom", fields: [fromLocationId], references: [id])
-  toLocation     StoreLocation?         @relation("TransferTo", fields: [toLocationId], references: [id])
+  fromLocation   StoreLocation          @relation("TransferFrom", fields: [fromLocationId], references: [id], onDelete: Restrict)
+  toLocation     StoreLocation          @relation("TransferTo", fields: [toLocationId], references: [id], onDelete: Restrict)
   items          InventoryTransferItem[]
   @@index([status])
   @@index([createdAt])

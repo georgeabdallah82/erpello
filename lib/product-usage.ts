@@ -14,8 +14,8 @@ async function used(tx: Tx, column: 'productId' | 'variantId', tables: readonly 
   if (!ids.length) return new Set()
   const col = Prisma.raw(`"${column}"`), wanted = Prisma.join(ids)
   const parts = tables.map(t => Prisma.sql`SELECT ${col} AS id FROM ${Prisma.raw(`"${t}"`)} WHERE ${col} IN (${wanted})`)
-  // Stock on the shelf, stock held for an order, or any movement ever.
-  parts.push(Prisma.sql`SELECT i.${col} AS id FROM "InventoryItem" i WHERE i.${col} IN (${wanted}) AND (i."quantity" <> 0 OR i."reserved" <> 0 OR EXISTS (SELECT 1 FROM "InventoryMovement" m WHERE m."inventoryId" = i."id"))`)
+  // Stock on the shelf, stock held for an order, any movement ever, or a count in a stock take.
+  parts.push(Prisma.sql`SELECT i.${col} AS id FROM "InventoryItem" i WHERE i.${col} IN (${wanted}) AND (i."quantity" <> 0 OR i."reserved" <> 0 OR EXISTS (SELECT 1 FROM "InventoryMovement" m WHERE m."inventoryId" = i."id") OR EXISTS (SELECT 1 FROM "StockTakeLine" l WHERE l."inventoryId" = i."id"))`)
   const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.join(parts, ' UNION '))
   return new Set(rows.map(r => r.id))
 }
