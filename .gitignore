@@ -11,3 +11,5 @@ coverage
 *.tsbuildinfo
 next-env.d.ts
 wrangler.log
+# Written by next dev
+AGENTS.md
