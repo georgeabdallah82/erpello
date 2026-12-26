@@ -2,13 +2,15 @@
 // - StockTake: a count of a location's stock over hours or days while the shop keeps selling. Each line keeps what the
 //   system showed when it was counted (expected), so posting adds the difference found (counted - expected) to
 //   whatever is there by then. Posting is all at once, at average cost, into the books.
-// - StockBatch: a lot of a product received with its own code and expiry date. What is left of each lot is worked out
-//   from the stock on hand (the earliest-expiring is taken to be sold first), so selling needs no change.
+// - StockBatch: a lot of a product received with its own code and expiry date. `remaining` is how many are left:
+//   the database takes stock that leaves the shelf out of the soonest-expiring batch, so selling needs no change.
 // The database keeps the rules (migration erp_stock_control).
 model StockTake {
   id          String          @id @default(cuid())
   number      String          @unique
-  locationId  String?
+  locationId  String
+  // The company's first count: the books take it as opening stock, not as stock found.
+  opening     Boolean         @default(false)
   // OPEN, POSTED, CANCELLED
   status      String          @default("OPEN")
   note        String?
@@ -44,12 +46,14 @@ model StockTakeLine {
 model StockBatch {
   id           String    @id @default(cuid())
   inventoryId  String
+  inventory    InventoryItem @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
   productId    String
   variantId    String?
-  locationId   String?
+  locationId   String
   lot          String
   expiresOn    DateTime? @db.Date
   receivedQty  Int
+  remaining    Int
   receivedOn   DateTime  @db.Date
   note         String?
   createdById  String?

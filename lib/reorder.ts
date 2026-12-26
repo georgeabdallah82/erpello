@@ -1,0 +1,77 @@
+import { Prisma } from '@prisma/client'
+import { db } from '@/lib/prisma'
+import { MAX_TOTAL, addItems, goodsTotal, readLines, type Line } from '@/lib/purchase-orders'
+import { TIMES, UNITS, nextNumber, openLocation, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
+import { userError } from '@/lib/user-error'
+
+// What to reorder: how fast each item sells, how long what is left lasts, and how many to buy so it lasts the chosen
+// number of days. What is already ordered or on its way between locations counts as there, so nothing is bought twice.
+export const SALES_DAYS = 30
+export const COVER_DAYS = [14, 30, 60] as const
+export type ReorderStock = Unit & { name: string; size: string | null; sku: string; supplier: string | null; free: number; coming: number; low: number; sold: number; cost: number | null }
+export type ReorderRow = ReorderStock & { daysLeft: number | null; suggested: number }
+
+// Sold out first, then what runs out soonest. `daysLeft` is empty when nothing sold: there is no way to tell.
+export function reorderList(stock: ReorderStock[], coverDays: number): ReorderRow[] {
+  const rows = stock.flatMap(s => {
+    const perDay = Math.max(0, s.sold) / SALES_DAYS, have = s.free + s.coming, low = have <= s.low
+    const suggested = Math.max(0, Math.ceil(perDay * coverDays) - have, low ? s.low + 1 - have : 0)
+    return suggested ? [{ ...s, suggested, daysLeft: perDay ? Math.floor(Math.max(0, s.free) / perDay) : null }] : []
+  })
+  const end = (r: ReorderRow) => (r.free <= 0 ? -1 : r.daysLeft ?? Infinity)
+  return rows.sort((a, b) => (end(a) === end(b) ? 0 : end(a) - end(b)) || b.sold - a.sold || a.name.localeCompare(b.name) || (a.size ?? '').localeCompare(b.size ?? ''))
+}
+
+// Ordered and not yet here (drafts too), and on its way between two locations.
+const COMING = Prisma.sql`(SELECT "productId", "variantId", sum(n)::int AS n FROM (
+    SELECT i."productId", i."variantId", i."quantityOrdered" - i."quantityReceived" AS n FROM "PurchaseOrderItem" i JOIN "PurchaseOrder" o ON o."id" = i."purchaseOrderId" WHERE o."status" IN ('DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED')
+    UNION ALL SELECT i."productId", i."variantId", i."quantity" FROM "InventoryTransferItem" i JOIN "InventoryTransfer" t ON t."id" = i."transferId" WHERE t."status" = 'IN_TRANSIT') x GROUP BY 1, 2)`
+
+export async function whatToReorder(coverDays: number) {
+  const since = new Date(Date.now() - SALES_DAYS * 86_400_000)
+  const stock = await db.$queryRaw<ReorderStock[]>`WITH shelf AS (SELECT "productId", "variantId", sum("quantity" - "reserved")::int AS free, max("lowStockThreshold") AS low FROM "InventoryItem" GROUP BY 1, 2),
+      coming AS ${COMING},
+      sold AS (SELECT i."productId", i."variantId", (-sum(m."quantity"))::int AS n FROM "InventoryMovement" m JOIN "InventoryItem" i ON i."id" = m."inventoryId" WHERE m."type" IN ('SALE_FULFILLMENT', 'RETURN') AND m."createdAt" >= ${since} GROUP BY 1, 2)
+    SELECT u."productId", u."variantId", u.name, u.size, u.sku, p."vendor" AS supplier, s.free, COALESCE(c.n, 0) AS coming, s.low, COALESCE(d.n, 0) AS sold, u.cost FROM ${UNITS} u JOIN "Product" p ON p."id" = u."productId"
+      JOIN shelf s ON s."productId" = u."productId" AND s."variantId" IS NOT DISTINCT FROM u."variantId"
+      LEFT JOIN coming c ON c."productId" = u."productId" AND c."variantId" IS NOT DISTINCT FROM u."variantId" LEFT JOIN sold d ON d."productId" = u."productId" AND d."variantId" IS NOT DISTINCT FROM u."variantId"
+    WHERE u.tracked AND u.status = 'ACTIVE' AND (d.n > 0 OR s.free + COALESCE(c.n, 0) <= s.low)`
+  const rows = reorderList(stock, coverDays), last = await lastCosts(db, rows)
+  return rows.map(r => ({ ...r, cost: last.get(unitKey(r)) ?? r.cost }))
+}
+
+// The last cost paid for each item, from the deliveries.
+export async function lastCosts(tx: Pick<Tx, '$queryRaw'>, units: Unit[]): Promise<Map<string, number>> {
+  const rows = await tx.$queryRaw<(Unit & { unitCost: number })[]>`SELECT DISTINCT ON (l."productId", l."variantId") l."productId", l."variantId", l."unitCost" FROM "PurchaseReceiptLine" l JOIN "PurchaseReceipt" r ON r."id" = l."receiptId"
+    WHERE l."unitCost" > 0 AND l."productId" IN (SELECT jsonb_array_elements_text(${JSON.stringify([...new Set(units.map(u => u.productId))])}::jsonb)) ORDER BY l."productId", l."variantId", r."receivedOn" DESC, r."createdAt" DESC, r."id"`
+  return new Map(rows.map(r => [unitKey(r), r.unitCost]))
+}
+// What to suggest when an item is put on an order: the last cost paid, else the product's own, else nothing.
+export async function costOf(unit: Unit): Promise<number | null> {
+  return (await lastCosts(db, [unit])).get(unitKey(unit)) ?? (await db.product.findUnique({ where: { id: unit.productId }, select: { costPrice: true } }))?.costPrice ?? null
+}
+
+// One draft for each supplier of the chosen items, delivered to the usual location. Each line says how many the page
+// showed as coming: if someone ordered some meanwhile, nothing is made and the person looks again.
+export async function draftOrders(actorId: string, raw: unknown) {
+  if (!Array.isArray(raw)) throw userError('error.invalid')
+  const wanted = readLines(raw.map(x => ({ ...readUnit(x), quantity: (x as { quantity?: unknown })?.quantity }))), shown = new Map(raw.map(x => [unitKey(readUnit(x)), (x as { coming?: unknown }).coming]))
+  return db.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('reorder'))`
+    const usual = await tx.storeLocation.findFirst({ where: { isDefault: true }, select: { id: true } }), location = await openLocation(tx, usual?.id)
+    await shelves(tx, location.id, wanted)
+    const coming = new Map((await tx.$queryRaw<(Unit & { n: number })[]>`SELECT * FROM ${COMING} c WHERE c."productId" IN (SELECT jsonb_array_elements_text(${JSON.stringify(wanted.map(l => l.productId))}::jsonb))`).map(c => [unitKey(c), c.n]))
+    if (wanted.some(l => (coming.get(unitKey(l)) ?? 0) !== shown.get(unitKey(l)))) throw userError('reorder.err.moved', 409)
+    const products = new Map((await tx.product.findMany({ where: { id: { in: wanted.map(l => l.productId) } }, select: { id: true, costPrice: true, supplier: { select: { id: true, active: true, vatBps: true } } } })).map(p => [p.id, p])), last = await lastCosts(tx, wanted)
+    const groups = new Map<string, Line[]>()
+    for (const l of wanted) { const p = products.get(l.productId)!, k = p.supplier?.active ? p.supplier.id : ''; groups.set(k, [...(groups.get(k) ?? []), { ...l, unitCost: last.get(unitKey(l)) ?? p.costPrice }]) }
+    const made: { id: string; number: string; items: number }[] = []
+    for (const [supplierId, lines] of groups) {
+      const totalCost = goodsTotal(lines)
+      if (totalCost > MAX_TOTAL) throw userError('purchases.err.total')
+      const order = await tx.purchaseOrder.create({ data: { number: await nextNumber(tx, 'purchaseOrder', 'PO'), supplierId: supplierId || null, locationId: location.id, vatBps: supplierId ? products.get(lines[0].productId)!.supplier!.vatBps : 0, totalCost, createdById: actorId } })
+      await addItems(tx, order.id, lines); made.push({ id: order.id, number: order.number, items: lines.length })
+    }
+    return made
+  }, TIMES)
+}

@@ -1,5 +1,5 @@
 'use client'
-import { Activity, Building2, FileSpreadsheet, HeartPulse, FolderTree, House, ListPlus, LogOut, Menu, Package, Repeat, Search, Settings, Tags, UserRound, Users, X } from 'lucide-react'
+import { Activity, ArrowLeftRight, Barcode, Boxes, Building2, CalendarClock, ClipboardCheck, FileSpreadsheet, Handshake, HeartPulse, FolderTree, House, ListPlus, LogOut, MapPin, Menu, Package, Repeat, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, X } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -10,16 +10,17 @@ import { useI18n } from '@/lib/i18n/client'
 import { itemsOf, locate, visibleMenu } from '@/lib/menu'
 import type { Permission } from '@/lib/permissions'
 
-const ICONS: Record<string, typeof House> = { home: House, user: UserRound, settings: Settings, company: Building2, users: Users, activity: Activity, health: HeartPulse, stock: Package, categories: FolderTree, prices: Tags, import: FileSpreadsheet, fields: ListPlus }
+const ICONS: Record<string, typeof House> = { home: House, user: UserRound, settings: Settings, company: Building2, users: Users, activity: Activity, health: HeartPulse, stock: Package, categories: FolderTree, prices: Tags, import: FileSpreadsheet, fields: ListPlus, levels: Boxes, transfers: ArrowLeftRight, takes: ClipboardCheck, locations: MapPin, batches: CalendarClock, labels: Barcode, reorder: TrendingDown, purchases: ShoppingCart, suppliers: Handshake }
+const OPEN = 'erpello-open-company'
 const Icon = ({ name }: { name: string }) => { const I = ICONS[name] ?? House; return <I size={18} aria-hidden="true" /> }
 
 // The top bar (areas), the sidebar (this area's pages), the account menu and the page search. On a phone the sidebar
 // is a drawer that also lists the areas.
-export function Shell({ company, companies, user, permissions, children }: { company: { id: string; name: string }; companies: { id: string; name: string }[]; user: { name: string; email: string; role: string }; permissions: Permission[]; children: React.ReactNode }) {
+export function Shell({ operator, company, companies, user, permissions, children }: { operator: boolean; company: { id: string; name: string }; companies: { id: string; name: string }[]; user: { name: string; email: string; role: string }; permissions: Permission[]; children: React.ReactNode }) {
   const { t, locale } = useI18n(), pathname = usePathname(), router = useRouter()
-  const menu = useMemo(() => visibleMenu(p => permissions.includes(p)), [permissions])
+  const menu = useMemo(() => visibleMenu(p => permissions.includes(p), operator), [permissions, operator])
   const here = locate(menu, pathname), area = here?.area ?? menu[0]
-  const [open, setOpen] = useState(false), [account, setAccount] = useState(false), [searching, setSearching] = useState(false), [query, setQuery] = useState('')
+  const [open, setOpen] = useState(false), [account, setAccount] = useState(false), [searching, setSearching] = useState(false), [query, setQuery] = useState(''), [moved, setMoved] = useState(false)
   const pop = useRef<HTMLDivElement>(null)
   useEffect(() => { setOpen(false); setAccount(false); setSearching(false); setQuery('') }, [pathname])
   useEffect(() => {
@@ -28,6 +29,14 @@ export function Shell({ company, companies, user, permissions, children }: { com
     document.addEventListener('keydown', key); document.addEventListener('mousedown', click)
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', click) }
   }, [])
+  // Another tab of this browser opened another company: this one no longer shows what the next click would open.
+  useEffect(() => {
+    const other = (e: StorageEvent) => { if (e.key === OPEN && e.newValue && e.newValue !== company.id) setMoved(true) }
+    try { localStorage.setItem(OPEN, company.id) } catch {}
+    window.addEventListener('storage', other)
+    return () => window.removeEventListener('storage', other)
+  }, [company.id])
+  const leave = async () => { await send('/api/operator/leave', 'POST', {}, ''); window.location.assign('/operator') }
   const found = menu.flatMap(a => itemsOf(a).map(i => ({ ...i, area: t(a.label), name: t(i.label) }))).filter(i => `${i.name} ${i.area}`.toLowerCase().includes(query.trim().toLowerCase()))
   const areaLinks = menu.map(a => <Link key={a.id} href={itemsOf(a)[0].href} aria-current={a.id === area.id ? 'true' : undefined}><Icon name={a.icon} />{t(a.label)}</Link>)
 
@@ -42,20 +51,22 @@ export function Shell({ company, companies, user, permissions, children }: { com
         <button type="button" className="top-btn" aria-expanded={account} aria-label={`${t('nav.account')}: ${company.name}`} onClick={() => setAccount(a => !a)}><UserRound size={18} aria-hidden="true" /><span>{company.name}</span></button>
         {account && <div>
           <div className="who"><strong>{user.name}</strong><span className="muted ltr">{user.email}</span><span className="muted">{user.role}</span></div>
-          <Link href="/admin/profile"><UserRound size={18} aria-hidden="true" />{t('page.profile')}</Link>
+          {!operator && <Link href="/admin/profile"><UserRound size={18} aria-hidden="true" />{t('page.profile')}</Link>}
           {companies.filter(c => c.id !== company.id).map(c => <button type="button" key={c.id} aria-label={`${t('nav.switch')}: ${c.name}`} onClick={async () => { if ((await send('/api/admin/companies', 'POST', { id: c.id }, '')).ok) window.location.assign('/admin') }}><Repeat size={18} aria-hidden="true" />{c.name}</button>)}
           <LanguageSwitch className="" />
-          <button type="button" onClick={async () => { await send('/api/admin/logout', 'POST', {}, ''); window.location.assign('/admin/login') }}><LogOut size={18} aria-hidden="true" />{t('nav.signOut')}</button>
+          {operator ? <button type="button" onClick={leave}><LogOut size={18} aria-hidden="true" />{t('operator.leave')}</button> : <button type="button" onClick={async () => { await send('/api/admin/logout', 'POST', {}, ''); window.location.assign('/admin/login') }}><LogOut size={18} aria-hidden="true" />{t('nav.signOut')}</button>}
         </div>}
       </div>
     </header>
-    <div className="shell">
+    {operator && <div className="visit"><span>{t('operator.visit', { name: company.name })}</span><button type="button" className="btn btn-small" onClick={leave}>{t('operator.leave')}</button></div>}
+    <div className="shell" data-company={company.id}>
       <aside id="side" className={open ? 'side open' : 'side'}>
         <nav className="side-areas" aria-label={t('nav.areas')}>{areaLinks}</nav>
         <nav className="stack" aria-label={t('nav.sections')}>{area.groups.map((g, i) => <div className="group" key={g.label ?? i}>{g.label && <strong>{t(g.label)}</strong>}{g.items.map(item => <Link key={item.href} href={item.href} aria-current={here?.item.href === item.href ? 'page' : undefined}><Icon name={item.icon} />{t(item.label)}</Link>)}</div>)}</nav>
       </aside>
       <main id="page" className="page" key={locale}>{children}</main>
     </div>
+    {moved && <Dialog title={t('nav.moved')} onClose={() => window.location.assign('/admin')}><p>{t('nav.moved.body', { name: company.name })}</p><div className="row"><button type="button" className="btn btn-main" onClick={() => window.location.assign('/admin')}>{t('common.continue')}</button></div></Dialog>}
     {searching && <Dialog title={t('nav.search')} onClose={() => setSearching(false)}>
       <form className="stack" onSubmit={e => { e.preventDefault(); if (found[0]) { setSearching(false); router.push(found[0].href) } }}>
         <div className="field"><input aria-label={t('nav.search')} value={query} onChange={e => setQuery(e.target.value)} /></div>

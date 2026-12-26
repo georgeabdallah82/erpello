@@ -6,6 +6,7 @@ import { Dialog } from '@/components/dialog'
 import { useSend } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
 import { EXTRA_PERMISSIONS, PERMISSION_AREAS, areaPermissions } from '@/lib/permission-groups'
+import { withinModules, type ModuleId } from '@/lib/modules'
 import { ALL_PERMISSIONS, type Permission } from '@/lib/permissions'
 
 type Person = { id: string; name: string; email: string; phone: string; role: string; state: 'active' | 'invited' | 'off'; lastLogin: string | null }
@@ -13,7 +14,7 @@ type Role = { id: string; name: string; description: string; permissions: Permis
 const BUILT_IN = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SUPPORT', 'EDITOR'] as const
 const PILL = { active: 'pill pill-ok', invited: 'pill pill-wait', off: 'pill pill-bad' }
 
-export function UsersAdmin({ people, roles, me, canManage }: { people: Person[]; roles: Role[]; me: string; canManage: boolean }) {
+export function UsersAdmin({ people, roles, me, modules, canManage }: { modules: ModuleId[]; people: Person[]; roles: Role[]; me: string; canManage: boolean }) {
   const { t } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend()
   const [tab, setTab] = useState<'people' | 'roles'>('people'), [error, setError] = useState('')
   const [person, setPerson] = useState<Person | 'new' | null>(null), [role, setRole] = useState<Role | 'new' | null>(null)
@@ -44,7 +45,7 @@ export function UsersAdmin({ people, roles, me, canManage }: { people: Person[];
       </>}
     </div>
     {person && <PersonDialog key={person === 'new' ? 'new' : person.id} person={person === 'new' ? null : person} me={me} roles={roles} busy={busy} problem={problem} onClose={close} act={async (u, m, b) => { if (await act(u, m, b)) close() }} />}
-    {role && <RoleDialog role={role === 'new' ? null : role} busy={busy} problem={problem} onClose={close} act={async (m, b) => { if (await act('/api/admin/roles', m, b)) close() }} />}
+    {role && <RoleDialog modules={modules} role={role === 'new' ? null : role} busy={busy} problem={problem} onClose={close} act={async (m, b) => { if (await act('/api/admin/roles', m, b)) close() }} />}
     {link && <Dialog title={t('users.link.title', { name: link.name })} onClose={() => setLink(null)}>
       <p>{t(link.kind === 'join' ? 'users.link.join' : 'users.link.reset')}</p><p className="key ltr" data-testid="link">{`${window.location.origin}${link.path}`}</p>
       <div className="row"><CopyButton text={`${window.location.origin}${link.path}`} /><button type="button" className="btn btn-main" onClick={() => setLink(null)}>{t('common.close')}</button></div></Dialog>}
@@ -76,8 +77,8 @@ function PersonDialog({ person, me, roles, busy, problem, onClose, act }: { pers
   </Dialog>
 }
 
-function RoleDialog({ role, busy, problem, onClose, act }: { role: Role | null; busy: boolean; problem: React.ReactNode; onClose: () => void; act: (method: string, body: unknown) => void }) {
-  const { t } = useI18n()
+function RoleDialog({ modules, role, busy, problem, onClose, act }: { modules: ModuleId[]; role: Role | null; busy: boolean; problem: React.ReactNode; onClose: () => void; act: (method: string, body: unknown) => void }) {
+  const { t } = useI18n(), bought = withinModules(ALL_PERMISSIONS, modules)
   const [name, setName] = useState(role?.name ?? ''), [description, setDescription] = useState(role?.description ?? ''), [has, setHas] = useState(new Set<Permission>(role?.permissions)), [sure, setSure] = useState(false)
   const toggle = (p: Permission, on: boolean, also?: Permission | null) => setHas(old => { const next = new Set(old); if (on) { next.add(p); if (also) next.add(also) } else { next.delete(p); if (also) next.delete(also) } return next })
   const box = (p: Permission | null, label: string, onChange: (on: boolean) => void) => <td className="check-cell">{p && <input type="checkbox" aria-label={label} checked={has.has(p)} onChange={e => onChange(e.target.checked)} />}</td>
@@ -88,7 +89,8 @@ function RoleDialog({ role, busy, problem, onClose, act }: { role: Role | null; 
       <h3>{t('roles.permissions')}</h3>
       <div className="table-wrap"><table><thead><tr><th>{t('roles.area')}</th><th>{t('roles.view')}</th><th>{t('roles.manage')}</th></tr></thead><tbody>
         {/* Changing something needs seeing it, and not seeing it means not changing it. */}
-        {PERMISSION_AREAS.map(a => { const { view, manage } = areaPermissions(a, ALL_PERMISSIONS), label = t(`perm.${a}`); return <tr key={a}><td>{label}</td>{box(view, `${label}: ${t('roles.view')}`, on => toggle(view!, on, on ? null : manage))}{box(manage, `${label}: ${t('roles.manage')}`, on => toggle(manage!, on, on ? view : null))}</tr> })}
+        {/* What the company hasn't bought isn't offered. What a role had of it stays saved, for when it is. */}
+        {PERMISSION_AREAS.map(a => { const { view, manage } = areaPermissions(a, bought), label = t(`perm.${a}`); return view || manage ? <tr key={a}><td>{label}</td>{box(view, `${label}: ${t('roles.view')}`, on => toggle(view!, on, on ? null : manage))}{box(manage, `${label}: ${t('roles.manage')}`, on => toggle(manage!, on, on ? view : null))}</tr> : null })}
         {EXTRA_PERMISSIONS.map(p => { const label = t(`perm.${p}`); return <tr key={p}><td>{label}</td><td />{box(p, label, on => toggle(p, on))}</tr> })}
       </tbody></table></div>
       {problem}

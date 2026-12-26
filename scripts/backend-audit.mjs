@@ -17,6 +17,7 @@ const NO_SESSION = {
 }
 // Whoever runs Erpello signs in apart from every company (docs/decisions/004-operator.md).
 for (const name of ['login', 'login/code', 'login/enroll', 'join', 'logout']) NO_SESSION[`app/api/operator/${name}/route.ts`] = 'the same steps, for the operator'
+NO_SESSION['app/api/operator/leave/route.ts'] = 'only forgets this browser'
 const OPERATOR = /^app\/api\/operator\//
 // Signed in is enough: a person's own account, and their own company's files.
 const OWN_ACCOUNT = ['companies', 'profile', 'password', 'backup-codes', 'reauth'].map(n => `app/api/admin/${n}/route.ts`).concat('app/api/files/[...path]/route.ts')
@@ -31,16 +32,17 @@ export function auditRoute(path, text) {
       if (!/await requireOperator\(/.test(part)) found.push(`${at}: does not check for an operator`)
       if (changes && !/\boperatorLog\(/.test(part)) found.push(`${at}: changes data without operatorLog()`)
     } else if (!NO_SESSION[path]) {
-      const permission = /await requirePermission\(/.test(part), staff = /await requireStaff\(/.test(part)
+      const permission = /await requirePermission\(/.test(part), staff = /await require(?:Staff|OwnAccount)\(/.test(part)
       if (!permission && !staff) found.push(`${at}: checks neither a session nor a permission`)
       else if (changes && !permission && !OWN_ACCOUNT.includes(path)) found.push(`${at}: changes data without requirePermission()`)
       if (changes && !/\baudit\(|\bopenCompany\(/.test(part)) found.push(`${at}: changes data without audit()`)
     }
     if (path !== 'app/api/health/route.ts' && !/= route\(/.test(part)) found.push(`${at}: not wrapped in route(), so an error could reach the browser untranslated`)
   }
-  // The operator's pages never open a company's records, and no company's page asks for an operator.
+  if (/['"]op-company['"]/.test(text) && /\bsetTicket\(/.test(text) && !['app/api/operator/companies/open/route.ts', 'app/api/operator/login/code/route.ts'].includes(path)) found.push(`${path}: opens a company as the operator`)
+  // The operator's pages never open a company's records themselves (they go in, and are then under every rule of a company's page), and no company's page asks for an operator.
   if (OPERATOR.test(path) && /@\/lib\/(?:prisma|audit|auth)'/.test(text)) found.push(`${path}: opens a company's own data`)
-  if (!OPERATOR.test(path) && /\b(?:requireOperator|setCompanyStatus|createCompany|ownerLink)\(/.test(text)) found.push(`${path}: uses what only the operator may`)
+  if (!OPERATOR.test(path) && /\b(?:requireOperator|setCompanyStatus|setCompanyModules|createCompany|ownerLink|openAsOperator)\(/.test(text)) found.push(`${path}: uses what only the operator may`)
   // The company comes from the session, never from the browser.
   if (/\b(?:body|query|params|searchParams|headers)\b[^\n]{0,40}\b(?:companyId|company_id|tenant)\b/i.test(text)) found.push(`${path}: reads a company from the request`)
   if (/\brunAsCompany\(|\bbindProcessToCompany\(/.test(text) && path !== 'app/api/admin/join/route.ts') found.push(`${path}: chooses a company itself`)

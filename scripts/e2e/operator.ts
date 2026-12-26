@@ -21,19 +21,19 @@ export async function operatorChecks({ BASE, browser, check, shot, controlUrl, u
     await page.getByLabel('Email').fill('boss@erpello.example'); await page.getByLabel('Password').fill(PASSWORD); await page.getByRole('button', { name: 'Sign in' }).click()
     const secret = (await page.getByTestId('totp-key').textContent())!.trim()
     await page.getByLabel('Code', { exact: true }).fill(await totpAt(secret, timeStep(Date.now()))); await page.getByRole('button', { name: 'Turn it on' }).click(); await page.getByRole('button', { name: 'I have saved them' }).click()
-    await page.getByRole('heading', { name: 'Companies' }).waitFor(); await page.getByText('Cedar Trading').waitFor()
+    await page.getByRole('heading', { name: 'Clients' }).waitFor(); await page.getByText('Cedar Trading').waitFor()
     await page.goto(address); await page.getByRole('heading', { name: 'This link no longer works' }).waitFor(); await page.goto(`${BASE}/operator`)
   })
   let join = ''
+  const owner = await browser.newContext(), door = await owner.newPage()
   await check('the operator adds a company; a wrong, used or unreachable database is refused; its owner gets in', async () => {
-    await page.getByRole('button', { name: 'Add a company' }).click()
-    const dialog = page.getByRole('dialog').filter({ hasText: 'Owner’s email' }), add = dialog.getByRole('button', { name: 'Add a company' })
-    await page.getByLabel('Company name').fill('Batroun Bakery'); await page.getByLabel('Owner’s name').fill('Nour'); await page.getByLabel('Owner’s email').fill('nour@bakery.example')
+    await page.getByRole('button', { name: 'Add a client' }).click()
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Admin’s email' }), add = dialog.getByRole('button', { name: 'Add a client' })
+    await page.getByLabel('Company name').fill('Batroun Bakery'); await page.getByLabel('Admin’s name').fill('Nour'); await page.getByLabel('Admin’s email').fill('nour@bakery.example')
     await page.getByLabel('Address of its database').fill('erpello.workers.dev'); await picture('20-operator-add'); await add.click(); await confirm(); await dialog.getByRole('alert').filter({ hasText: 'not a database address' }).waitFor()
     for (const [url, says] of [[usedUrl, 'already in use'], ['postgresql://u:p@127.0.0.1:1/none', 'can’t be opened']]) { await page.getByLabel('Address of its database').fill(url); await add.click(); await dialog.getByRole('alert').filter({ hasText: says }).waitFor() }
-    await page.getByLabel('Address of its database').fill(emptyUrl); await add.click()
+    await page.getByLabel('Address of its database').fill(emptyUrl); await dialog.getByRole('checkbox', { name: /^Buying/ }).uncheck(); await add.click()
     join = (await page.getByTestId('link').textContent())!; await page.getByRole('button', { name: 'Close' }).click(); await page.getByRole('button', { name: 'Turn off: Batroun Bakery' }).waitFor(); await picture('21-operator')
-    const owner = await browser.newContext(), door = await owner.newPage()
     await door.goto(join); await door.getByLabel('New password').fill(PASSWORD); await door.getByRole('button', { name: 'Join' }).click(); await door.getByRole('link', { name: 'Go to sign in' }).click()
     await door.getByLabel('Email').fill('nour@bakery.example'); await door.getByLabel('Password').fill(PASSWORD); await door.getByRole('button', { name: 'Sign in' }).click()
     await door.getByLabel('Code', { exact: true }).fill(await totpAt((await door.getByTestId('totp-key').textContent())!.trim(), timeStep(Date.now()))); await door.getByRole('button', { name: 'Turn it on' }).click(); await door.getByRole('button', { name: 'I have saved them' }).click()
@@ -42,11 +42,42 @@ export async function operatorChecks({ BASE, browser, check, shot, controlUrl, u
     await page.reload(); await page.getByRole('button', { name: 'Turn off: Batroun Bakery' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click(); await page.getByRole('button', { name: 'Turn on: Batroun Bakery' }).waitFor()
     await door.goto(`${BASE}/admin/products`); await door.waitForURL('**/admin/login'); assert.match((await staff.ok('/admin')).text, /Jasmine Foods/)
     await page.getByRole('button', { name: 'Turn on: Batroun Bakery' }).click(); await page.getByRole('button', { name: 'Turn off: Batroun Bakery' }).waitFor()
-    await door.goto(`${BASE}/admin/products`); await door.getByText('No products yet').waitFor(); await owner.close()
+    await door.goto(`${BASE}/admin/products`); await door.getByText('No products yet').waitFor(); 
+    // Only what was bought: neither the page, the menu nor the API of the rest.
+    for (const path of ['/admin/suppliers', '/admin/purchase-orders', '/admin/reorder']) { await door.goto(BASE + path); await door.getByRole('heading', { name: 'You can’t open this page' }).waitFor() }
+    assert.equal(await door.getByRole('link', { name: 'Purchase orders' }).count(), 0); await door.goto(`${BASE}/admin/locations`); await door.getByRole('heading', { name: 'Locations' }).waitFor()
+    assert.equal(await door.evaluate(() => fetch('/api/admin/suppliers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"name":"X"}' }).then(r => r.status)), 403)
+    await door.goto(`${BASE}/admin/users`); await door.getByRole('tab', { name: 'Roles' }).click(); await door.getByRole('button', { name: 'Add a role' }).click(); assert.equal(await door.getByLabel('Purchase orders: See').count(), 0); await door.getByLabel('Stock: See', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Modules: Batroun Bakery' }).click(); await page.getByRole('dialog').getByRole('checkbox', { name: /^Buying/ }).check(); await picture('27-modules'); await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click(); await page.getByRole('dialog').waitFor({ state: 'detached' })
+    await door.goto(`${BASE}/admin/suppliers`); await door.getByRole('heading', { name: 'Suppliers' }).waitFor()
+  })
+  await check('the super admin goes into a client, adds a person there, and the client sees what was done and by whom', async () => {
+    await page.getByRole('button', { name: 'Open: Batroun Bakery' }).click(); await page.waitForURL('**/admin'); await page.getByText('You are inside Batroun Bakery').waitFor(); await picture('28-inside')
+    await page.goto(`${BASE}/admin/users`); await page.getByRole('row').filter({ hasText: 'nour@bakery.example' }).waitFor(); assert.equal(await page.getByRole('row').filter({ hasText: 'boss@' }).count(), 0)
+    await page.getByRole('button', { name: 'Add a person' }).click(); await page.getByLabel('Name').fill('Sami'); await page.getByLabel('Email').fill('sami@bakery.example'); await page.getByLabel('Role', { exact: true }).selectOption({ label: 'Admin' }); await page.getByRole('button', { name: 'Add and make a link' }).click()
+    await page.getByTestId('link').waitFor(); await page.getByRole('button', { name: 'Close' }).click(); await page.getByRole('row').filter({ hasText: 'sami@bakery.example' }).waitFor()
+    // The client's admin: the same power over their own people, none over Erpello, and the visit is in their log.
+    await door.goto(`${BASE}/admin/activity`); await door.getByRole('row').filter({ hasText: 'Erpello opened this company' }).waitFor(); await door.getByRole('row').filter({ hasText: 'Added a person' }).filter({ hasText: 'Sami' }).waitFor(); assert.ok(!(await door.content()).includes('boss@'))
+    const id = await door.locator('#who option', { hasText: 'Erpello' }).getAttribute('value')
+    for (const [path, method, body] of [['users', 'PATCH', { id, isActive: false }], ['users', 'PATCH', { id, role: 'EDITOR' }], ['users/link', 'POST', { id, kind: 'join' }]] as const) assert.ok([403, 404].includes(await door.evaluate(([p, m, b]: any) => fetch(`/api/admin/${p}`, { method: m, headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.status), [path, method, body])), path)
+    await door.goto(`${BASE}/admin/users`); await door.getByRole('button', { name: 'Add a person' }).click(); await door.getByLabel('Name').fill('Zeina'); await door.getByLabel('Email').fill('zeina@bakery.example'); assert.equal(await door.getByLabel('Role', { exact: true }).getByRole('option', { name: /Erpello/ }).count(), 0)
+    assert.deepEqual(await door.evaluate(() => Promise.all(['companies', 'companies/open', 'companies/modules'].map((p, i) => fetch(`/api/operator/${p}`, { method: i === 2 ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(r => r.status)))), [401, 401, 401]); await owner.close()
+  })
+  await check('two clients in two tabs: the older tab changes nothing in the other one', async () => {
+    const second = await context.newPage(); await page.goto(`${BASE}/admin/suppliers`); await page.getByRole('button', { name: 'Add a supplier' }).click(); await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('For the bakery')
+    await second.goto(`${BASE}/operator`); await second.getByRole('button', { name: 'Open: Jasmine Foods' }).click(); await second.getByText('You are inside').waitFor()
+    await page.getByRole('heading', { name: 'Another company is open now' }).waitFor()
+    // Also when the older tab asks anyway, and when only the way in is left without the sign-in.
+    const shown = await page.locator('[data-company]').getAttribute('data-company'); assert.equal(await page.evaluate((id: string) => fetch('/api/admin/suppliers', { method: 'POST', headers: { 'content-type': 'application/json', 'x-erpello-shown': id }, body: '{"name":"For the bakery"}' }).then(r => r.status), shown), 409)
+    await second.goto(`${BASE}/admin/suppliers`); await second.getByRole('heading', { name: 'Suppliers' }).waitFor(); assert.ok(!(await second.content()).includes('For the bakery'))
+    const visit = (await context.cookies()).find((c: any) => c.name === 'erpello_op_company').value, ask = (cookie: string) => fetch(`${BASE}/admin`, { redirect: 'manual', headers: { cookie } }).then(r => r.headers.get('location') ?? '')
+    assert.match(await ask(`erpello_op_company=${visit}`), /operator\/login/); assert.match(await ask(`erpello_op_company=${visit}; erpello_session=${staff.cookies.get('erpello_session')}`), /operator\/login/, 'never falls back to another session'); assert.match(await ask(`erpello_session=${visit}`), /admin\/login/)
+    assert.equal(await second.evaluate(() => fetch('/api/admin/password', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(r => r.status)), 403)
+    await second.getByRole('button', { name: 'Back to my clients' }).click(); await second.getByRole('heading', { name: 'Clients' }).waitFor(); await second.goto(`${BASE}/admin`); await second.waitForURL('**/admin/login'); await second.close(); await page.goto(`${BASE}/operator`)
   })
   await check('company people can’t reach the operator’s page or work, and the operator’s sign-in opens no company', async () => {
     assert.match((await staff.send('/operator')).location ?? '', /\/operator\/login$/)
-    for (const [path, method] of [['companies', 'POST'], ['companies', 'PATCH'], ['companies/link', 'POST'], ['reauth', 'POST']]) assert.equal((await staff.send(`/api/operator/${path}`, method, { id: companyB, status: 'suspended', email: 'omar@jasmine.example' })).status, 401, path)
+    for (const [path, method] of [['companies', 'POST'], ['companies', 'PATCH'], ['companies/link', 'POST'], ['companies/open', 'POST'], ['companies/modules', 'PATCH'], ['reauth', 'POST']]) assert.equal((await staff.send(`/api/operator/${path}`, method, { id: companyB, status: 'suspended', email: 'omar@jasmine.example' })).status, 401, path)
     // A company session offered as the operator's, and the other way round.
     const cookies = await context.cookies(), op = cookies.find((c: any) => c.name === 'erpello_op').value, session = staff.cookies.get('erpello_session')
     const ask = (path: string, cookie: string) => fetch(BASE + path, { redirect: 'manual', headers: { cookie } })

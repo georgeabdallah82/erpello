@@ -1,5 +1,6 @@
 'use client'
 import { ArrowUp, X } from 'lucide-react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
 import { Confirm } from '@/components/confirm'
@@ -24,7 +25,7 @@ const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', barcode: '', des
 const optionsOf = (variants: Variant[]) => { const names = [...new Set(variants.flatMap(v => Object.keys(v.options)))]; return names.length ? names.map(name => ({ name, values: [...new Set(variants.map(v => v.options[name]).filter(Boolean))].join(', ') })) : [{ name: '', values: '' }] }
 type Ask = { title: string; body: string; action: string; yes: () => void } | null
 
-export function ProductEditor({ initial, canEdit, categories, fields, vendors, brands }: { initial: Form | null; canEdit: boolean; categories: { id: string; name: string }[]; fields: { id: string; name: string; type: string }[]; vendors: string[]; brands: string[] }) {
+export function ProductEditor({ initial, canEdit, seesStock, categories, fields, vendors, brands }: { initial: Form | null; canEdit: boolean; seesStock?: boolean; categories: { id: string; name: string }[]; fields: { id: string; name: string; type: string }[]; vendors: string[]; brands: string[] }) {
   const { t, locale } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), creating = !initial
   const [form, setForm] = useState<Form>(initial ?? EMPTY), [options, setOptions] = useState(() => optionsOf(form.variants)), [dirty, setDirty] = useState(false)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null), [ask, setAsk] = useState<Ask>(null), [uploading, setUploading] = useState(false), [find, setFind] = useState('')
@@ -73,15 +74,15 @@ export function ProductEditor({ initial, canEdit, categories, fields, vendors, b
   const profit = form.basePrice && form.costPrice ? form.basePrice - form.costPrice : null
   const shown = categories.filter(c => c.name.toLowerCase().includes(find.trim().toLowerCase()))
   return <form className="stack" onSubmit={e => { e.preventDefault(); void save() }}>
-    <div className="page-head"><h1>{creating ? t('products.add') : <bdi>{initial.name}</bdi>}</h1>{!creating && canEdit && <div className="row">
+    <div className="page-head"><h1>{creating ? t('products.add') : <bdi>{initial.name}</bdi>}</h1>{!creating && <div className="row">{seesStock && initial.trackInventory && <Link className="btn" href={`/admin/stock/${initial.id}`}>{t('page.stock')}</Link>}{canEdit && <>
       <button type="button" className="btn" disabled={busy || dirty} title={dirty ? t('products.saveFirst') : undefined} onClick={duplicate}>{t('products.duplicate')}</button>
-      <button type="button" className="btn btn-danger" disabled={busy} onClick={() => setAsk({ title: t('products.delete.one', { name: initial.name }), body: t('products.delete.body'), action: t('common.delete'), yes: remove })}>{t('common.delete')}</button></div>}</div>
+      <button type="button" className="btn btn-danger" disabled={busy} onClick={() => setAsk({ title: t('products.delete.one', { name: initial.name }), body: t('products.delete.body'), action: t('common.delete'), yes: remove })}>{t('common.delete')}</button></>}</div>}</div>
     {!canEdit && <p className="note">{t('products.readOnly')}</p>}
     <section className="card"><h2>{t('products.details')}</h2>
       <div className="grid2">{input('name', 'common.name', { required: true, maxLength: 200, dir: 'auto' })}
         <div className="field"><label htmlFor="status">{t('common.status')}</label><select id="status" value={form.status} disabled={!canEdit} onChange={e => set({ status: e.target.value as ProductStatus })}>{PRODUCT_STATUSES.map(s => <option key={s} value={s}>{t(`products.status.${s}`)}</option>)}</select><small>{t('products.status.hint')}</small></div>
         {input('sku', 'products.sku', { required: true, maxLength: 120, className: 'ltr' }, t('products.sku.hint'))}{input('barcode', 'products.barcode', { maxLength: 120, className: 'ltr' }, gtinTypo(form.barcode) ? t('products.barcode.typo') : undefined)}
-        {input('brand', 'products.brand', { maxLength: 160, list: 'brands', dir: 'auto' })}{input('vendor', 'products.vendor', { maxLength: 160, list: 'vendors', dir: 'auto' })}</div>
+        {input('brand', 'products.brand', { maxLength: 160, list: 'brands', dir: 'auto' })}{input('vendor', 'products.vendor', { maxLength: 160, list: 'vendors', dir: 'auto' }, t('products.vendor.hint'))}</div>
       <datalist id="brands">{brands.map(b => <option key={b} value={b} />)}</datalist><datalist id="vendors">{vendors.map(v => <option key={v} value={v} />)}</datalist>
       <div className="field"><label htmlFor="description">{t('products.description')}</label><textarea id="description" dir="auto" maxLength={20000} value={form.description} disabled={!canEdit} onChange={e => set({ description: e.target.value })} /></div>
     </section>

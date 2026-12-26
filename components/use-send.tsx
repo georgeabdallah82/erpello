@@ -3,11 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '@/lib/i18n/client'
 import { Dialog } from '@/components/dialog'
 
+// Which company this page shows, so the server can refuse when another one was opened since (lib/auth.ts).
+export const shownCompany = (): Record<string, string> => { const id = document.querySelector<HTMLElement>('[data-company]')?.dataset.company; return id ? { 'x-erpello-shown': id } : {} }
+
 type Answer = { ok: boolean; status: number; data: any; error?: string; code?: string }
 export async function send(url: string, method: string, body: unknown, networkError: string): Promise<Answer> {
   try {
     const raw = body instanceof Blob
-    const res = await fetch(url, { method, headers: raw ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) })
+    const res = await fetch(url, { method, headers: { ...shownCompany(), ...(raw ? {} : { 'content-type': 'application/json' }) }, body: body === undefined ? undefined : raw ? body : JSON.stringify(body) })
     const data = await res.json().catch(() => ({}))
     return { ok: res.ok, status: res.status, data, error: res.ok ? undefined : data.error || networkError, code: data.code }
   } catch { return { ok: false, status: 0, data: {}, error: networkError } }
@@ -25,7 +28,7 @@ export function useSend(area: 'admin' | 'operator' = 'admin') {
     setBusy(true)
     try {
       const first = await send(url, method, body, t('error.network'))
-      if (first.code === 'SIGN_IN') window.location.assign(`/${area}/login`)
+      if (first.code === 'SIGN_IN') window.location.assign(`/${area}`)
       if (first.code !== 'REAUTH_REQUIRED') return first
       const yes = await new Promise<boolean>(resolve => { settle.current = resolve; setAsking(true) })
       setAsking(false)

@@ -1,0 +1,77 @@
+'use client'
+import { useRouter } from 'next/navigation'
+import { useState } from 'react'
+import { Confirm } from '@/components/confirm'
+import { ItemPicker } from '@/components/item-picker'
+import { NumInput } from '@/components/num-input'
+import { useLeaveGuard } from '@/components/use-leave-guard'
+import { useSend } from '@/components/use-send'
+import { useI18n } from '@/lib/i18n/client'
+import type { Found } from '@/lib/stock-list'
+import { TRANSFER_PILL } from './pill'
+
+type Line = { id: string; productId: string; variantId: string | null; name: string; size: string | null; sku: string; quantity: number | null; received: number | null; free: number | null }
+type Transfer = { id: string; reference: string; status: keyof typeof TRANSFER_PILL; updatedAt: string; fromId: string; toId: string; notes: string; lines: Line[]; created: string; sent: string | null; received: string | null }
+export function TransferForm({ transfer, locations, canEdit }: { transfer: Transfer | null; locations: { id: string; name: string }[]; canEdit: boolean }) {
+  const { t } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend()
+  const [fromId, setFrom] = useState(transfer?.fromId ?? locations[0]?.id ?? ''), [toId, setTo] = useState(transfer?.toId ?? (locations.length === 2 ? locations[1].id : '')), [notes, setNotes] = useState(transfer?.notes ?? '')
+  const onWay = transfer?.status === 'IN_TRANSIT', draft = !transfer || transfer.status === 'DRAFT', edit = draft && canEdit
+  // What arrived starts as everything that was sent.
+  const [lines, setLines] = useState<Line[]>(() => (transfer?.lines ?? []).map(l => (onWay ? { ...l, received: l.quantity } : l)))
+  const [dirty, setDirty] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState<'send' | 'cancel' | 'receive' | null>(null), [seen, setSeen] = useState(transfer?.updatedAt)
+  useLeaveGuard(dirty)
+  const touch = () => { setDirty(true); setError('') }, set = (l: Line, next: Partial<Line>) => { touch(); setLines(all => all.map(x => (x === l ? { ...x, ...next } : x))) }
+  const add = (i: Found) => {
+    touch()
+    setLines(all => all.some(l => l.productId === i.productId && l.variantId === i.variantId) ? all.map(l => (l.productId === i.productId && l.variantId === i.variantId ? { ...l, quantity: (l.quantity ?? 0) + 1 } : l)) : [...all, { id: `${i.productId}:${i.variantId ?? ''}`, productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, quantity: 1, received: 0, free: i.free }])
+  }
+  // Another shelf has other stock: what is free there is shown again once saved.
+  const moveFrom = (id: string) => { touch(); if (id === toId) setTo(fromId); setFrom(id); setLines(all => all.map(l => ({ ...l, free: null }))) }
+  const call = async (action: string, body: object = {}) => {
+    setError('')
+    const res = await run(transfer ? `/api/admin/transfers/${transfer.id}` : '/api/admin/transfers', transfer ? 'PATCH' : 'POST', { action, seen, ...body })
+    if (!res.ok) setError(res.error ?? '')
+    return res
+  }
+  const saveNow = () => call('save', { fromId, toId, notes, lines: lines.map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity })) })
+  const save = async () => { const res = await saveNow(); if (!res.ok) return; setDirty(false); if (transfer) router.refresh(); else router.replace(`/admin/transfers/${res.data.id}`) }
+  const send = async () => {
+    setAsk(null)
+    let now = seen
+    // Saved first. If it then can't be sent (not enough stock, for one), the page goes on from what was saved.
+    if (dirty) { const saved = await saveNow(); if (!saved.ok) return; now = saved.data.updatedAt; setSeen(now); setDirty(false) }
+    if ((await call('send', { seen: now })).ok) router.refresh()
+  }
+  const act = async (action: 'receive' | 'cancel') => {
+    setAsk(null)
+    const res = await call(action, action === 'receive' ? { received: Object.fromEntries(lines.map(l => [l.id, l.received])) } : {})
+    if (res.ok) { setDirty(false); router.refresh() }
+  }
+  const missing = onWay ? lines.reduce((n, l) => n + (l.quantity ?? 0) - (l.received ?? 0), 0) : 0, shown = draft || onWay || transfer!.status === 'RECEIVED'
+  const place = (id: string, label: 'transfers.from' | 'transfers.to', value: string, on: (v: string) => void) => <div className="field"><label htmlFor={id}>{t(label)}</label><select id={id} required disabled={!edit} value={value} onChange={e => on(e.target.value)}><option value="" disabled>{t('transfers.choose')}</option>{locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
+  return <><div className="page-head"><div><h1>{transfer ? <>{t('transfers.transfer')} <span className="ltr">{transfer.reference}</span></> : t('transfers.add')}</h1>{transfer && <p>{t('transfers.created', { when: transfer.created })}{transfer.sent && ` ${t('transfers.sentOn', { when: transfer.sent })}`}{transfer.received && ` ${t('transfers.receivedOn', { when: transfer.received })}`}</p>}</div>{transfer && <span className={TRANSFER_PILL[transfer.status]}>{t(`transfers.status.${transfer.status}`)}</span>}</div>
+    <section className="card"><div className="grid2">{place('from', 'transfers.from', fromId, moveFrom)}{place('to', 'transfers.to', toId, v => { touch(); if (v === fromId) setFrom(toId); setTo(v) })}</div>
+      <div className="field"><label htmlFor="notes">{t('transfers.notes')}</label><input id="notes" dir="auto" maxLength={500} disabled={!edit} value={notes} onChange={e => { touch(); setNotes(e.target.value) }} /></div></section>
+    <section className="card"><h2>{t('transfers.items')}</h2>
+      {edit && <ItemPicker locationId={fromId} onPick={add} />}
+      {onWay && canEdit && <p>{t('transfers.receive.how')}</p>}
+      {lines.length > 0 ? <div className="table-wrap inputs"><table><thead><tr><th>{t('products.product')}</th>{draft && <th className="num">{t('transfers.freeThere')}</th>}<th className="num">{t(draft ? 'stock.quantity' : 'transfers.sent')}</th>{!draft && shown && <th className="num">{t('transfers.arrived')}</th>}{edit && <th aria-label={t('common.delete')} />}</tr></thead><tbody>{lines.map(l => { const name = [l.name, l.size].filter(Boolean).join(', '); return <tr key={l.id}>
+        <td><bdi>{l.name}</bdi>{l.size && <span className="muted"> · <bdi>{l.size}</bdi></span>}<div className="muted"><span className="ltr">{l.sku}</span></div></td>
+        {draft && <td className="num">{l.free === null ? '–' : <span className={(l.quantity ?? 0) > l.free ? 'problem' : undefined}>{l.free}</span>}</td>}
+        <td className="num">{edit ? <NumInput aria-label={`${t('stock.quantity')}: ${name}`} value={l.quantity} onValue={quantity => set(l, { quantity })} /> : l.quantity}</td>
+        {!draft && shown && <td className="num">{onWay ? (canEdit ? <NumInput aria-label={`${t('transfers.arrived')}: ${name}`} value={l.received} onValue={received => set(l, { received })} /> : '–') : l.received}</td>}
+        {edit && <td className="actions"><button type="button" className="btn btn-small btn-danger" aria-label={`${t('common.delete')}: ${name}`} onClick={() => { touch(); setLines(all => all.filter(x => x !== l)) }}>{t('common.delete')}</button></td>}</tr> })}</tbody></table></div> : <p className="muted">{t('transfers.noItems')}</p>}
+      {onWay && missing > 0 && <p className="note">{t('transfers.missing', { count: missing })}</p>}
+    </section>
+    {error && <p className="note note-bad" role="alert">{error}</p>}
+    {canEdit && (draft || onWay) && <div className="row">
+      {edit && <button type="button" className={transfer ? 'btn' : 'btn btn-main'} disabled={busy || !lines.length || (!!transfer && !dirty)} onClick={save}>{t('transfers.save')}</button>}
+      {transfer && draft && <button type="button" className="btn btn-main" disabled={busy || !lines.length} onClick={() => setAsk('send')}>{t('transfers.send')}</button>}
+      {onWay && <button type="button" className="btn btn-main" disabled={busy} onClick={() => (missing ? setAsk('receive') : void act('receive'))}>{t('transfers.receive')}</button>}
+      {transfer && <button type="button" className="btn btn-danger" disabled={busy} onClick={() => setAsk('cancel')}>{t(onWay ? 'transfers.sendBack' : 'transfers.cancel')}</button>}
+    </div>}
+    {ask === 'send' && <Confirm title={t('transfers.send')} body={t('transfers.send.body')} action={t('transfers.send')} busy={busy} onYes={send} onClose={() => setAsk(null)} />}
+    {ask === 'receive' && <Confirm title={t('transfers.receive')} body={t('transfers.missing', { count: missing })} action={t('transfers.receive')} busy={busy} onYes={() => act('receive')} onClose={() => setAsk(null)} />}
+    {ask === 'cancel' && <Confirm title={t(onWay ? 'transfers.sendBack' : 'transfers.cancel')} body={t(onWay ? 'transfers.sendBack.body' : 'transfers.cancel.body')} action={t(onWay ? 'transfers.sendBack' : 'transfers.cancel')} busy={busy} onYes={() => act('cancel')} onClose={() => setAsk(null)} />}
+    {confirm}</>
+}

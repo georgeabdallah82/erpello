@@ -7,9 +7,11 @@ import { admin, emptyDatabase, twoCompanies } from './setup'
 import { runAsCompany } from '@/lib/company/current'
 import { control } from '@/lib/control/db'
 import { createCompany, ownerLink, readDatabaseUrl } from '@/lib/control/new-company'
-import { allCompanies, createOperatorLink, operatorByEmail, readOperatorLink, setCompanyStatus, useOperatorLink } from '@/lib/control/operators'
+import { allCompanies, createOperatorLink, operatorByEmail, readOperatorLink, setCompanyModules, setCompanyStatus, useOperatorLink } from '@/lib/control/operators'
 import { accessTo, identityByEmail, joinAsNew, readLink, resetPassword } from '@/lib/control/people'
+import { operatorAccess, openAsOperator } from '@/lib/control/visits'
 import { COMPANY_SCHEMA } from '@/lib/generated/company-schema'
+import { ITS_PEOPLE } from '@/lib/permissions'
 import * as prisma from '@/lib/prisma'
 import { UserError } from '@/lib/user-error'
 import { guardWrites } from './guard'
@@ -100,5 +102,28 @@ describe('the operator\'s own sign-in', () => {
     const link = await ownerLink((await allCompanies()).find(c => c.name === 'Same')!.id, 'me@run.example')
     await resetPassword(link.token, 'stolen')
     assert.equal((await operatorByEmail('me@run.example'))!.password_hash, 'new')
+  })
+})
+
+describe('the super admin inside a client\'s company', () => {
+  it('goes into any client, also one that is turned off, and into no other with it', async () => {
+    await useOperatorLink(await createOperatorLink('boss@run.example'), 'hash'); const boss = (await operatorByEmail('boss@run.example'))!
+    assert.equal((await openAsOperator(boss, world.a.id)).id, world.a.id); await openAsOperator(boss, world.a.id)
+    const access = (await operatorAccess(boss, world.a.id))!; assert.deepEqual([access.operator, access.userId, access.company.databaseUrl], [true, boss.id, world.a.databaseUrl])
+    await runAsCompany(world.a, async () => {
+      assert.deepEqual((await db.user.findMany({ where: { id: boss.id } })).map(u => [u.name, u.role, u.isActive]), [['Erpello', 'OPERATOR', true]])
+      assert.equal(await db.auditLog.count({ where: { actorId: boss.id, action: 'operator.opened' } }), 2); assert.equal(await db.user.count({ where: { ...ITS_PEOPLE, id: boss.id } }), 0, 'not one of the client\'s people')
+      assert.equal(await db.user.count({ where: { email: 'boss@run.example' } }), 0, 'the client never sees the super admin\'s email')
+    })
+    await runAsCompany(world.b, async () => { assert.equal(await db.user.count({ where: { id: boss.id } }), 0) })
+    await setCompanyStatus(world.a.id, 'suspended'); assert.ok(await operatorAccess(boss, world.a.id)); await setCompanyStatus(world.a.id, 'active')
+    await assert.rejects(openAsOperator(boss, 'co_none'), key('operator.err.gone')); assert.equal(await operatorAccess(boss, 'co_none'), null)
+    // It is not a membership: the operator is nobody in the companies' own sign-in.
+    assert.equal(await accessTo(boss.id, world.a.id), null)
+  })
+  it('modules are each client\'s own', async () => {
+    const { company } = await createCompany(input(await emptyDatabase('mods'), { name: 'Mods', modules: ['stock'] })), of = async (name: string) => (await allCompanies()).find(c => c.name === name)!.modules
+    assert.deepEqual([company.modules, await of('Mods'), await of('Cedar Trading')], [['stock'], ['stock'], ['stock', 'buying']])
+    await setCompanyModules(company.id, []); assert.deepEqual([await of('Mods'), await of('Cedar Trading')], [[], ['stock', 'buying']]); await assert.rejects(setCompanyModules('co_none', []), key('operator.err.gone'))
   })
 })

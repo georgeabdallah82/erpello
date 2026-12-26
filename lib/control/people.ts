@@ -12,7 +12,8 @@ export const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e
 export async function identityByEmail(email: string) { return (await control<Identity>('SELECT * FROM identity WHERE email = $1', [email]))[0] ?? null }
 export async function identityById(id: string) { return (await control<Identity>('SELECT * FROM identity WHERE id = $1', [id]))[0] ?? null }
 
-export type Access = { identity: Identity; company: Company; userId: string }
+// `operator`: not one of the company's people but whoever runs Erpello (lib/control/visits.ts).
+export type Access = { identity: Identity; company: Company; userId: string; operator: boolean }
 // The one question behind every signed-in request: may this person open this company, now?
 export async function accessTo(identityId: string, companyId: string): Promise<Access | null> {
   const [row] = await control(`SELECT ${COMPANY_COLUMNS}, m.user_id, to_jsonb(i) AS identity FROM membership m
@@ -21,7 +22,7 @@ export async function accessTo(identityId: string, companyId: string): Promise<A
   if (!row) return null
   const date = (v: string | null) => (v ? new Date(v) : null)
   const i = row.identity
-  return { company: await companyFromRow(row), userId: row.user_id, identity: { ...i, totp_enabled_at: date(i.totp_enabled_at), sessions_revoked_at: date(i.sessions_revoked_at), last_login_at: date(i.last_login_at) } }
+  return { company: await companyFromRow(row), userId: row.user_id, operator: false, identity: { ...i, totp_enabled_at: date(i.totp_enabled_at), sessions_revoked_at: date(i.sessions_revoked_at), last_login_at: date(i.last_login_at) } }
 }
 export async function companiesOf(identityId: string): Promise<{ id: string; name: string }[]> {
   return control(`SELECT c.id, c.name FROM membership m JOIN company c ON c.id = m.company_id AND c.status = 'active' WHERE m.identity_id = $1 AND m.is_active ORDER BY c.name, c.id`, [identityId])

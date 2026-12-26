@@ -17,8 +17,8 @@ describe('the database keeps the books right by itself', () => {
   it('has every table, trigger and rule', async () => {
     const [row] = await admin(`SELECT (SELECT count(*)::int FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations') AS tables,
       (SELECT count(*)::int FROM pg_trigger WHERE NOT tgisinternal) AS triggers, (SELECT count(*)::int FROM "LedgerAccount") AS accounts`, world.a.databaseUrl)
-    // 109 from the source, plus CompanyProfile and StaffRole.
-    assert.deepEqual(row, { tables: 111, triggers: 49, accounts: 32 })
+    // 109 from the source, plus CompanyProfile, StaffRole, Supplier and the 2 of a delivery. 49 triggers, plus 3 that keep movements and sent transfers as they are, 2 for batches and 7 for suppliers, orders and deliveries.
+    assert.deepEqual(row, { tables: 114, triggers: 61, accounts: 32 })
   })
   it('matches prisma/schema.prisma', () => {
     assert.equal(spawnSync('npx', ['prisma', 'migrate', 'diff', '--from-url', world.a.databaseUrl, '--to-schema-datamodel', 'prisma', '--exit-code'], { encoding: 'utf8' }).status, 0)

@@ -80,6 +80,8 @@ jobs:
         run: |
           missing=""
           for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CONTROL_DATABASE_URL AUTH_SECRET DATA_ENCRYPTION_KEY; do [ -n "${!name}" ] || missing="$missing $name"; done
+          # The app refuses shorter keys, but only at the first sign-in: say it here instead.
+          for name in AUTH_SECRET DATA_ENCRYPTION_KEY; do value="${!name}"; if [ -n "$value" ] && [ "${#value}" -lt 32 ]; then echo "::error::Not deployed. $name is too short: it needs 32 characters or more (SETUP.md, step 1)"; exit 1; fi; done
           if [ -n "$missing" ]; then echo "::notice::Not deployed. Still to set (SETUP.md):$missing"; else echo "yes=1" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v7
         if: steps.ready.outputs.yes

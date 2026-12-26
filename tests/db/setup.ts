@@ -35,5 +35,7 @@ export function twoCompanies(seed?: (company: Company) => Promise<unknown>): Wor
 after(async () => {
   await (await import('@/lib/prisma')).closeDatabases()
   await (await import('@/lib/control/db')).closeControl()
+  // A closed connection takes a moment to be gone; dropping its database under it would fail a test that passed.
+  for (let i = 0; i < 40 && (await admin(`SELECT 1 FROM pg_stat_activity WHERE datname LIKE '${stamp}%'`)).length; i++) await new Promise(r => setTimeout(r, 50))
   for (const name of made) await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)
 })

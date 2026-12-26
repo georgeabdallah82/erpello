@@ -12,7 +12,9 @@ The full brief is `ERPELLO-PROMPT.md`; the approved plan is `docs/PLAN.md`; why 
 - Never name Yalla Haul in the app, emails, receipts or test data (`npm run brand:check`).
 
 ## One company never reaches another
-- Each company has its own database. `db` (lib/prisma.ts) is always the current company's, and `lib/company/current.ts` is the only place that decides which: the signed-in session, or `runAsCompany` for jobs. Never read a company from the browser. The one exception is `/operator`, the page of whoever runs Erpello: its own accounts, `requireOperator()` and `operatorLog()` in every route, and no company's records (docs/decisions/004-operator.md).
+- Each company has its own database. `db` (lib/prisma.ts) is always the current company's, and `lib/company/current.ts` is the only place that decides which: the signed-in session, or `runAsCompany` for jobs. Never read a company from the browser. The one exception is `/operator`, the page of the super admin, who runs Erpello: its own accounts, `requireOperator()` and `operatorLog()` in every route, and no company's records there (docs/decisions/004-operator.md). From there they can go into a client's company with a ticket of its own, and are then under every rule of a company's page (docs/decisions/009-super-admin.md).
+- What a client has bought is `lib/modules.ts`. A module is a set of permissions, taken away in `getCurrentUser()`: check permissions, never modules. List a new module there when it works.
+- A list or count of a company's people uses `ITS_PEOPLE` (lib/permissions.ts). Requests from a page send `shownCompany()`.
 - Nothing about a company is kept in memory between requests, in a shared cache, or in a file path that code builds itself (use lib/files.ts). Scheduled work goes through `forEachCompany` (lib/company/jobs.ts).
 - Every new module adds tests that try to reach company B's records, files and exports while signed in to A.
 

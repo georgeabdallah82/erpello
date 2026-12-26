@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import { shownCompany } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
 
 // Downloads a file from the server; if it can't be made, says why instead of opening a page with an error.
@@ -8,7 +9,7 @@ export function DownloadButton({ url, label }: { url: string; label: string }) {
   const get = async () => {
     setBusy(true); setError('')
     try {
-      const res = await fetch(url)
+      const res = await fetch(url, { headers: shownCompany() })
       if (!res.ok) setError((await res.json().catch(() => ({}))).error || t('error.generic'))
       else {
         const link = document.createElement('a'), href = URL.createObjectURL(await res.blob())

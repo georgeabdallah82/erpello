@@ -1,8 +1,9 @@
 import type { Role } from '@prisma/client'
 import { reply, route } from '@/lib/api'
 import { audit } from '@/lib/audit'
-import { assertRecentSignIn, requirePermission } from '@/lib/auth'
+import { assertRecentSignIn, isAdmin, requirePermission } from '@/lib/auth'
 import { createLink, dropLinks, normalEmail, setMemberActive, validEmail } from '@/lib/control/people'
+import { ITS_PEOPLE } from '@/lib/permissions'
 import { db } from '@/lib/prisma'
 import { userError } from '@/lib/user-error'
 
@@ -39,13 +40,13 @@ export const PATCH = route(async req => {
   const actor = await requirePermission('users.manage')
   const body = await req.json() as Record<string, unknown>
   const id = String(body.id ?? '')
-  const target = id ? await db.user.findFirst({ where: { id, role: { not: 'CUSTOMER' } } }) : null
+  const target = id ? await db.user.findFirst({ where: { id, ...ITS_PEOPLE } }) : null
   if (!target) throw userError('users.notFound', 404)
   const choice = body.role === undefined ? null : await roleChoice(body.role)
   const roleChanged = !!choice && (choice.role !== target.role || choice.staffRoleId !== target.staffRoleId)
   const active = typeof body.isActive === 'boolean' && body.isActive !== target.isActive ? body.isActive : null
   if (actor.id === target.id && (roleChanged || active !== null)) throw userError('users.self')
-  if (actor.role !== 'SUPER_ADMIN' && (target.role === 'SUPER_ADMIN' || choice?.role === 'SUPER_ADMIN')) throw userError('users.ownerOnly', 403)
+  if (!isAdmin(actor) && (target.role === 'SUPER_ADMIN' || choice?.role === 'SUPER_ADMIN')) throw userError('users.ownerOnly', 403)
   if (roleChanged || active !== null) await assertRecentSignIn(actor)
   const name = body.name === undefined ? target.name : String(body.name).trim().slice(0, 120)
   if (!name) throw userError('users.nameRequired')

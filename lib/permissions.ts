@@ -123,8 +123,11 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     'media.view', 'media.manage',
     'metafields.view', 'metafields.manage'
   ],
-  CUSTOMER: []
+  CUSTOMER: [],
+  OPERATOR: ALL_PERMISSIONS,
 }
+// The company's own people, for its lists and counts: not its customers, and not whoever runs Erpello.
+export const ITS_PEOPLE = { role: { notIn: ['CUSTOMER', 'OPERATOR'] as Role[] } }
 
 // A staff member on a custom role (Users & roles) carries its permissions, resolved when they
 // are loaded (lib/auth.ts); otherwise their built-in role decides.

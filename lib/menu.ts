@@ -2,15 +2,15 @@ import type { MessageKey } from '@/lib/i18n'
 import type { Permission } from '@/lib/permissions'
 
 // The menu. Every page is listed once here, so the top bar, the sidebar, the search and the page title agree. An item
-// shows when the person has its permission ('staff' = everyone), an area when it has at least one item. Only pages that
+// shows when the person has its permission ('staff' = everyone; `own` = their own account, so not whoever runs Erpello), an area when it has at least one item. Only pages that
 // work are listed; Sell, Money, Customers and Insights join as their modules arrive (docs/PLAN.md).
-export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string }
+export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string; own?: true }
 export type MenuArea = { id: string; label: MessageKey; icon: string; groups: { label?: MessageKey; items: MenuItem[] }[] }
 
 export const MENU: MenuArea[] = [
   { id: 'home', label: 'area.home', icon: 'home', groups: [
     { items: [{ href: '/admin', label: 'page.home', permission: 'staff', icon: 'home' }] },
-    { label: 'group.you', items: [{ href: '/admin/profile', label: 'page.profile', permission: 'staff', icon: 'user' }] },
+    { label: 'group.you', items: [{ href: '/admin/profile', label: 'page.profile', permission: 'staff', icon: 'user', own: true }] },
   ] },
   { id: 'stock', label: 'area.stock', icon: 'stock', groups: [
     { label: 'group.products', items: [
@@ -19,6 +19,19 @@ export const MENU: MenuArea[] = [
       { href: '/admin/products/prices', label: 'page.prices', permission: 'products.manage', icon: 'prices' },
       { href: '/admin/products/import', label: 'page.import', permission: 'products.manage', icon: 'import' },
       { href: '/admin/custom-fields', label: 'page.fields', permission: 'metafields.view', icon: 'fields' },
+    ] },
+    { label: 'group.stock', items: [
+      { href: '/admin/stock', label: 'page.stock', permission: 'inventory.view', icon: 'levels' },
+      { href: '/admin/transfers', label: 'page.transfers', permission: 'transfers.view', icon: 'transfers' },
+      { href: '/admin/stock-takes', label: 'page.takes', permission: 'inventory.view', icon: 'takes' },
+      { href: '/admin/batches', label: 'page.batches', permission: 'inventory.view', icon: 'batches' },
+      { href: '/admin/labels', label: 'page.labels', permission: 'inventory.view', icon: 'labels' },
+      { href: '/admin/locations', label: 'page.locations', permission: 'inventory.view', icon: 'locations' },
+    ] },
+    { label: 'group.buying', items: [
+      { href: '/admin/reorder', label: 'page.reorder', permission: 'purchaseOrders.view', icon: 'reorder' },
+      { href: '/admin/purchase-orders', label: 'page.purchases', permission: 'purchaseOrders.view', icon: 'purchases' },
+      { href: '/admin/suppliers', label: 'page.suppliers', permission: 'purchaseOrders.view', icon: 'suppliers' },
     ] },
   ] },
   { id: 'settings', label: 'area.settings', icon: 'settings', groups: [
@@ -31,8 +44,8 @@ export const MENU: MenuArea[] = [
   ] },
 ]
 export const itemsOf = (area: MenuArea) => area.groups.flatMap(g => g.items)
-export function visibleMenu(can: (p: Permission) => boolean): MenuArea[] {
-  return MENU.map(area => ({ ...area, groups: area.groups.map(g => ({ ...g, items: g.items.filter(i => i.permission === 'staff' || can(i.permission)) })).filter(g => g.items.length) })).filter(area => area.groups.length)
+export function visibleMenu(can: (p: Permission) => boolean, operator = false): MenuArea[] {
+  return MENU.map(area => ({ ...area, groups: area.groups.map(g => ({ ...g, items: g.items.filter(i => i.own ? !operator : i.permission === 'staff' || can(i.permission)) })).filter(g => g.items.length) })).filter(area => area.groups.length)
 }
 // The most specific page for an address, and its area.
 export function locate(menu: MenuArea[], pathname: string) {
