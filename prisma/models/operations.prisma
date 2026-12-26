@@ -292,6 +292,8 @@ model CustomerSegmentMember {
 model Supplier {
   id           String   @id @default(cuid())
   name         String   @unique
+  // Wholesaler, importer and the like, in the company's own words.
+  type         String?
   contact      String?
   phone        String?
   email        String?
@@ -312,6 +314,27 @@ model Supplier {
   bills        SupplierBill[]
   payments     SupplierPayment[]
   returns      SupplierReturn[]
+  prices       SupplierPrice[]
+}
+
+// What a supplier asks for an item, by the piece or by a pack (docs/decisions/018-supplier-prices.md). One for each way to
+// buy it: the unique index is in the migration, because empty values count there.
+model SupplierPrice {
+  id           String          @id @default(cuid())
+  supplierId   String
+  productId    String
+  variantId    String?
+  packName     String?
+  packSize     Int?
+  price        Int
+  supplierCode String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @default(now()) @updatedAt
+  supplier     Supplier        @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  product      Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant      ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  @@index([productId])
+  @@index([variantId])
 }
 
 model PurchaseOrder {

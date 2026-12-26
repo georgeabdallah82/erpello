@@ -5,10 +5,11 @@ import { saveOrder } from '@/lib/purchase-orders'
 import { draftOrders, suggestion } from '@/lib/reorder'
 import { readUnit } from '@/lib/stock'
 
-// What to suggest as the cost of an item, and the packs it comes in (?productId, ?variantId).
+// What to suggest as the cost of an item, and the packs it comes in (?productId, ?variantId, ?supplierId).
 export const GET = route(async req => {
   await requirePermission('purchaseOrders.manage')
-  return reply(await suggestion(readUnit(Object.fromEntries(new URL(req.url).searchParams))))
+  const query = Object.fromEntries(new URL(req.url).searchParams)
+  return reply(await suggestion(readUnit(query), query.supplierId))
 })
 // { action: 'reorder', lines } makes one draft for each supplier; anything else is one new draft.
 export const POST = route(async req => {

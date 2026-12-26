@@ -17,6 +17,7 @@ import { landedChecks } from './landed'
 import { codeChecks } from './item-codes'
 import { measureChecks } from './measures'
 import { packChecks } from './packs'
+import { priceChecks } from './supplier-prices'
 import { VALUE_PAGES, valueChecks } from './stock-value'
 import { STOCK_PAGES, stockChecks } from './stock'
 
@@ -146,6 +147,7 @@ async function main() {
     Object.assign(ONE, await packChecks({ BASE, page, product: products.path, check, shot }))
     Object.assign(ONE, await measureChecks({ BASE, page, check, shot }))
     await codeChecks({ BASE, page, product: products.path, check, shot })
+    Object.assign(ONE, await priceChecks({ BASE, page, product: products.path, supplier: buying.supplier, check, shot }))
     const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       for (const lang of ['en', 'ar']) {
@@ -202,6 +204,7 @@ async function main() {
         ['/api/admin/transfers', 'POST', { fromId: stock.location, toId: 'x', lines: [{ productId: products.id, quantity: 1 }] }, 400], ...['send', 'receive', 'cancel'].map(action => [`/api/admin/transfers/${transferId}`, 'PATCH', { action }, 404] as const),
         ['/api/admin/stock-takes', 'POST', { locationId: stock.location }, 400], ...['remove', 'cancel'].map(action => [`/api/admin/stock-takes/${takeId}`, 'PATCH', { action }, 404] as const), [`/api/admin/stock-takes/${takeId}`, 'PATCH', { action: 'count', ...item, counted: 1 }, 404],
         ['/api/admin/batches', 'POST', { ...item, lot: 'X', quantity: 1 }, 400], ['/api/admin/batches', 'PATCH', { id: batches.batch, action: 'write-off', quantity: 1, reason: 'mine now' }, 404], ['/api/admin/batches', 'PATCH', { id: batches.batch, lot: 'X', remaining: 1 }, 404], ['/api/admin/batches', 'DELETE', { id: batches.batch }, 404],
+        [`/api/admin/suppliers/${buying.supplier}/prices`, 'POST', { productId: products.id, price: 1 }, 404], [`/api/admin/suppliers/${buying.supplier}/prices`, 'DELETE', { id: 'x' }, 404], [`/api/admin/suppliers/${buying.supplier}/prices/sheet`, 'GET', undefined, 404],
         ['/api/admin/suppliers', 'PATCH', { id: buying.supplier, name: 'X' }, 404], ['/api/admin/suppliers', 'DELETE', { id: buying.supplier }, 404], ['/api/admin/purchase-orders', 'POST', { supplierId: buying.supplier, locationId: stock.location, lines: [{ productId: products.id, quantity: 1 }] }, 400], ['/api/admin/purchase-orders', 'POST', { action: 'reorder', lines: [{ productId: products.id, quantity: 1, coming: 0 }] }, 400],
         ...['place', 'reopen', 'cancel', 'finish'].map(action => [`/api/admin/purchase-orders/${buying.order.split('/').at(-1)}`, 'PATCH', { action }, 404] as const), [`/api/admin/purchase-orders/${buying.order.split('/').at(-1)}`, 'PATCH', { action: 'receive', lines: [{ id: 'x', quantity: 1 }] }, 404],
         ['/api/admin/bills', 'POST', { clientRef: 'b-reaches-a', supplierId: buying.supplier, lines: [{ description: 'X', quantity: 1, unitCost: 1 }] }, 400], ['/api/admin/supplier-payments', 'POST', { clientRef: 'b-reaches-a', supplierId: buying.supplier, amount: 1, method: 'CASH', ahead: true }, 400], [`/api/admin/supplier-payments/${bills.payment}`, 'PATCH', { reason: 'mine now' }, 404],

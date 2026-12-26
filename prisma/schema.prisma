@@ -206,6 +206,7 @@ model Product {
   packs              ProductPack[]
   // Besides its main barcode.
   codes              ProductBarcode[]
+  supplierPrices     SupplierPrice[]
   collections        CollectionProduct[]
   metafields         MetafieldValue[]
   supplier           Supplier?            @relation(fields: [vendor], references: [name], onDelete: Restrict)
@@ -242,6 +243,7 @@ model ProductVariant {
   inventory      InventoryItem[]
   orderItems     OrderItem[]
   codes          ProductBarcode[]
+  supplierPrices SupplierPrice[]
 }
 
 model InventoryItem {
