@@ -4,6 +4,7 @@
 model RepeatInvoice {
   id            String              @id @default(cuid())
   userId        String
+  customer Customer @relation(fields: [userId], references: [id], onDelete: Restrict)
   currency      String
   total         Int
   vatBps        Int                 @default(0)

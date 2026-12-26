@@ -131,6 +131,7 @@ model DraftOrder {
   id                  String           @id @default(cuid())
   orderNumber         String           @unique
   customerId          String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   email               String
   phone               String?
   subtotal            Int              @default(0)
@@ -200,6 +201,7 @@ model ReturnRequest {
   id            String       @id @default(cuid())
   orderId       String
   customerId    String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   status        ReturnStatus  @default(REQUESTED)
   reason        String
   notes         String?
@@ -241,6 +243,7 @@ model GiftCard {
   code          String         @unique
   last4         String
   customerId    String?
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   initialAmount Int
   balance       Int
   currency      String         @default("USD")
@@ -258,6 +261,7 @@ model CustomerTag {
   value     String               @unique
   createdAt DateTime             @default(now())
   customers CustomerTagMember[]
+  lists     PriceList[]
 }
 
 model CustomerTagMember {
@@ -265,6 +269,7 @@ model CustomerTagMember {
   customerId String
   createdAt DateTime @default(now())
   tag       CustomerTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  customer  Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
   @@id([tagId, customerId])
   @@index([customerId])
 }
@@ -282,6 +287,7 @@ model CustomerSegment {
 model CustomerSegmentMember {
   segmentId  String
   customerId String
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   addedAt    DateTime         @default(now())
   segment    CustomerSegment  @relation(fields: [segmentId], references: [id], onDelete: Cascade)
   @@id([segmentId, customerId])

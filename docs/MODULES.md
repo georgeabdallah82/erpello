@@ -9,13 +9,13 @@ The owner's list (26 December 2026), taken from the menus of another Lebanese ER
 | System | 19 | 4 | 4 | 5 | 6 |
 | Accounting | 29 | 2 | 4 | 12 | 11 |
 | Supply Chain | 43 | 26 | 6 | 1 | 10 |
-| Sales & Services | 35 | 0 | 0 | 19 | 16 |
+| Sales & Services | 35 | 4 | 0 | 15 | 16 |
 | Manufacturing | 2 | 0 | 0 | 0 | 2 |
 | HR & Payroll | 37 | 0 | 0 | 10 | 27 |
 | Project Mgmt. | 13 | 0 | 0 | 0 | 13 |
 | POS | 29 | 0 | 0 | 22 | 7 |
 | Dashboard | 1 | 0 | 0 | 1 | 0 |
-| **Total** | 208 | 32 | 14 | 70 | 92 |
+| **Total** | 208 | 36 | 14 | 66 | 92 |
 
 Menus often list one page several times (seven stock reports, for example). Erpello will have fewer pages with filters, that answer the same questions.
 
@@ -162,13 +162,13 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 
 | Definitions | Where it stands | In Erpello |
 |---|---|---|
-| Customers | Phase 3 |  |
-| Default Price List | Phase 3 |  |
-| Specific Price List | Phase 3 |  |
+| Customers | Works |  |
+| Default Price List | Works | The normal prices |
+| Specific Price List | Works |  |
 | Promotion | **New**, phase 3 |  |
 | Salesman Transactions Transfer | **New**, phase 3 |  |
 | Salesman | **New**, phase 3 |  |
-| Customer Types | Phase 3 | Customer groups |
+| Customer Types | Works | Customer groups |
 | Prices History | **New**, phase 3 |  |
 | Product Offer | **New**, phase 3 |  |
 | Discount Reason | **New**, phase 3 |  |

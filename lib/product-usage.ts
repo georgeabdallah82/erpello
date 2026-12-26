@@ -4,10 +4,10 @@ import { Prisma } from '@prisma/client'
 // database link, so nothing else would stop a delete from leaving a bill or an order pointing at nothing. Anything
 // used is archived, never deleted. tests/db/products.dbtest.ts fails when a new table names a product and is in
 // neither list.
-export const PRODUCT_HISTORY = ['CustomerInvoiceLine', 'CustomerQuoteLine', 'DraftOrderItem', 'FulfillmentLine', 'InventoryTransferItem', 'OrderEditItem', 'OrderItem', 'PosVoid', 'PriceListItem', 'PurchaseOrderItem', 'PurchaseReceiptLine', 'RepeatInvoiceLine', 'ReturnItem', 'StockBatch', 'SupplierBillLine', 'SupplierReturnLine'] as const
+export const PRODUCT_HISTORY = ['CustomerInvoiceLine', 'CustomerQuoteLine', 'DraftOrderItem', 'FulfillmentLine', 'InventoryTransferItem', 'OrderEditItem', 'OrderItem', 'PosVoid', 'PurchaseOrderItem', 'PurchaseReceiptLine', 'RepeatInvoiceLine', 'ReturnItem', 'StockBatch', 'SupplierBillLine', 'SupplierReturnLine'] as const
 export const VARIANT_HISTORY = ['DraftOrderItem', 'FulfillmentLine', 'InventoryTransferItem', 'OrderEditItem', 'OrderItem', 'PosVoid', 'PurchaseOrderItem', 'PurchaseReceiptLine', 'ReturnItem', 'StockBatch', 'SupplierBillLine', 'SupplierReturnLine'] as const
 // Part of the product itself (they go with it), or a log that keeps its own copy.
-export const PRODUCT_OWN = ['CollectionProduct', 'InventoryItem', 'ProductBarcode', 'ProductCostChange', 'ProductImage', 'ProductPack', 'ProductTag', 'ProductVariant', 'SupplierPrice'] as const
+export const PRODUCT_OWN = ['CollectionProduct', 'InventoryItem', 'PriceListItem', 'ProductBarcode', 'ProductCostChange', 'ProductImage', 'ProductPack', 'ProductTag', 'ProductVariant', 'SupplierPrice'] as const
 
 type Tx = Pick<Prisma.TransactionClient, '$queryRaw'>
 async function used(tx: Tx, column: 'productId' | 'variantId', tables: readonly string[], ids: string[]): Promise<Set<string>> {

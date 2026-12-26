@@ -102,22 +102,19 @@ model User {
   staffRole        StaffRole?      @relation(fields: [staffRoleId], references: [id], onDelete: Restrict)
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
-  addresses        Address[]
-  orders           Order[]
   auditLogs        AuditLog[]
   orderNotes       OrderNote[]
   notifications    Notification[]
-  walletTransactions WalletTransaction[]
-  coinTransactions CoinTransaction[]
   @@index([staffRoleId])
 }
 
+// Where a customer's goods go. At most one is the usual one (a partial index in the migration).
 model Address {
   id          String   @id @default(cuid())
-  userId      String
+  customerId  String
   label       String?
-  firstName   String
-  lastName    String
+  // Who to ask for there, when it isn't the customer.
+  name        String?
   line1       String
   line2       String?
   city        String
@@ -125,9 +122,12 @@ model Address {
   postalCode  String?
   country     String
   phone       String?
+  notes       String?
   isDefault   Boolean  @default(false)
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+  @@index([customerId])
 }
 
 model Collection {
@@ -207,6 +207,7 @@ model Product {
   // Besides its main barcode.
   codes              ProductBarcode[]
   supplierPrices     SupplierPrice[]
+  listPrices         PriceListItem[]
   collections        CollectionProduct[]
   metafields         MetafieldValue[]
   supplier           Supplier?            @relation(fields: [vendor], references: [name], onDelete: Restrict)
@@ -244,6 +245,7 @@ model ProductVariant {
   orderItems     OrderItem[]
   codes          ProductBarcode[]
   supplierPrices SupplierPrice[]
+  listPrices     PriceListItem[]
 }
 
 model InventoryItem {
@@ -435,7 +437,7 @@ model Order {
   clientRef           String?              @unique
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
-  user                User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  customer Customer? @relation(fields: [userId], references: [id], onDelete: Restrict)
   items               OrderItem[]
   events              OrderEvent[]
   notesHistory        OrderNote[]
@@ -646,7 +648,7 @@ model WalletTransaction {
   reason      String?
   referenceId String?
   createdAt   DateTime @default(now())
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [userId], references: [id], onDelete: Restrict)
   @@index([userId, createdAt])
   @@index([userId, currency])
   @@unique([userId, referenceId, type])
@@ -660,7 +662,7 @@ model CoinTransaction {
   reason      String?
   referenceId String?
   createdAt   DateTime @default(now())
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [userId], references: [id], onDelete: Restrict)
   @@index([userId, createdAt])
   @@unique([userId, referenceId, type])
 }
@@ -870,6 +872,7 @@ model PosManagerPin {
 // account holds the credit limit; the balance is the sum of its entries (what the customer owes, in cents).
 model CustomerAccount {
   userId      String   @id
+  customer Customer @relation(fields: [userId], references: [id], onDelete: Cascade)
   creditLimit Int      @default(0)
   // Days the customer has to pay a sale on account or an invoice (docs/erp-receivables-2026-12.md); 0 = on receipt.
   termsDays   Int      @default(30)
@@ -886,6 +889,7 @@ model CustomerAccount {
 model CustomerAccountEntry {
   id           String   @id @default(cuid())
   userId       String
+  customer Customer @relation(fields: [userId], references: [id], onDelete: Restrict)
   // CHARGE (a sale on account or an invoice), PAYMENT (money received), REFUND (a return put back on the account),
   // ADJUSTMENT (a correction, or an invoice voided), WRITE_OFF (owed money the shop gave up on: a bad debt)
   type         String

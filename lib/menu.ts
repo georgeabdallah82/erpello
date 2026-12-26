@@ -3,7 +3,7 @@ import type { Permission } from '@/lib/permissions'
 
 // The menu. Every page is listed once here, so the areas, their pages, the search and the page title agree. An item
 // shows when the person has its permission ('staff' = everyone; `own` = their own account, so not whoever runs Erpello), an area when it has at least one item. Only pages that
-// work are listed; Sell, Customers and Insights join as their modules arrive (docs/PLAN.md).
+// work are listed; Insights joins as its module arrives (docs/PLAN.md).
 export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string; own?: true }
 export type MenuArea = { id: string; label: MessageKey; icon: string; groups: { label?: MessageKey; items: MenuItem[] }[] }
 
@@ -37,6 +37,12 @@ export const MENU: MenuArea[] = [
       { href: '/admin/suppliers', label: 'page.suppliers', permission: 'purchaseOrders.view', icon: 'suppliers' },
       { href: '/admin/bills', label: 'page.bills', permission: 'payables.view', icon: 'bills' },
       { href: '/admin/payables', label: 'page.owed', permission: 'payables.view', icon: 'owed' },
+    ] },
+  ] },
+  { id: 'sell', label: 'area.sell', icon: 'sell', groups: [
+    { items: [
+      { href: '/admin/customers', label: 'page.customers', permission: 'customers.view', icon: 'customers' },
+      { href: '/admin/price-lists', label: 'page.priceLists', permission: 'priceLists.view', icon: 'priceLists' },
     ] },
   ] },
   { id: 'money', label: 'area.money', icon: 'money', groups: [

@@ -1,0 +1,36 @@
+// Who the company sells to (lib/customers.ts, docs/decisions/019-customers.md). They never sign in, so they are not a User.
+// Orders, invoices and account entries name the customer in a column still called "userId", from the source.
+model Customer {
+  id                 String              @id @default(cuid())
+  // The company's own number for them, unique whatever the capitals (an index in the migration).
+  code               String
+  name               String
+  contact            String?
+  phone              String?
+  phoneKey           String?
+  email              String?
+  vatNumber          String?
+  language           String              @default("en")
+  notes              String?
+  active             Boolean             @default(true)
+  priceListId        String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @default(now()) @updatedAt
+  priceList          PriceList?          @relation(fields: [priceListId], references: [id], onDelete: SetNull)
+  addresses          Address[]
+  groups             CustomerTagMember[]
+  orders             Order[]
+  walletTransactions WalletTransaction[]
+  coinTransactions   CoinTransaction[]
+  account CustomerAccount?
+  entries CustomerAccountEntry[]
+  invoices CustomerInvoice[]
+  quotes CustomerQuote[]
+  repeatInvoices RepeatInvoice[]
+  drafts DraftOrder[]
+  returns ReturnRequest[]
+  giftCards GiftCard[]
+  segments CustomerSegmentMember[]
+  @@index([phoneKey])
+  @@index([priceListId])
+}
