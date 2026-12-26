@@ -1,0 +1,26 @@
+import { notFound } from 'next/navigation'
+import { Denied } from '@/components/denied'
+import { getI18n } from '@/lib/i18n/server'
+import { pageUser } from '@/lib/page'
+import { hasPermission } from '@/lib/permissions'
+import { db } from '@/lib/prisma'
+import { parseOptionJson } from '@/lib/variant-plan'
+import { ProductEditor } from '../product-editor'
+import { editorLists } from '../lists'
+
+export async function generateMetadata() { return { title: (await getI18n()).t('products.product') } }
+export default async function ProductPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await pageUser('products.view')
+  if (!user) return <Denied />
+  const p = await db.product.findUnique({ where: { id: (await params).id }, include: { images: { orderBy: { sortOrder: 'asc' } }, variants: { orderBy: { id: 'asc' } }, tags: true, collections: true, metafields: true } })
+  if (!p) notFound()
+  const canEdit = hasPermission(user, 'products.manage')
+  // What it costs is only for people who manage products.
+  return <ProductEditor key={p.updatedAt.toISOString()} canEdit={canEdit} {...await editorLists()} initial={{
+    id: p.id, updatedAt: p.updatedAt.toISOString(), name: p.name, sku: p.sku, barcode: p.barcode ?? '', description: p.description ?? '', brand: p.brand ?? '', vendor: p.vendor ?? '', productType: p.productType ?? '',
+    basePrice: p.basePrice, compareAtPrice: p.compareAtPrice, costPrice: canEdit ? p.costPrice : null, status: p.status, weight: p.weight, weightUnit: p.weightUnit ?? 'kg',
+    taxable: p.taxable, trackInventory: p.trackInventory, continueSellingWhenOutOfStock: p.continueSellingWhenOutOfStock, requiresShipping: p.requiresShipping,
+    photos: p.images.map(i => i.url), tags: p.tags.map(x => x.value).join(', '), categoryIds: p.collections.map(c => c.collectionId), fields: Object.fromEntries(p.metafields.map(m => [m.definitionId, m.value])),
+    variants: p.variants.map(v => ({ id: v.id, name: v.name, sku: v.sku, barcode: v.barcode ?? '', optionJson: v.optionJson, options: parseOptionJson(v.optionJson), price: v.price, compareAtPrice: v.compareAtPrice })),
+  }} />
+}

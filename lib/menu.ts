@@ -3,7 +3,7 @@ import type { Permission } from '@/lib/permissions'
 
 // The menu. Every page is listed once here, so the top bar, the sidebar, the search and the page title agree. An item
 // shows when the person has its permission ('staff' = everyone), an area when it has at least one item. Only pages that
-// work are listed; Sell, Stock, Money, Customers and Insights join as their modules arrive (docs/PLAN.md).
+// work are listed; Sell, Money, Customers and Insights join as their modules arrive (docs/PLAN.md).
 export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string }
 export type MenuArea = { id: string; label: MessageKey; icon: string; groups: { label?: MessageKey; items: MenuItem[] }[] }
 
@@ -11,6 +11,14 @@ export const MENU: MenuArea[] = [
   { id: 'home', label: 'area.home', icon: 'home', groups: [
     { items: [{ href: '/admin', label: 'page.home', permission: 'staff', icon: 'home' }] },
     { label: 'group.you', items: [{ href: '/admin/profile', label: 'page.profile', permission: 'staff', icon: 'user' }] },
+  ] },
+  { id: 'stock', label: 'area.stock', icon: 'stock', groups: [
+    { label: 'group.products', items: [
+      { href: '/admin/products', label: 'page.products', permission: 'products.view', icon: 'stock' },
+      { href: '/admin/categories', label: 'page.categories', permission: 'collections.view', icon: 'categories' },
+      { href: '/admin/products/prices', label: 'page.prices', permission: 'products.manage', icon: 'prices' },
+      { href: '/admin/custom-fields', label: 'page.fields', permission: 'metafields.view', icon: 'fields' },
+    ] },
   ] },
   { id: 'settings', label: 'area.settings', icon: 'settings', groups: [
     { label: 'group.company', items: [{ href: '/admin/settings', label: 'page.company', permission: 'settings.view', icon: 'company' }] },
