@@ -58,6 +58,11 @@ th, td { padding: 10px 14px; text-align: start; vertical-align: top; border-bloc
 th { font-weight: 600; font-size: .87rem; color: var(--muted); white-space: nowrap; }
 tbody tr:last-child > * { border-block-end: 0; }
 td.actions { text-align: end; }
+/* One entry of the books is a group of rows. */
+.entries tbody > tr > * { border-block-end: 0; }
+.entries tbody > tr + tr > * { padding-block-start: 0; }
+.entries tbody:not(:last-child) { border-block-end: 1px solid var(--line); }
+tfoot > tr > * { border-block-start: 1px solid var(--line); border-block-end: 0; }
 .check-cell { text-align: center; }
 .check-cell input { inline-size: 18px; block-size: 18px; accent-color: var(--blue-text); }
 

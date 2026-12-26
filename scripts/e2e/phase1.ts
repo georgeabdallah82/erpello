@@ -11,6 +11,7 @@ import { readTable } from '@/lib/table-file'
 import { PRODUCT_PAGES, productChecks } from './products'
 import { BATCH_PAGES, batchChecks } from './batches'
 import { BUYING_PAGES, buyingChecks } from './buying'
+import { BOOKS_PAGES, booksChecks, nightJobChecks } from './books'
 import { STOCK_PAGES, stockChecks } from './stock'
 
 // Drives the built Worker the way people use it: two companies, a real browser, a real PostgreSQL. Run
@@ -63,7 +64,7 @@ async function main() {
   for (const name of names) await admin(`CREATE DATABASE ${name}`)
   const joinA = addCompany(A, names[1]), joinB = addCompany(B, names[2])
   const vars = ['CONTROL_DATABASE_URL', 'DATA_ENCRYPTION_KEY', 'AUTH_SECRET'].flatMap(k => ['--var', `${k}:${process.env[k]}`])
-  const worker = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--ip', 'localhost', '--persist-to', `.wrangler/e2e-${stamp}`, '--show-interactive-dev-session=false', '--var', 'BUILD_COMMIT:e2etest00', ...vars], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const worker = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--ip', 'localhost', '--persist-to', `.wrangler/e2e-${stamp}`, '--show-interactive-dev-session=false', '--test-scheduled', '--var', 'BUILD_COMMIT:e2etest00', ...vars], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
   let log = ''; worker.stdout.on('data', d => { log += d }); worker.stderr.on('data', d => { log += d })
   const browser = await chromium.launch()
   try {
@@ -125,14 +126,15 @@ async function main() {
       assert.equal((await maya.join(supportLink)).status, 410, 'a link works once')
       await maya.signIn()
       assert.match((await maya.ok('/admin')).text, /Maya Saad/)
-      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import', ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, '/admin/purchase-orders/new', '/admin/transfers/new']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
+      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import', ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, '/admin/purchase-orders/new', '/admin/transfers/new']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
       assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/import', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/export')).status, 403)
       assert.equal((await maya.send('/api/admin/company', 'PATCH', { name: 'X', country: 'LB', timeZone: 'Asia/Beirut' })).status, 403)
       assert.equal((await maya.send('/api/admin/users', 'POST', { name: 'X', email: 'x@x.example', role: 'SUPER_ADMIN' })).status, 403)
     })
     const products = await productChecks({ BASE, page, check, shot, sql: query => admin(query, urlOf(names[1])) })
     const stock = await stockChecks({ BASE, page, password: PASSWORD, product: products.id, check, shot, sql: query => admin(query, urlOf(names[1])) }), batches = await batchChecks({ BASE, page, check, shot, sql: query => admin(query, urlOf(names[1])) }), buying = await buyingChecks({ BASE, page, check, shot, sql: query => admin(query, urlOf(names[1])) }), ONE: Record<string, string> = { product: products.path, ...stock.pages, ...buying.pages }
-    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, '/admin/purchase-orders/new']
+    await booksChecks({ BASE, page, check, shot, order: buying.order, sql: query => admin(query, urlOf(names[1])) })
+    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, '/admin/purchase-orders/new']
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       for (const lang of ['en', 'ar']) {
         await context.addCookies([{ name: 'erpello_lang', value: lang, url: BASE }])
@@ -254,6 +256,7 @@ async function main() {
       for (let i = 0; i < 10; i++) statuses.push((await guesser.send('/api/admin/login', 'POST', { email: B.email, password: `wrong-guess-${i}` }, { 'cf-connecting-ip': '203.0.113.9' })).status)
       assert.deepEqual([statuses[0], statuses.at(-1)], [401, 429])
     })
+    await nightJobChecks({ BASE, check, books: [names[1], names[2]].map(n => (query: string) => admin(query, urlOf(n))) })
     await operatorChecks({ BASE, browser, check, shot: SHOTS, controlUrl: urlOf(names[0]), usedUrl: urlOf(names[1]), emptyUrl: urlOf(names[3]), staff: omar, companyB: idB, PASSWORD })
     await check('when a company\'s database is down its people see an error, never made-up data; the other company works', async () => {
       await control('UPDATE company SET database_url_sealed = $2 WHERE id = $1', [idA, await seal('company-database', idA, 'postgresql://x:x@127.0.0.1:1/none')])
