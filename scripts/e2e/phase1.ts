@@ -149,7 +149,7 @@ async function main() {
             assert.equal(await page.locator('html').getAttribute('dir'), lang === 'ar' ? 'rtl' : 'ltr')
             const over = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
             assert.ok(over <= 0, `${path} ${lang} ${width}: ${over}px too wide`)
-            if (lang === 'ar' || width === 390) await shot(`${lang}-${width}${Object.keys(ONE).filter(k => ONE[k] === path).map(k => `-${k}`)[0] ?? path.replaceAll('/', '-')}`)
+            if (lang === 'ar' || width === 390) await shot(`${lang}-${width}${Object.keys(ONE).filter(k => ONE[k] === path).map(k => `-${k}`)[0] ?? path.replace(/[^\w-]+/g, '-')}`)
           }
         }
       }
