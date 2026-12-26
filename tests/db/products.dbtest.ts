@@ -78,7 +78,7 @@ describe('products', () => {
   it('every table that names a product or size is either history or part of the product', inA(async () => {
     const tables = async (column: string) => (await db.$queryRaw<{ t: string }[]>`SELECT c.table_name::text AS t FROM information_schema.columns c JOIN information_schema.tables x USING (table_schema, table_name) WHERE c.table_schema = 'public' AND x.table_type = 'BASE TABLE' AND c.column_name = ${column}`).map(r => r.t).sort()
     assert.deepEqual(await tables('productId'), [...PRODUCT_HISTORY, ...PRODUCT_OWN].sort())
-    const own: string[] = ['InventoryItem', 'ProductBarcode', 'ProductCostChange'], all = await tables('variantId')
+    const own: string[] = ['InventoryItem', 'ProductBarcode', 'ProductCostChange', 'SupplierPrice'], all = await tables('variantId')
     assert.deepEqual(all.filter(t => !own.includes(t)), [...VARIANT_HISTORY].sort())
   }))
 })

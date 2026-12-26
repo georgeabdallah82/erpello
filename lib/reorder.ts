@@ -3,6 +3,8 @@ import { db } from '@/lib/prisma'
 import { scaleOf } from '@/lib/measures'
 import { share, type Pack } from '@/lib/packs'
 import { MAX_TOTAL, addItems, goodsTotal, readLines, type Line } from '@/lib/purchase-orders'
+import { ownPrices, pricesOf } from '@/lib/supplier-prices'
+import { theirPrice, theirPriceForOne, type TheirPrice } from '@/lib/their-prices'
 import { TIMES, UNITS, nextNumber, openLocation, readItem, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
 
@@ -39,8 +41,8 @@ export async function whatToReorder(coverDays: number) {
       JOIN shelf s ON s."productId" = u."productId" AND s."variantId" IS NOT DISTINCT FROM u."variantId"
       LEFT JOIN coming c ON c."productId" = u."productId" AND c."variantId" IS NOT DISTINCT FROM u."variantId" LEFT JOIN sold d ON d."productId" = u."productId" AND d."variantId" IS NOT DISTINCT FROM u."variantId"
     WHERE u.tracked AND u.status = 'ACTIVE' AND (d.n > 0 OR s.free + COALESCE(c.n, 0) <= s.low)`
-  const rows = reorderList(stock, coverDays), last = await lastCosts(db, rows)
-  return rows.map(r => ({ ...r, cost: last.get(unitKey(r)) ?? r.cost }))
+  const rows = reorderList(stock, coverDays), last = await lastCosts(db, rows), prices = await ownPrices(db, rows.map(r => r.productId))
+  return rows.map(r => ({ ...r, cost: theirPriceForOne(prices, r, r.measure) ?? last.get(unitKey(r)) ?? r.cost }))
 }
 
 // The last cost paid for each item, from the deliveries.
@@ -60,11 +62,18 @@ export async function costOf(unit: Unit): Promise<number | null> {
 }
 
 // The same for the page of an order, with the item's packs. Last bought in a pack it still has: that pack, at its price then.
-export async function suggestion(unit: Unit): Promise<{ unitCost: number | null; packs: Pack[]; pack: (Pack & { cost: number }) | null }> {
-  const [unitCost, packs, [last]] = await Promise.all([costOf(unit), db.productPack.findMany({ where: { productId: unit.productId }, select: { name: true, size: true }, orderBy: { size: 'asc' } }),
+// What the order's supplier asks goes before what was paid, and comes along (`theirs`).
+export async function suggestion(unit: Unit, supplierId = ''): Promise<{ unitCost: number | null; packs: Pack[]; pack: (Pack & { cost: number }) | null; theirs?: TheirPrice[] }> {
+  const [theirs, unitCost, packs, [last]] = await Promise.all([supplierId ? pricesOf(supplierId, [unit.productId]) : [], costOf(unit), db.productPack.findMany({ where: { productId: unit.productId }, select: { name: true, size: true }, orderBy: { size: 'asc' } }),
     db.purchaseReceiptLine.findMany({ where: unit, include: { orderItem: true }, orderBy: [{ receipt: { receivedOn: 'desc' } }, { receipt: { createdAt: 'desc' } }, { id: 'asc' }], take: 1 })])
   const pack = last?.packSize ? packs.find(p => p.name === last.packName && p.size === last.packSize) : undefined
-  return { unitCost, packs, pack: pack && last.total ? { ...pack, cost: share(last.orderItem.totalCost, pack.size, last.orderItem.quantityOrdered) } : null }
+  const paid = pack && last.total ? { ...pack, cost: share(last.orderItem.totalCost, pack.size, last.orderItem.quantityOrdered) } : null
+  if (!supplierId) return { unitCost, packs, pack: paid }
+  // The way it was bought last, if they have a price for that; else by the piece; else the smallest pack they sell.
+  const single = theirPrice(theirs, unit, null), listed = [...(pack ? [pack] : []), ...(single === null ? packs : [])].flatMap(p => { const cost = theirPrice(theirs, unit, p); return cost === null ? [] : [{ ...p, cost }] })[0]
+  if (listed) return { unitCost: single ?? unitCost, packs, pack: listed, theirs }
+  if (single !== null) return { unitCost: single, packs, pack: null, theirs }
+  return { unitCost, packs, pack: paid, theirs }
 }
 
 // One draft for each supplier of the chosen items, delivered to the usual location. Each line says how many the page
@@ -78,9 +87,9 @@ export async function draftOrders(actorId: string, raw: unknown) {
     await shelves(tx, location.id, wanted)
     const coming = new Map((await tx.$queryRaw<(Unit & { n: number })[]>`SELECT * FROM ${COMING} c WHERE c."productId" IN (SELECT jsonb_array_elements_text(${JSON.stringify(wanted.map(l => l.productId))}::jsonb))`).map(c => [unitKey(c), c.n]))
     if (wanted.some(l => (coming.get(unitKey(l)) ?? 0) !== shown.get(unitKey(l)))) throw userError('reorder.err.moved', 409)
-    const products = new Map((await tx.product.findMany({ where: { id: { in: wanted.map(l => l.productId) } }, select: { id: true, supplier: { select: { id: true, active: true, vatBps: true } } } })).map(p => [p.id, p])), last = await lastCosts(tx, wanted), now = await itemCosts(tx, wanted)
+    const products = new Map((await tx.product.findMany({ where: { id: { in: wanted.map(l => l.productId) } }, select: { id: true, supplier: { select: { id: true, active: true, vatBps: true } } } })).map(p => [p.id, p])), last = await lastCosts(tx, wanted), now = await itemCosts(tx, wanted), prices = await ownPrices(tx, wanted.map(l => l.productId))
     const groups = new Map<string, Line[]>()
-    for (const l of wanted) { const p = products.get(l.productId)!, k = p.supplier?.active ? p.supplier.id : ''; groups.set(k, [...(groups.get(k) ?? []), { ...l, unitCost: last.get(unitKey(l)) ?? now.get(unitKey(l)) ?? null }]) }
+    for (const l of wanted) { const p = products.get(l.productId)!, k = p.supplier?.active ? p.supplier.id : ''; groups.set(k, [...(groups.get(k) ?? []), { ...l, unitCost: theirPriceForOne(prices, l, l.measure ?? 'PIECE') ?? last.get(unitKey(l)) ?? now.get(unitKey(l)) ?? null }]) }
     const made: { id: string; number: string; items: number }[] = []
     for (const [supplierId, lines] of groups) {
       const totalCost = goodsTotal(lines)
