@@ -46,9 +46,14 @@ export async function lastCosts(tx: Pick<Tx, '$queryRaw'>, units: Unit[]): Promi
     WHERE l."unitCost" > 0 AND l."productId" IN (SELECT jsonb_array_elements_text(${JSON.stringify([...new Set(units.map(u => u.productId))])}::jsonb)) ORDER BY l."productId", l."variantId", r."receivedOn" DESC, r."createdAt" DESC, r."id"`
   return new Map(rows.map(r => [unitKey(r), r.unitCost]))
 }
+// What each item costs now, where that is known. Free is no price to go by.
+async function itemCosts(tx: Pick<Tx, '$queryRaw'>, units: Unit[]): Promise<Map<string, number>> {
+  const rows = await tx.$queryRaw<(Unit & { cost: number })[]>`SELECT u."productId", u."variantId", u.cost FROM ${UNITS} u WHERE u.cost > 0 AND u."productId" IN (SELECT jsonb_array_elements_text(${JSON.stringify([...new Set(units.map(u => u.productId))])}::jsonb))`
+  return new Map(rows.map(r => [unitKey(r), r.cost]))
+}
 // What to suggest when an item is put on an order: the last cost paid, else the product's own, else nothing.
 export async function costOf(unit: Unit): Promise<number | null> {
-  return (await lastCosts(db, [unit])).get(unitKey(unit)) ?? (await db.product.findUnique({ where: { id: unit.productId }, select: { costPrice: true } }))?.costPrice ?? null
+  return (await lastCosts(db, [unit])).get(unitKey(unit)) ?? (await itemCosts(db, [unit])).get(unitKey(unit)) ?? null
 }
 
 // One draft for each supplier of the chosen items, delivered to the usual location. Each line says how many the page
@@ -62,9 +67,9 @@ export async function draftOrders(actorId: string, raw: unknown) {
     await shelves(tx, location.id, wanted)
     const coming = new Map((await tx.$queryRaw<(Unit & { n: number })[]>`SELECT * FROM ${COMING} c WHERE c."productId" IN (SELECT jsonb_array_elements_text(${JSON.stringify(wanted.map(l => l.productId))}::jsonb))`).map(c => [unitKey(c), c.n]))
     if (wanted.some(l => (coming.get(unitKey(l)) ?? 0) !== shown.get(unitKey(l)))) throw userError('reorder.err.moved', 409)
-    const products = new Map((await tx.product.findMany({ where: { id: { in: wanted.map(l => l.productId) } }, select: { id: true, costPrice: true, supplier: { select: { id: true, active: true, vatBps: true } } } })).map(p => [p.id, p])), last = await lastCosts(tx, wanted)
+    const products = new Map((await tx.product.findMany({ where: { id: { in: wanted.map(l => l.productId) } }, select: { id: true, supplier: { select: { id: true, active: true, vatBps: true } } } })).map(p => [p.id, p])), last = await lastCosts(tx, wanted), now = await itemCosts(tx, wanted)
     const groups = new Map<string, Line[]>()
-    for (const l of wanted) { const p = products.get(l.productId)!, k = p.supplier?.active ? p.supplier.id : ''; groups.set(k, [...(groups.get(k) ?? []), { ...l, unitCost: last.get(unitKey(l)) ?? p.costPrice }]) }
+    for (const l of wanted) { const p = products.get(l.productId)!, k = p.supplier?.active ? p.supplier.id : ''; groups.set(k, [...(groups.get(k) ?? []), { ...l, unitCost: last.get(unitKey(l)) ?? now.get(unitKey(l)) ?? null }]) }
     const made: { id: string; number: string; items: number }[] = []
     for (const [supplierId, lines] of groups) {
       const totalCost = goodsTotal(lines)

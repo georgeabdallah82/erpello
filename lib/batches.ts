@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { getCompanyProfile } from '@/lib/company/profile'
+import { COST } from '@/lib/costs'
 import { db } from '@/lib/prisma'
 import { TIMES, lockShelves, moveStock, openLocation, readQuantity, shelves, sizeName, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
@@ -120,11 +121,11 @@ export async function batchList(input: { q: string; locationId: string; view: Vi
   const where = { soon: Prisma.sql`AND b."remaining" > 0 AND ${soon} <= 90`, expired: Prisma.sql`AND b."remaining" > 0 AND ${soon} < 0`, open: Prisma.sql`AND b."remaining" > 0`, all: Prisma.empty }[input.view]
   const [found, [{ n }]] = await Promise.all([
     db.$queryRaw<{ bucket: Bucket; batches: number; pieces: number; value: number }[]>`SELECT CASE WHEN ${soon} < 0 THEN 'expired' WHEN ${soon} <= 30 THEN 'd30' WHEN ${soon} <= 60 THEN 'd60' WHEN ${soon} <= 90 THEN 'd90' ELSE 'later' END AS bucket,
-      count(*)::int AS batches, sum(b."remaining")::float8 AS pieces, COALESCE(sum(b."remaining"::bigint * p."costPrice"), 0)::float8 AS value ${from} AND b."remaining" > 0 GROUP BY 1`,
+      count(*)::int AS batches, sum(b."remaining")::float8 AS pieces, COALESCE(sum(b."remaining"::bigint * ${COST}), 0)::float8 AS value ${from} AND b."remaining" > 0 GROUP BY 1`,
     db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n ${from} ${where}`,
   ])
   const pages = Math.max(1, Math.ceil(n / input.size)), page = Math.min(pages, Math.max(1, input.page))
   const rows = await db.$queryRaw<BatchRow[]>`SELECT b."id", b."productId", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, l."name" AS location, b."lot", b."expiresOn", (${soon})::int AS "daysLeft", b."receivedOn", b."receivedQty", b."remaining", b."writtenOff", b."closedReason", b."note",
-    (b."remaining"::bigint * p."costPrice")::float8 AS value ${from} ${where} ORDER BY b."expiresOn" ${input.view === 'all' ? Prisma.sql`DESC` : Prisma.empty} NULLS LAST, b."receivedOn", b."id" LIMIT ${input.size} OFFSET ${(page - 1) * input.size}`
+    (b."remaining"::bigint * ${COST})::float8 AS value ${from} ${where} ORDER BY b."expiresOn" ${input.view === 'all' ? Prisma.sql`DESC` : Prisma.empty} NULLS LAST, b."receivedOn", b."id" LIMIT ${input.size} OFFSET ${(page - 1) * input.size}`
   return { rows, total: n, page, pages, buckets: BUCKETS.map(bucket => ({ batches: 0, pieces: 0, value: 0, ...found.find(f => f.bucket === bucket), bucket })) }
 }

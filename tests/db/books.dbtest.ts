@@ -57,11 +57,12 @@ describe('the posting run', () => {
     const receipt = await db.purchaseReceipt.findFirstOrThrow({ where: { purchaseOrderId: o.id } }), [entry] = await of(`purchase:${receipt.id}`); assert.equal(entry.date.toISOString().slice(0, 10), '2026-02-03'); assert.equal(entry.memo, `${receipt.number} \u00b7 Bekaa Foods`)
     assert.equal((await recordLinks([`purchase:${receipt.id}`])).get(`purchase:${receipt.id}`), `/admin/purchase-orders/${o.id}`)
   }))
-  it('says what has no cost, and posts it once when the cost is filled in, whatever it costs later', inA(async () => {
+  it('says what has no cost, posts it when the cost is filled in, and follows the cost from then on', inA(async () => {
     const x = await make('B5', null); assert.deepEqual(await diff(() => change(x, 'add', 4)), {}); let out = await leftOut(); assert.deepEqual(out.noCost.items.map(p => p.name), ['Item B5']); assert.equal(out.noCost.total, 1)
     assert.deepEqual(await diff(() => sql(`UPDATE "Product" SET "costPrice" = 150 WHERE id = '${x.productId}'`)), { stock: 600, stock_adjustments: -600 })
-    assert.deepEqual(await diff(() => sql(`UPDATE "Product" SET "costPrice" = 900 WHERE id = '${x.productId}'`)), {}); out = await leftOut(); assert.equal(out.noCost.total, 0)
-    await sql(`UPDATE "Product" SET "costPrice" = NULL WHERE id = '${x.productId}'`); assert.equal((await leftOut()).noCost.total, 0, 'already posted')
+    assert.deepEqual(await diff(() => sql(`UPDATE "Product" SET "costPrice" = 900 WHERE id = '${x.productId}'`)), { stock: 3000, stock_adjustments: -3000 }); out = await leftOut(); assert.equal(out.noCost.total, 0)
+    assert.deepEqual(await diff(() => sql(`UPDATE "Product" SET "costPrice" = NULL WHERE id = '${x.productId}'`)), { stock: -3600, stock_adjustments: 3600 }); assert.equal((await leftOut()).noCost.total, 1)
+    assert.deepEqual(await diff(() => sql(`UPDATE "Product" SET "costPrice" = 900 WHERE id = '${x.productId}'`)), { stock: 3600, stock_adjustments: -3600 })
     // Free is a cost: nothing to post, and nothing to ask about.
     const free = await make('B6', 0); assert.deepEqual(await diff(() => change(free, 'add', 4)), {}); assert.equal((await leftOut()).noCost.total, 0)
   }))

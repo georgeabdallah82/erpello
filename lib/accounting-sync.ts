@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { billPosting, delta, deliveryPosting, entryDate, isBalanced, stockPosting, supplierPaymentPosting, supplierReturnPosting, type EntrySource, type Posting } from '@/lib/accounting'
+import { billPosting, costPosting, delta, deliveryPosting, entryDate, isBalanced, stockPosting, supplierPaymentPosting, supplierReturnPosting, type EntrySource, type Posting } from '@/lib/accounting'
 import { companyToday, day } from '@/lib/batches'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { db } from '@/lib/prisma'
@@ -20,15 +20,11 @@ export const dayIn = (at: Date, timeZone: string) => new Intl.DateTimeFormat('en
 
 // Stock counted, found, lost or written off. A stock take, an opening count and what a transfer lost are one document
 // each; any other change is its own. History rows never change (inventory_movement_final), so what a document posted
-// only differs from what it should have when it is new. A change made while the product had no cost has nothing to post:
-// it is posted once a cost is filled in, at that cost, and never looked at again.
+// only differs from what it should have when it is new. A change made while the item had no cost has nothing to post: filling
+// in the cost does (findCostChanges).
 export const STOCK_DOCUMENTS = Prisma.sql`(
   SELECT CASE WHEN m."referenceId" ~ '^(stocktake|opening|transfer):' THEN m."referenceId" ELSE 'invmove:' || m."id" END AS key, sum(m."quantity"::bigint * m."unitCost") AS value, max(m."createdAt") AS at, min(m."id") AS move
-  FROM "InventoryMovement" m WHERE m."type" IN ('ADJUSTMENT', 'DAMAGE') AND m."unitCost" IS NOT NULL GROUP BY 1
-  UNION ALL
-  SELECT 'latecost:' || m."id", m."quantity"::bigint * p."costPrice", m."createdAt", m."id"
-  FROM "InventoryMovement" m JOIN "InventoryItem" i ON i."id" = m."inventoryId" JOIN "Product" p ON p."id" = i."productId"
-  WHERE m."type" IN ('ADJUSTMENT', 'DAMAGE') AND m."unitCost" IS NULL AND p."costPrice" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'latecost:' || m."id"))`
+  FROM "InventoryMovement" m WHERE m."type" IN ('ADJUSTMENT', 'DAMAGE') AND m."unitCost" IS NOT NULL GROUP BY 1)`
 const findStock: Finder = async (tx, after, { timeZone }) => {
   const rows = await tx.$queryRaw<{ key: string; value: bigint; at: Date; type: string; reason: string | null; ref: string | null; product: string; take: string | null; transfer: string | null }[]>`
     WITH docs AS ${STOCK_DOCUMENTS}, posted AS (SELECT e."documentKey" AS key, sum(l."debit"::bigint - l."credit") AS value FROM "JournalEntry" e JOIN "JournalLine" l ON l."entryId" = e."id" JOIN "LedgerAccount" a ON a."id" = l."accountId" WHERE a."systemKey" = 'stock' GROUP BY 1),
@@ -38,7 +34,7 @@ const findStock: Finder = async (tx, after, { timeZone }) => {
     LEFT JOIN "StockTake" s ON m."referenceId" IN ('stocktake:' || s."id", 'opening:' || s."id") LEFT JOIN "InventoryTransfer" t ON m."referenceId" = 'transfer:' || t."id" ORDER BY d.key`
   return rows.map(r => {
     const source: EntrySource = r.ref?.startsWith('opening:') ? 'opening_stock' : r.ref?.startsWith('stocktake:') ? 'stock_take' : r.ref?.startsWith('transfer:') ? 'transfer_missing' : 'stock_change'
-    const whole = !r.key.startsWith('invmove:') && !r.key.startsWith('latecost:')
+    const whole = !r.key.startsWith('invmove:')
     return stockPosting({ documentKey: r.key, source, date: dayIn(r.at, timeZone), value: Number(r.value), memo: [r.take ?? r.transfer, whole ? null : r.product, r.reason].filter(Boolean).join(' \u00b7 ') })
   })
 }
@@ -59,10 +55,15 @@ const findSupplierPayments: Finder = async (tx, after, { timeZone }) => (await t
   SELECT x."id", x."number", s."name" AS supplier, x."paidOn" AS date, x."voidedAt", x."amount", x."method" FROM "SupplierPayment" x JOIN "Supplier" s ON s."id" = x."supplierId"
   WHERE x."method" <> 'RETURN' AND 'spay:' || x."id" > ${after} AND ${due(Prisma.sql`'spay:' || x."id"`)} ORDER BY 'spay:' || x."id" LIMIT ${BATCH}`).map(r => supplierPaymentPosting({ ...r, ...dated(r, timeZone) }))
 // Returns to suppliers, which never change.
-const findSupplierReturns: Finder = async (tx, after) => (await tx.$queryRaw<{ id: string; number: string; supplier: string; date: Date; total: number; vat: number; refund: number; refundMethod: string | null; stock: boolean }[]>`
-  SELECT r."id", r."number", s."name" AS supplier, r."issuedOn" AS date, r."total", r."vatAmount" AS vat, r."refundAmount" AS refund, r."refundMethod", r."locationId" IS NOT NULL AS stock FROM "SupplierReturn" r JOIN "Supplier" s ON s."id" = r."supplierId"
+const findSupplierReturns: Finder = async (tx, after) => (await tx.$queryRaw<{ id: string; number: string; supplier: string; date: Date; total: number; vat: number; refund: number; refundMethod: string | null; stock: number | null }[]>`
+  SELECT r."id", r."number", s."name" AS supplier, r."issuedOn" AS date, r."total", r."vatAmount" AS vat, r."refundAmount" AS refund, r."refundMethod", CASE WHEN r."locationId" IS NOT NULL THEN (SELECT COALESCE(-sum(m."quantity"::bigint * m."unitCost"), 0)::float8 FROM "InventoryMovement" m WHERE m."referenceId" = 'supplierreturn:' || r."id") END AS stock FROM "SupplierReturn" r JOIN "Supplier" s ON s."id" = r."supplierId"
   WHERE 'sret:' || r."id" > ${after} AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'sret:' || r."id") ORDER BY 'sret:' || r."id" LIMIT ${BATCH}`).map(r => supplierReturnPosting({ ...r, date: day(r.date) }))
-const FINDERS: Finder[] = [findStock, findDeliveries, findBills, findSupplierPayments, findSupplierReturns]
+// Costs that changed while there was stock. The database worked out what each did to its value.
+const findCostChanges: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<{ id: string; at: Date; value: number; opening: number; product: string | null; reference: string | null }[]>`
+  SELECT c."id", c."createdAt" AS at, c."valueChange"::float8 AS value, c."openingValue"::float8 AS opening, p."name" || COALESCE(' (' || v."name" || ')', '') AS product, c."reference" FROM "ProductCostChange" c LEFT JOIN "Product" p ON p."id" = c."productId" LEFT JOIN "ProductVariant" v ON v."id" = c."variantId"
+  WHERE c."valueChange" <> 0 AND GREATEST(abs(c."valueChange"), c."openingValue", abs(c."valueChange" - c."openingValue")) <= ${LARGEST} AND 'cost:' || c."id" > ${after} AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'cost:' || c."id") ORDER BY 'cost:' || c."id" LIMIT ${BATCH}`)
+  .map(c => costPosting({ ...c, date: dayIn(c.at, timeZone), memo: [c.product, c.reference].filter(Boolean).join(' \u00b7 ') }))
+const FINDERS: Finder[] = [findStock, findDeliveries, findBills, findSupplierPayments, findSupplierReturns, findCostChanges]
 
 // Held until the transaction ends. Closing a month takes it too.
 export async function lockLedger(tx: Tx) { await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ledger'))` }

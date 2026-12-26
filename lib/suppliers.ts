@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { isLocale, type Locale } from '@/lib/i18n'
+import { holdProducts } from '@/lib/costs'
 import { db } from '@/lib/prisma'
 import { TIMES, type Tx } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
@@ -38,7 +39,10 @@ export const updateSupplier = (id: string, input: Input) => db.$transaction(asyn
   if (!input.active && await tx.purchaseOrder.count({ where: { supplierId: id, status: { in: ['DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED'] } } })) throw userError('suppliers.err.offOpen', 409)
   const now = await tx.supplier.update({ where: { id }, data: input })
   // So a product page open since before can't save the old name back, which would bring the old supplier back.
-  if (now.name !== before.name) await tx.product.updateMany({ where: { vendor: now.name }, data: { updatedAt: new Date() } })
+  if (now.name !== before.name) {
+    await holdProducts(tx, (await tx.product.findMany({ where: { vendor: now.name }, select: { id: true } })).map(p => p.id))
+    await tx.product.updateMany({ where: { vendor: now.name }, data: { updatedAt: new Date() } })
+  }
   return now
 }, TIMES).catch(e => taken(e, input.name))
 // Only one that was never used; any other is turned off and stays in the history.

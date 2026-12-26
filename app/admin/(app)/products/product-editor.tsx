@@ -15,7 +15,7 @@ import { MAX_PHOTOS, MAX_VARIANTS, PRODUCT_STATUSES, WEIGHT_UNITS, type ProductS
 import { parseOptionValues, planVariants, type Option } from '@/lib/variant-plan'
 import { shrinkPhoto } from './shrink-photo'
 
-type Variant = { id: string | null; name: string; sku: string; barcode: string; optionJson: string; options: Option; price: number | null; compareAtPrice: number | null }
+type Variant = { id: string | null; name: string; sku: string; barcode: string; optionJson: string; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 type Form = {
   id: string; updatedAt: string; name: string; sku: string; barcode: string; description: string; brand: string; vendor: string; productType: string; basePrice: number | null; compareAtPrice: number | null; costPrice: number | null
   status: ProductStatus; weight: number | null; weightUnit: string; taxable: boolean; trackInventory: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
@@ -53,7 +53,7 @@ export function ProductEditor({ initial, canEdit, seesStock, categories, fields,
     } finally { setUploading(false) }
   }
   function makeVariants() {
-    const plan = planVariants(form.variants, options.map(o => o.name), options.map(o => parseOptionValues(o.values)), form.sku, ({ name, options: own }, sku): Variant => ({ id: null, name, sku, barcode: '', optionJson: JSON.stringify(own), options: own, price: null, compareAtPrice: null }))
+    const plan = planVariants(form.variants, options.map(o => o.name), options.map(o => parseOptionValues(o.values)), form.sku, ({ name, options: own }, sku): Variant => ({ id: null, name, sku, barcode: '', optionJson: JSON.stringify(own), options: own, price: null, compareAtPrice: null, costPrice: null }))
     if (!plan.next.length && !form.variants.length) return bad(t('products.err.options'))
     if (plan.next.length > MAX_VARIANTS) return bad(t('products.err.tooManyVariants', { max: MAX_VARIANTS }))
     const apply = () => { setAsk(null); set({ variants: plan.next }) }
@@ -102,12 +102,13 @@ export function ProductEditor({ initial, canEdit, seesStock, categories, fields,
       {canEdit && <>{options.map((o, i) => <div className="grid2" key={i}><div className="field"><label htmlFor={`option-${i}`}>{t('products.option', { n: i + 1 })}</label><input dir="auto" id={`option-${i}`} value={o.name} maxLength={60} placeholder={t('products.option.example')} onChange={e => setOptions(options.map((x, n) => n === i ? { ...x, name: e.target.value } : x))} /></div>
         <div className="field"><label htmlFor={`values-${i}`}>{t('products.option.values', { n: i + 1 })}</label><input dir="auto" id={`values-${i}`} value={o.values} placeholder={t('products.option.values.example')} onChange={e => setOptions(options.map((x, n) => n === i ? { ...x, values: e.target.value } : x))} /></div></div>)}
         <div className="row"><button type="button" className="btn" onClick={makeVariants}>{t('products.options.make')}</button>{options.length < 3 && <button type="button" className="btn btn-quiet" onClick={() => setOptions([...options, { name: '', values: '' }])}>{t('products.option.add')}</button>}</div></>}
-      {form.variants.length > 0 && <div className="table-wrap"><table className="inputs"><thead><tr><th>{t('products.variant')}</th><th>{t('products.sku')}</th><th>{t('products.barcode')}</th><th>{t('products.price')}</th><th>{t('products.compareAt')}</th></tr></thead><tbody>{form.variants.map((v, i) => <tr key={v.optionJson}><th scope="row"><bdi>{v.name}</bdi></th>
+      {form.variants.length > 0 && <div className="table-wrap"><table className="inputs"><thead><tr><th>{t('products.variant')}</th><th>{t('products.sku')}</th><th>{t('products.barcode')}</th><th>{t('products.price')}</th><th>{t('products.compareAt')}</th>{canEdit && <th>{t('products.cost')}</th>}</tr></thead><tbody>{form.variants.map((v, i) => <tr key={v.optionJson}><th scope="row"><bdi>{v.name}</bdi></th>
         <td><input className="ltr" aria-label={`${v.name}: ${t('products.sku')}`} value={v.sku} maxLength={120} disabled={!canEdit} onChange={e => setVariant(i, { sku: e.target.value })} /></td>
         <td><input className="ltr" aria-label={`${v.name}: ${t('products.barcode')}`} value={v.barcode} maxLength={120} disabled={!canEdit} onChange={e => setVariant(i, { barcode: e.target.value })} />{gtinTypo(v.barcode) && <small>{t('products.barcode.typo')}</small>}</td>
         <td><MoneyInput aria-label={`${v.name}: ${t('products.price')}`} cents={v.price} disabled={!canEdit} placeholder={form.basePrice === null ? '' : (form.basePrice / 100).toFixed(2)} onCents={price => setVariant(i, { price })} /></td>
-        <td><MoneyInput aria-label={`${v.name}: ${t('products.compareAt')}`} cents={v.compareAtPrice} disabled={!canEdit} onCents={compareAtPrice => setVariant(i, { compareAtPrice })} /></td></tr>)}</tbody></table></div>}
-      {form.variants.length > 0 && <small className="muted">{t('products.variant.price.hint')}</small>}
+        <td><MoneyInput aria-label={`${v.name}: ${t('products.compareAt')}`} cents={v.compareAtPrice} disabled={!canEdit} onCents={compareAtPrice => setVariant(i, { compareAtPrice })} /></td>
+        {canEdit && <td><MoneyInput aria-label={`${v.name}: ${t('products.cost')}`} cents={v.costPrice} placeholder={form.costPrice === null ? '' : (form.costPrice / 100).toFixed(2)} onCents={costPrice => setVariant(i, { costPrice })} /></td>}</tr>)}</tbody></table></div>}
+      {form.variants.length > 0 && <small className="muted">{t('products.variant.price.hint')}{canEdit && ` ${t('products.variant.cost.hint')}`}</small>}
     </section>
     <section className="card"><h2>{t('products.organise')}</h2>
       <fieldset className="stack plain"><legend className="label">{t('products.categories')}</legend>

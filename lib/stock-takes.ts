@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import type { MessageKey, Translate } from '@/lib/i18n'
 import { ar } from '@/lib/i18n/ar'
 import { en } from '@/lib/i18n/en'
+import { COST } from '@/lib/costs'
 import { db } from '@/lib/prisma'
 import { fold, type Problem } from '@/lib/product-sheet'
 import { MAX_QUANTITY, TIMES, UNITS, lockShelves, moveStock, nextNumber, openLocation, readQuantity, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
@@ -67,7 +68,7 @@ export const postTake = (actorId: string, id: string) => db.$transaction(async t
   const referenceId = `${take.opening ? 'opening' : 'stocktake'}:${take.id}`
   await moveStock(tx, { type: 'ADJUSTMENT', reason: null, referenceId, actorId, costed: true }, lines.map(l => ({ inventoryId: l.inventoryId, delta: l.counted - l.expected })))
   // What each costs today stays with the count.
-  await tx.$executeRaw`UPDATE "StockTakeLine" l SET "unitCost" = p."costPrice" FROM "InventoryItem" i JOIN "Product" p ON p."id" = i."productId" WHERE l."takeId" = ${take.id} AND i."id" = l."inventoryId"`
+  await tx.$executeRaw`UPDATE "StockTakeLine" l SET "unitCost" = ${COST} FROM "InventoryItem" i JOIN "Product" p ON p."id" = i."productId" LEFT JOIN "ProductVariant" v ON v."id" = i."variantId" WHERE l."takeId" = ${take.id} AND i."id" = l."inventoryId"`
   const totals = await takeTotals(tx, take.id)
   if (Math.max(totals.gain, totals.loss) > MAX_VALUE) throw userError('takes.err.value')
   await tx.stockTake.update({ where: { id: take.id }, data: { status: 'POSTED', postedAt: new Date(), postedById: actorId, valueGain: totals.gain, valueLoss: totals.loss } })
@@ -80,8 +81,8 @@ export type Totals = { lines: number; changed: number; up: number; down: number;
 export async function takeTotals(tx: Pick<Tx, '$queryRaw'>, id: string): Promise<Totals> {
   const [row] = await tx.$queryRaw<Totals[]>`SELECT count(*)::int AS lines, count(*) FILTER (WHERE d <> 0)::int AS changed, COALESCE(sum(d) FILTER (WHERE d > 0), 0)::float8 AS up, COALESCE(-sum(d) FILTER (WHERE d < 0), 0)::float8 AS down,
       COALESCE(sum(d * cost) FILTER (WHERE d > 0), 0)::float8 AS gain, COALESCE(-sum(d * cost) FILTER (WHERE d < 0), 0)::float8 AS loss, count(*) FILTER (WHERE d <> 0 AND cost IS NULL)::int AS "noCost"
-    FROM (SELECT (l."counted" - l."expected")::bigint AS d, CASE WHEN t."status" = 'POSTED' THEN l."unitCost" ELSE p."costPrice" END AS cost FROM "StockTakeLine" l JOIN "StockTake" t ON t."id" = l."takeId"
-      LEFT JOIN "InventoryItem" i ON i."id" = l."inventoryId" LEFT JOIN "Product" p ON p."id" = i."productId" WHERE l."takeId" = ${id}) x`
+    FROM (SELECT (l."counted" - l."expected")::bigint AS d, CASE WHEN t."status" = 'POSTED' THEN l."unitCost" ELSE ${COST} END AS cost FROM "StockTakeLine" l JOIN "StockTake" t ON t."id" = l."takeId"
+      LEFT JOIN "InventoryItem" i ON i."id" = l."inventoryId" LEFT JOIN "Product" p ON p."id" = i."productId" LEFT JOIN "ProductVariant" v ON v."id" = i."variantId" WHERE l."takeId" = ${id}) x`
   return row
 }
 export type TakeLine = { id: string; productId: string; variantId: string | null; name: string; size: string | null; sku: string; expected: number; counted: number; countedAt: Date; by: string | null }

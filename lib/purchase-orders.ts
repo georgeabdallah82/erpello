@@ -1,4 +1,5 @@
 import { addBatches, companyToday, day, readDay, readLot } from '@/lib/batches'
+import { averageIn, holdProducts } from '@/lib/costs'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { billForDelivery, holdSupplier } from '@/lib/payables-server'
 import { db } from '@/lib/prisma'
@@ -88,6 +89,7 @@ export async function receiveOrder(actorId: string, id: string, input: { lines?:
   if (new Set(given.map(l => l.itemId)).size !== given.length) throw userError('error.invalid')
   return db.$transaction(async tx => {
     const order = await held(tx, id, input.seen, ['ORDERED', 'PARTIALLY_RECEIVED']), supplier = await holdSupplier(tx, order.supplierId), location = await openLocation(tx, order.locationId)
+    await holdProducts(tx, order.items.map(i => i.productId))
     const lines = given.map(g => {
       const item = order.items.find(i => i.id === g.itemId)
       if (!item) throw userError('purchases.err.changed', 409)
@@ -101,6 +103,7 @@ export async function receiveOrder(actorId: string, id: string, input: { lines?:
     await tx.purchaseReceiptLine.createMany({ data: lines.map(l => ({ receiptId: receipt.id, orderItemId: l.itemId, productId: l.productId, variantId: l.variantId, quantity: l.quantity, unitCost: l.unitCost, lot: l.lot, expiresOn: l.expiresOn })) })
     const shelf = await shelves(tx, location.id, lines), at = (l: Unit) => shelf.get(unitKey(l))!
     await moveStock(tx, { type: 'RECEIPT', reason: null, referenceId: receiptRef(receipt.id), actorId, costed: false }, lines.map(l => ({ inventoryId: at(l), delta: l.quantity, unitCost: l.unitCost })))
+    await averageIn(tx, receipt.number, lines)
     const lots = lines.filter(l => l.lot)
     if (lots.length) await addBatches(tx, actorId, location.id, lots.map(l => ({ productId: l.productId, variantId: l.variantId, inventoryId: at(l), batch: { id: '', lot: l.lot!, expiresOn: l.expiresOn && day(l.expiresOn), receivedOn: day(receivedOn), quantity: l.quantity } })))
     const bill = await billForDelivery(tx, supplier, receipt, currency)

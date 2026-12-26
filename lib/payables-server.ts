@@ -169,7 +169,7 @@ export async function returnGoods(actorId: string, billId: string, input: Record
     if (refundAmount > total) throw userError('bills.err.refund')
     const locationId = bill.receiptId ? (await tx.purchaseOrder.findUniqueOrThrow({ where: { id: bill.purchaseOrderId! }, select: { locationId: true } })).locationId! : null
     if (locationId) {
-      const units = lines.map(l => ({ productId: l.productId!, variantId: l.variantId, quantity: l.quantity, unitCost: l.unitCost })), shelf = await shelves(tx, locationId, units), at = (u: typeof units[number]) => shelf.get(unitKey(u))!
+      const units = lines.map(l => ({ productId: l.productId!, variantId: l.variantId, quantity: l.quantity })), shelf = await shelves(tx, locationId, units), at = (u: typeof units[number]) => shelf.get(unitKey(u))!
       await lockShelves(tx, units.map(at))
       // Their own lot first. What the lot no longer holds comes from the rest, as for anything that leaves a shelf.
       await tx.$executeRaw`UPDATE "StockBatch" b SET "remaining" = b."remaining" - w.take FROM (
@@ -177,7 +177,7 @@ export async function returnGoods(actorId: string, billId: string, input: Record
         FROM jsonb_to_recordset(${JSON.stringify(units.map(u => ({ ...u, inventoryId: at(u) })))}::jsonb) AS u("inventoryId" text, "productId" text, "variantId" text, quantity int)
         JOIN "PurchaseReceiptLine" l ON l."receiptId" = ${bill.receiptId} AND l."productId" = u."productId" AND l."variantId" IS NOT DISTINCT FROM u."variantId" AND l."lot" IS NOT NULL
         JOIN "StockBatch" b ON b."inventoryId" = u."inventoryId" AND b."lot" = l."lot" AND b."expiresOn" IS NOT DISTINCT FROM l."expiresOn" AND b."remaining" > 0) w WHERE b."id" = w."id" AND w.take > 0`
-      await moveStock(tx, { type: 'RETURN', reason, referenceId: returnRef(id), actorId, costed: false }, units.map(u => ({ inventoryId: at(u), delta: -u.quantity, unitCost: u.unitCost })))
+      await moveStock(tx, { type: 'RETURN', reason, referenceId: returnRef(id), actorId, costed: true }, units.map(u => ({ inventoryId: at(u), delta: -u.quantity })))
     }
     const number = await nextNumber(tx, 'supplierReturn', 'RET'), credit = total - refundAmount
     const payment = credit ? await tx.supplierPayment.create({ data: { number: await nextNumber(tx, 'supplierPayment', 'PAY'), supplierId: supplier.id, billId, amount: credit, currency: bill.currency, method: 'RETURN', paidOn: issuedOn, reference: number, notes: reason, createdById: actorId } }) : null

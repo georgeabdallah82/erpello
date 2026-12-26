@@ -11,7 +11,7 @@ export const ACCOUNT_KEYS = ['cash', 'bank', 'card', 'receivable', 'vat_input', 
 export type AccountKey = typeof ACCOUNT_KEYS[number]
 export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE'
 // What an entry came from. `memo` says which one; the page adds these words in the reader's language.
-export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery', 'bill', 'supplier_payment', 'supplier_return'] as const
+export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery', 'bill', 'supplier_payment', 'supplier_return', 'cost_change'] as const
 export type EntrySource = typeof ENTRY_SOURCES[number]
 export type Line = { account: AccountKey; debit?: number; credit?: number }
 // A document's wanted lines on its own day. No lines = it should have posted nothing (a voided bill).
@@ -62,12 +62,21 @@ export function supplierPaymentPosting(p: { id: string; number: string; supplier
   // The credit of a return moves no money: the return itself takes it off what is owed.
   return { documentKey: `spay:${p.id}`, source: 'supplier_payment', date: p.date, memo: named(p.number, p.supplier), lines: p.voided || p.method === 'RETURN' ? [] : [{ account: 'payable', debit: p.amount }, { account: moneyAccount(p.method), credit: p.amount }] }
 }
-// Goods sent back: off the shelf (or off the costs, for a bill entered by hand) with their VAT; what the supplier didn't
-// pay back at once comes off what is owed.
-export function supplierReturnPosting(r: { id: string; number: string; supplier: string; date: string; total: number; vat: number; refund: number; refundMethod: string | null; stock: boolean }): Posting {
+// Goods sent back, with their VAT; what the supplier didn't pay back at once comes off what is owed. They leave the shelf at
+// what the stock costs (`stock`), which is not always what this supplier charged: the difference is a gain or a loss.
+// A bill entered by hand had no goods (`stock` is null): it comes off the costs.
+export function supplierReturnPosting(r: { id: string; number: string; supplier: string; date: string; total: number; vat: number; refund: number; refundMethod: string | null; stock: number | null }): Posting {
+  const goods = r.total - r.vat, off = r.stock === null ? [{ account: 'supplier_costs' as const, credit: goods }] : [...(r.stock ? [{ account: 'stock' as const, credit: r.stock }] : []), ...signed('stock_adjustments', r.stock - goods)]
   return { documentKey: `sret:${r.id}`, source: 'supplier_return', date: r.date, memo: named(r.number, r.supplier), lines: [
     ...(r.total > r.refund ? [{ account: 'payable' as const, debit: r.total - r.refund }] : []), ...(r.refund ? [{ account: moneyAccount(r.refundMethod), debit: r.refund }] : []),
-    { account: r.stock ? 'stock' : 'supplier_costs', credit: r.total - r.vat }, ...(r.vat ? [{ account: 'vat_input' as const, credit: r.vat }] : [])] }
+    ...off, ...(r.vat ? [{ account: 'vat_input' as const, credit: r.vat }] : [])] }
+}
+
+const signed = (account: AccountKey, n: number): Line[] => n > 0 ? [{ account, debit: n }] : n < 0 ? [{ account, credit: -n }] : []
+// A new cost makes the stock worth more or less, so the books always say pieces x cost. `opening`: the part that was
+// counted as opening stock before anyone said what it cost, which is the owner's.
+export function costPosting(c: { id: string; date: string; memo: string; value: number; opening: number }): Posting {
+  return { documentKey: `cost:${c.id}`, source: 'cost_change', date: c.date, memo: c.memo, lines: [...signed('stock', c.value), ...signed('equity', -c.opening), ...signed('stock_adjustments', c.opening - c.value)] }
 }
 
 // ---- Reading ----

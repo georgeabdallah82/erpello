@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { runInBackground } from '@/lib/background'
+import { holdProducts } from '@/lib/costs'
 import { cleanFieldValue } from '@/lib/custom-fields'
 import { removeFile } from '@/lib/files'
 import { db } from '@/lib/prisma'
@@ -34,7 +35,7 @@ const columns = (p: ProductInput) => {
   const { photos: _p, tags: _t, categoryIds: _c, fields: _f, variants: _v, ...own } = p
   return own
 }
-const variantColumns = (v: ProductInput['variants'][number]) => ({ name: v.name, sku: v.sku, barcode: v.barcode, optionJson: JSON.stringify(v.options), price: v.price, compareAtPrice: v.compareAtPrice })
+const variantColumns = (v: ProductInput['variants'][number]) => ({ name: v.name, sku: v.sku, barcode: v.barcode, optionJson: JSON.stringify(v.options), price: v.price, compareAtPrice: v.compareAtPrice, costPrice: v.costPrice })
 
 async function saveLists(tx: Tx, productId: string, p: ProductInput) {
   await tx.productImage.deleteMany({ where: { productId } })
@@ -73,7 +74,7 @@ export const createProduct = (p: ProductInput) => db.$transaction(async tx => { 
 // `seen` is when the product was last saved as the person's page showed it: someone else's change is never lost.
 export async function updateProduct(id: string, p: ProductInput, seen: unknown) {
   const { product, changed, gone } = await db.$transaction(async tx => {
-    await lockCodes(tx)
+    await lockCodes(tx); await holdProducts(tx, [id])
     const before = await tx.product.findUnique({ where: { id }, include: { variants: true, images: true } })
     if (!before) throw userError('products.err.gone', 404)
     if (before.updatedAt.toISOString() !== seen) throw userError('products.err.changed', 409)
@@ -115,6 +116,7 @@ function dropPhotos(paths: string[]) {
 // Deletes what was never used; anything with history stays, and is given back by name.
 export async function deleteProducts(ids: string[]) {
   const result = await db.$transaction(async tx => {
+    await holdProducts(tx, ids)
     const products = await tx.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, sku: true, images: { select: { url: true } } } })
     const used = await usedProducts(tx, products.map(p => p.id))
     const deleted = products.filter(p => !used.has(p.id))

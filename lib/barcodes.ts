@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { IN_STORE_MAX, IN_STORE_PREFIX, inStoreCode, inStoreNumber, isInStoreCode } from '@/lib/barcode-codes'
+import { holdProducts } from '@/lib/costs'
 import { db } from '@/lib/prisma'
 import { lockCodes } from '@/lib/products'
 import { TIMES, UNITS, readUnit, unitKey, type Unit } from '@/lib/stock'
@@ -30,7 +31,7 @@ export async function giveBarcodes(raw: unknown): Promise<(Unit & { code: string
   if (units.length > MAX_ITEMS) throw userError('labels.err.tooMany', 400, undefined, { max: MAX_ITEMS })
   return db.$transaction(async tx => {
     // One save of codes at a time, so nobody else takes the next number meanwhile.
-    await lockCodes(tx)
+    await lockCodes(tx); await holdProducts(tx, units.map(u => u.productId))
     const open = await tx.$queryRaw<Unit[]>`SELECT u."productId", u."variantId" FROM ${UNITS} u JOIN jsonb_to_recordset(${JSON.stringify(units)}::jsonb) AS w("productId" text, "variantId" text)
       ON u."productId" = w."productId" AND u."variantId" IS NOT DISTINCT FROM w."variantId" WHERE u.barcode IS NULL ORDER BY lower(u.name), u."productId", u.size, u."variantId"`
     // Also codes someone typed in as a SKU.

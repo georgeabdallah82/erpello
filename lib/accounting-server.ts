@@ -1,7 +1,9 @@
 import { Prisma } from '@prisma/client'
 import type { AccountType, Balance } from '@/lib/accounting'
 import { LARGEST, STOCK_DOCUMENTS } from '@/lib/accounting-sync'
+import { COST } from '@/lib/costs'
 import { db } from '@/lib/prisma'
+import { HELD } from '@/lib/stock-value'
 
 // The books, read.
 export async function balances(): Promise<Balance[]> {
@@ -11,15 +13,13 @@ export async function balances(): Promise<Balance[]> {
   return rows.map(r => ({ ...r, debit: Number(r.debit), credit: Number(r.credit) }))
 }
 
-// What the posting run had to leave out, so nobody takes the books for complete: stock that came or went while its
-// product had no cost, and amounts larger than one entry holds.
+// What the posting run had to leave out, so nobody takes the books for complete: stock that nobody said the cost of,
+// and amounts larger than one entry holds.
 export async function leftOut(show = 20) {
   const [items, [big]] = await Promise.all([
-    db.$queryRaw<{ id: string; name: string; changes: number; total: number }[]>`SELECT p."id", p."name", count(*)::int AS changes, (count(*) OVER ())::int AS total
-      FROM "InventoryMovement" m JOIN "InventoryItem" i ON i."id" = m."inventoryId" JOIN "Product" p ON p."id" = i."productId"
-      WHERE m."type" IN ('ADJUSTMENT', 'DAMAGE') AND m."unitCost" IS NULL AND m."quantity" <> 0 AND p."costPrice" IS NULL
-        AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'latecost:' || m."id") GROUP BY p."id", p."name" ORDER BY p."name", p."id" LIMIT ${show}`,
-    db.$queryRaw<{ n: number }[]>`SELECT ((SELECT count(*) FROM ${STOCK_DOCUMENTS} d WHERE abs(d.value) > ${LARGEST}) + (SELECT count(*) FROM "PurchaseReceipt" WHERE "goodsTotal"::bigint + "vatAmount" > ${LARGEST}))::int AS n`,
+    db.$queryRaw<{ id: string; name: string; total: number }[]>`SELECT p."id", p."name", (count(*) OVER ())::int AS total FROM "Product" p
+      WHERE EXISTS (SELECT 1 FROM ${HELD} h LEFT JOIN "ProductVariant" v ON v."id" = h."variantId" WHERE h."productId" = p."id" AND ${COST} IS NULL) ORDER BY p."name", p."id" LIMIT ${show}`,
+    db.$queryRaw<{ n: number }[]>`SELECT ((SELECT count(*) FROM ${STOCK_DOCUMENTS} d WHERE abs(d.value) > ${LARGEST}) + (SELECT count(*) FROM "PurchaseReceipt" WHERE "goodsTotal"::bigint + "vatAmount" > ${LARGEST}) + (SELECT count(*) FROM "ProductCostChange" WHERE GREATEST(abs("valueChange"), "openingValue", abs("valueChange" - "openingValue")) > ${LARGEST}))::int AS n`,
   ])
   return { noCost: { items, total: items[0]?.total ?? 0 }, tooLarge: big.n }
 }
@@ -37,15 +37,17 @@ export async function recordLinks(keys: string[]): Promise<Map<string, string>> 
   const ids = (prefix: string) => keys.filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length)), moves = [...ids('invmove:'), ...ids('latecost:')], receipts = ids('purchase:'), asked = new Set(keys), out = new Map<string, string>()
   for (const [prefix, path] of [['stocktake:', 'stock-takes'], ['opening:', 'stock-takes'], ['transfer:', 'transfers']] as const) for (const id of ids(prefix)) out.set(prefix + id, `/admin/${path}/${id}`)
   for (const id of ids('bill:')) out.set(`bill:${id}`, `/admin/bills/${id}`)
-  const paid = ids('spay:'), returned = ids('sret:')
-  const [moved, received, payments, returns] = await Promise.all([
+  const paid = ids('spay:'), returned = ids('sret:'), costs = ids('cost:')
+  const [moved, received, payments, returns, changes] = await Promise.all([
     moves.length ? db.inventoryMovement.findMany({ where: { id: { in: moves } }, select: { id: true, inventory: { select: { productId: true } } } }) : [],
     receipts.length ? db.purchaseReceipt.findMany({ where: { id: { in: receipts } }, select: { id: true, purchaseOrderId: true } }) : [],
     paid.length ? db.supplierPayment.findMany({ where: { id: { in: paid } }, select: { id: true, supplierId: true } }) : [],
     returned.length ? db.supplierReturn.findMany({ where: { id: { in: returned } }, select: { id: true, billId: true } }) : [],
+    costs.length ? db.productCostChange.findMany({ where: { id: { in: costs } }, select: { id: true, productId: true } }) : [],
   ])
   for (const p of payments) out.set(`spay:${p.id}`, `/admin/payables/${p.supplierId}`)
   for (const r of returns) out.set(`sret:${r.id}`, `/admin/bills/${r.billId}`)
+  for (const c of changes) out.set(`cost:${c.id}`, `/admin/stock-value?view=changes&product=${encodeURIComponent(c.productId)}`)
   for (const m of moved) for (const key of [`invmove:${m.id}`, `latecost:${m.id}`]) if (asked.has(key)) out.set(key, `/admin/stock/${m.inventory.productId}`)
   for (const r of received) out.set(`purchase:${r.id}`, `/admin/purchase-orders/${r.purchaseOrderId}`)
   return out

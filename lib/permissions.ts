@@ -4,6 +4,8 @@ export type Permission =
   | 'dashboard.view'
   | 'products.view' | 'products.manage'
   | 'inventory.view' | 'inventory.manage'
+  // What the stock is worth, and what each item cost (lib/stock-value.ts).
+  | 'stockValue.view'
   | 'transfers.view' | 'transfers.manage'
   | 'purchaseOrders.view' | 'purchaseOrders.manage'
   // Supplier bills and payments (lib/payables-server.ts): see what is owed; enter bills, pay and void them.
@@ -50,6 +52,7 @@ export const ALL_PERMISSIONS: Permission[] = [
   'dashboard.view',
   'products.view', 'products.manage',
   'inventory.view', 'inventory.manage',
+  'stockValue.view',
   'transfers.view', 'transfers.manage',
   'purchaseOrders.view', 'purchaseOrders.manage',
   'payables.view', 'payables.manage',
