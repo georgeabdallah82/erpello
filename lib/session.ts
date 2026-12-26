@@ -7,10 +7,11 @@ import { STAFF_SESSION_SECONDS } from '@/lib/session-limits'
 
 // Everything the server signs into a cookie. The session names the person AND the company, so a session for one company
 // is never accepted for another. Each kind has its own audience: a ticket can't be used as a session.
-type Kind = 'session' | 'two-step' | 'enroll' | 'choose' | 'reauth'
+// The op- kinds are for whoever runs Erpello (lib/control/operators.ts): no company accepts them, and the other way round.
+type Kind = 'session' | 'two-step' | 'enroll' | 'choose' | 'reauth' | 'op-session' | 'op-two-step' | 'op-enroll' | 'op-reauth'
 type Claims = { sub: string; cid?: string; iat: number }
-const COOKIE: Record<Kind, string> = { session: 'erpello_session', 'two-step': 'erpello_2step', enroll: 'erpello_enroll', choose: 'erpello_choose', reauth: 'erpello_reauth' }
-const SECONDS: Record<Kind, number> = { session: STAFF_SESSION_SECONDS, 'two-step': 600, enroll: 600, choose: 600, reauth: 600 }
+const COOKIE: Record<Kind, string> = { session: 'erpello_session', 'two-step': 'erpello_2step', enroll: 'erpello_enroll', choose: 'erpello_choose', reauth: 'erpello_reauth', 'op-session': 'erpello_op', 'op-two-step': 'erpello_op_2step', 'op-enroll': 'erpello_op_enroll', 'op-reauth': 'erpello_op_reauth' }
+const SECONDS: Record<Kind, number> = { session: STAFF_SESSION_SECONDS, 'two-step': 600, enroll: 600, choose: 600, reauth: 600, 'op-session': 4 * 60 * 60, 'op-two-step': 600, 'op-enroll': 600, 'op-reauth': 600 }
 
 function secret() {
   const raw = process.env.AUTH_SECRET || ''

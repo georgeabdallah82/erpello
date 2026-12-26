@@ -12,7 +12,7 @@ The full brief is `ERPELLO-PROMPT.md`; the approved plan is `docs/PLAN.md`; why 
 - Never name Yalla Haul in the app, emails, receipts or test data (`npm run brand:check`).
 
 ## One company never reaches another
-- Each company has its own database. `db` (lib/prisma.ts) is always the current company's, and `lib/company/current.ts` is the only place that decides which: the signed-in session, or `runAsCompany` for jobs. Never read a company from the browser.
+- Each company has its own database. `db` (lib/prisma.ts) is always the current company's, and `lib/company/current.ts` is the only place that decides which: the signed-in session, or `runAsCompany` for jobs. Never read a company from the browser. The one exception is `/operator`, the page of whoever runs Erpello: its own accounts, `requireOperator()` and `operatorLog()` in every route, and no company's records (docs/decisions/004-operator.md).
 - Nothing about a company is kept in memory between requests, in a shared cache, or in a file path that code builds itself (use lib/files.ts). Scheduled work goes through `forEachCompany` (lib/company/jobs.ts).
 - Every new module adds tests that try to reach company B's records, files and exports while signed in to A.
 

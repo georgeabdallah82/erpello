@@ -1,0 +1,103 @@
+import { createHash } from 'node:crypto'
+import type { Prisma } from '@prisma/client'
+import type { Translate } from '@/lib/i18n'
+import { db } from '@/lib/prisma'
+import { lockCodes } from '@/lib/products'
+import type { ProductInput } from '@/lib/product-input'
+import { COLUMNS, NEW_CATEGORY, fold, optionsText, planImport, readSheet, type Catalog, type Options, type Plan, type Sheet } from '@/lib/product-sheet'
+import { slugify } from '@/lib/slug'
+import type { Table } from '@/lib/table-file'
+import { userError } from '@/lib/user-error'
+import { parseOptionJson } from '@/lib/variant-plan'
+import { buildXlsx, type Cell } from '@/lib/xlsx'
+
+// Products > Import and export, on the database. lib/product-sheet.ts decides what a file does; this saves it.
+type Tx = Prisma.TransactionClient
+export const MAX_ROWS = 2000, MAX_EXPORT = 10_000
+const loadFields = (tx: Tx) => tx.metafieldDefinition.findMany({ where: { ownerType: 'PRODUCT' }, select: { id: true, name: true, type: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] })
+const FULL = { images: { select: { url: true }, orderBy: { sortOrder: 'asc' } }, tags: { select: { value: true } }, collections: { select: { collectionId: true } }, metafields: { select: { definitionId: true, value: true } }, variants: { orderBy: { id: 'asc' } } } satisfies Prisma.ProductInclude
+
+async function loadCatalog(tx: Tx, sheet: Sheet, fields: Catalog['fields']): Promise<Catalog> {
+  const values = sheet.rows.map(r => r.values), text = (list: unknown[]) => [...new Set(list.map(x => String(x ?? '')).filter(Boolean))]
+  const skus = text(values.flatMap(v => [v.sku, v.variantOf])), codes = text(values.flatMap(v => [v.sku, v.barcode]))
+  const match = { OR: [{ sku: { in: codes } }, { barcode: { in: codes } }] }
+  const products = await tx.product.findMany({ where: { OR: [{ sku: { in: skus } }, { variants: { some: { sku: { in: skus } } } }] }, include: FULL })
+  const own = await tx.product.findMany({ where: match, select: { id: true, name: true, sku: true, barcode: true } }), sizes = await tx.productVariant.findMany({ where: match, select: { productId: true, name: true, sku: true, barcode: true, product: { select: { name: true } } } })
+  const owner = (x: { sku: string; barcode: string | null }, productId: string, name: string) => [x.sku, x.barcode].flatMap(code => (code ? [{ code, productId, name }] : []))
+  return { products, fields, categories: await tx.collection.findMany({ select: { id: true, name: true } }), owners: [...own.flatMap(p => owner(p, p.id, p.name)), ...sizes.flatMap(v => owner(v, v.productId, `${v.product.name} (${v.name})`))] }
+}
+// Everything the person was shown, and the state it was worked out from. Saving compares it, so what is saved is
+// exactly what they saw.
+const stampOf = (plan: Plan) => createHash('sha256').update(JSON.stringify([plan.entries, plan.newCategories, plan.saves.map(s => [s.before?.updatedAt ?? null, s.next])])).digest('hex')
+
+async function makePlan(tx: Tx, table: Table, options: Options) {
+  if (table.rows.length > MAX_ROWS) throw userError('import.err.rows', 413, undefined, { count: table.rows.length, max: MAX_ROWS })
+  const fields = await loadFields(tx), sheet = readSheet(table, fields), plan = planImport(sheet, await loadCatalog(tx, sheet, fields), options)
+  return { sheet, plan, stamp: stampOf(plan) }
+}
+export const previewImport = (table: Table, options: Options) => makePlan(db, table, options)
+
+const chunks = <T,>(list: T[], size = 500) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size))
+const own = ({ photos: _p, tags: _t, categoryIds: _c, fields: _f, variants: _v, ...columns }: ProductInput) => columns
+const newId = () => crypto.randomUUID()
+
+// All or nothing, in a few large steps: one by one, a long file takes minutes over the internet.
+export async function applyImport(table: Table, options: Options, stamp: unknown) {
+  return db.$transaction(async tx => {
+    await lockCodes(tx)
+    const { plan, stamp: now } = await makePlan(tx, table, options)
+    if (plan.entries.some(e => e.problems.length)) throw userError('import.err.problems', 422)
+    if (now !== stamp) throw userError('import.err.moved', 409)
+    if (!plan.saves.length) throw userError('import.err.nothing')
+
+    const made = new Map<string, string>(), last = await tx.collection.aggregate({ _max: { sortOrder: true } })
+    if (plan.newCategories.length) await tx.collection.createMany({ data: plan.newCategories.map((name, i) => { const id = newId(); made.set(`${NEW_CATEGORY}${fold(name)}`, id); return { id, name, slug: `${slugify(name).slice(0, 80) || 'category'}-${id.slice(0, 8)}`, sortOrder: (last._max.sortOrder ?? -1) + 1 + i } }) })
+
+    const saves = plan.saves.map(s => ({ ...s, id: s.before?.id ?? newId(), categoryIds: s.next.categoryIds.map(c => made.get(c) ?? c) })), old = saves.filter(s => s.before)
+    for (const part of chunks(saves.filter(s => !s.before))) await tx.product.createMany({ data: part.map(s => ({ id: s.id, slug: `${slugify(s.next.name).slice(0, 180) || 'product'}-${s.id.slice(0, 8)}`, ...own(s.next) })) })
+
+    const variants = saves.flatMap(s => s.next.variants.map(({ options, ...v }) => ({ ...v, productId: s.id, optionJson: JSON.stringify(options), was: s.before?.variants.find(x => x.id === v.id) })))
+    // Two items may swap barcodes. The database checks each row as it is saved, so changed ones are first set aside.
+    const moved = old.filter(s => s.before!.barcode && s.before!.barcode !== s.next.barcode).map(s => s.id), movedSizes = variants.filter(v => v.was?.barcode && v.was.barcode !== v.barcode).map(v => v.id!)
+    if (moved.length) await tx.product.updateMany({ where: { id: { in: moved } }, data: { barcode: null } })
+    if (movedSizes.length) await tx.productVariant.updateMany({ where: { id: { in: movedSizes } }, data: { barcode: null } })
+    for (const part of chunks(old)) await tx.$executeRaw`UPDATE "Product" p SET name = x.name, barcode = x.barcode, description = x.description, brand = x.brand, vendor = x.vendor, "productType" = x."productType", "basePrice" = x."basePrice", "compareAtPrice" = x."compareAtPrice", "costPrice" = x."costPrice", status = x.status::"ProductStatus",
+      weight = x.weight, "weightUnit" = x."weightUnit", taxable = x.taxable, "trackInventory" = x."trackInventory", "continueSellingWhenOutOfStock" = x."continueSellingWhenOutOfStock", "requiresShipping" = x."requiresShipping", "updatedAt" = ${new Date()}
+      FROM jsonb_to_recordset(${JSON.stringify(part.map(s => ({ id: s.id, ...own(s.next) })))}::jsonb) AS x(id text, name text, barcode text, description text, brand text, vendor text, "productType" text, "basePrice" int, "compareAtPrice" int, "costPrice" int, status text, weight float8, "weightUnit" text, taxable bool, "trackInventory" bool, "continueSellingWhenOutOfStock" bool, "requiresShipping" bool) WHERE p.id = x.id`
+    for (const part of chunks(variants.filter(v => !v.was))) await tx.productVariant.createMany({ data: part.map(({ was: _w, id: _id, ...v }) => ({ id: newId(), ...v })) })
+    const changed = variants.filter(({ was: w, ...v }) => w && (w.name !== v.name || w.barcode !== v.barcode || w.price !== v.price || w.compareAtPrice !== v.compareAtPrice || w.optionJson !== v.optionJson))
+    for (const part of chunks(changed)) await tx.$executeRaw`UPDATE "ProductVariant" v SET name = x.name, barcode = x.barcode, "optionJson" = x."optionJson", price = x.price, "compareAtPrice" = x."compareAtPrice" FROM jsonb_to_recordset(${JSON.stringify(part.map(({ was: _w, ...v }) => v))}::jsonb) AS x(id text, name text, barcode text, "optionJson" text, price int, "compareAtPrice" int) WHERE v.id = x.id`
+
+    const oldIds = old.map(s => s.id)
+    if (oldIds.length) { await tx.productTag.deleteMany({ where: { productId: { in: oldIds } } }); await tx.metafieldValue.deleteMany({ where: { ownerType: 'PRODUCT', ownerId: { in: oldIds } } }) }
+    for (const data of chunks(saves.flatMap(s => s.next.tags.map(value => ({ productId: s.id, value }))), 2000)) await tx.productTag.createMany({ data })
+    for (const data of chunks(saves.flatMap(s => s.next.fields.map(f => ({ ...f, ownerType: 'PRODUCT', ownerId: s.id }))), 2000)) await tx.metafieldValue.createMany({ data })
+    // A product keeps its place in the categories it stays in.
+    const had = (s: typeof saves[number]) => s.before?.collections.map(c => c.collectionId) ?? []
+    const left = old.flatMap(s => had(s).filter(c => !s.categoryIds.includes(c)).map(collectionId => ({ collectionId, productId: s.id }))), joined = saves.flatMap(s => s.categoryIds.filter(c => !had(s).includes(c)).map(collectionId => ({ collectionId, productId: s.id })))
+    if (left.length) await tx.$executeRaw`DELETE FROM "CollectionProduct" c USING jsonb_to_recordset(${JSON.stringify(left)}::jsonb) AS x("collectionId" text, "productId" text) WHERE c."collectionId" = x."collectionId" AND c."productId" = x."productId"`
+    if (joined.length) {
+      const places = new Map((await tx.collectionProduct.groupBy({ by: ['collectionId'], where: { collectionId: { in: [...new Set(joined.map(j => j.collectionId))] } }, _max: { sortOrder: true } })).map(r => [r.collectionId, r._max.sortOrder ?? -1]))
+      for (const data of chunks(joined.map(j => { const sortOrder = (places.get(j.collectionId) ?? -1) + 1; places.set(j.collectionId, sortOrder); return { ...j, sortOrder } }), 2000)) await tx.collectionProduct.createMany({ data })
+    }
+    return { added: saves.length - old.length, changed: old.length, categories: made.size }
+  }, { timeout: 60_000 })
+}
+
+// One row for each product and one under it for each of its sizes, in columns the import reads back.
+export async function exportProducts(where: Prisma.ProductWhereInput | null, t: Translate) {
+  const fields = await loadFields(db)
+  const products = where ? await db.product.findMany({ where, take: MAX_EXPORT + 1, orderBy: [{ name: 'asc' }, { id: 'asc' }], include: { ...FULL, collections: { select: { collection: { select: { name: true } } } } } }) : []
+  if (products.length > MAX_EXPORT) throw userError('import.err.exportRows', 400, undefined, { max: MAX_EXPORT })
+  const amount = (cents: number | null) => (cents === null ? null : cents / 100), yesNo = (v: boolean) => t(v ? 'common.yes' : 'common.no')
+  const row = (cells: Partial<Record<typeof COLUMNS[number]['key'], Cell>>, values: Map<string, string> = new Map()): Cell[] => [...COLUMNS.map(c => cells[c.key]), ...fields.map(f => { const v = values.get(f.id); return v === undefined ? null : f.type === 'boolean' ? yesNo(v === 'true') : v })]
+  const rows = products.flatMap(p => [
+    row({
+      sku: p.sku, name: p.name, basePrice: amount(p.basePrice), compareAtPrice: amount(p.compareAtPrice), costPrice: amount(p.costPrice), barcode: p.barcode, status: t(`products.status.${p.status}`), categories: p.collections.map(c => c.collection.name).join(' | '), tags: p.tags.map(x => x.value).join(' | '),
+      brand: p.brand, vendor: p.vendor, productType: p.productType, description: p.description, taxable: yesNo(p.taxable), trackInventory: yesNo(p.trackInventory), continueSellingWhenOutOfStock: yesNo(p.continueSellingWhenOutOfStock), requiresShipping: yesNo(p.requiresShipping), weight: p.weight, weightUnit: p.weightUnit,
+    }, new Map(p.metafields.map(m => [m.definitionId, m.value]))),
+    ...p.variants.map(v => row({ sku: v.sku, variantOf: p.sku, name: p.name, options: optionsText(parseOptionJson(v.optionJson)), basePrice: amount(v.price), compareAtPrice: amount(v.compareAtPrice), barcode: v.barcode })),
+  ])
+  const file = await buildXlsx([{ name: t('page.products'), rows: [[...COLUMNS.map(c => t(c.label)), ...fields.map(f => t('import.col.field', { name: f.name }))], ...rows], widths: [...COLUMNS.map(c => c.width), ...fields.map(() => 18)], textColumns: COLUMNS.flatMap((c, i) => (c.kind === 'code' ? [i] : [])) }])
+  return { file, count: products.length }
+}

@@ -17,9 +17,10 @@ export async function activeCompanies(): Promise<Company[]> {
   return Promise.all(rows.map(companyFromRow))
 }
 
-export async function registerCompany(input: { slug: string; name: string; databaseUrl: string; canary?: boolean }): Promise<Company> {
-  const id = `co_${crypto.randomUUID().replaceAll('-', '')}`
-  await control('INSERT INTO company (id, slug, name, database_url_sealed, is_canary) VALUES ($1, $2, $3, $4, $5)', [id, input.slug, input.name, await seal('company-database', id, input.databaseUrl), !!input.canary])
+export const newCompanyId = () => `co_${crypto.randomUUID().replaceAll('-', '')}`
+export async function registerCompany(input: { id?: string; slug: string; name: string; databaseUrl: string; canary?: boolean; ownerEmail?: string; schemaVersion?: string }): Promise<Company> {
+  const id = input.id ?? newCompanyId()
+  await control('INSERT INTO company (id, slug, name, database_url_sealed, is_canary, owner_email, schema_version, schema_checked_at) VALUES ($1, $2, $3, $4, $5, $6, $7, now())', [id, input.slug, input.name, await seal('company-database', id, input.databaseUrl), !!input.canary, input.ownerEmail ?? null, input.schemaVersion ?? null])
   return { id, slug: input.slug, name: input.name, databaseUrl: input.databaseUrl }
 }
 

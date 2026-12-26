@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { readTable } from '@/lib/table-file'
+import { buildXlsx } from '@/lib/xlsx'
 
 // The product screens, driven as the owner of company A. Gives back what company B must never be able to reach.
 type Kit = { BASE: string; page: any; check: (name: string, work: () => Promise<unknown>) => Promise<void>; shot: (name: string) => Promise<void>; sql: (query: string) => Promise<any[]> }
-export const PRODUCT_PAGES = ['/admin/products', '/admin/products/new', '/admin/products/prices', '/admin/categories', '/admin/custom-fields']
+export const PRODUCT_PAGES = ['/admin/products', '/admin/products/new', '/admin/products/prices', '/admin/products/import', '/admin/categories', '/admin/custom-fields']
 
 export async function productChecks({ BASE, page, check, shot, sql }: Kit) {
   const saved = () => page.getByRole('status').filter({ hasText: 'Saved' }).waitFor()
@@ -63,5 +66,27 @@ export async function productChecks({ BASE, page, check, shot, sql }: Kit) {
   })
   const [{ id, photo }] = await sql('SELECT p.id, i.url AS photo FROM "Product" p JOIN "ProductImage" i ON i."productId" = p.id')
   const [{ id: category }] = await sql('SELECT id FROM "Collection"'), [{ id: field }] = await sql('SELECT id FROM "MetafieldDefinition"')
+  await check('products go out to Excel, come back changed, and are saved only once the person has seen it', async () => {
+    const upload = async (rows: (string | number)[][]) => page.getByLabel('Your file').setInputFiles({ name: 'products.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from(await buildXlsx([{ name: 'Products', rows }])) })
+    await page.goto(`${BASE}/admin/products?q=koura`)
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export', exact: true }).click()])
+    assert.match(download.suggestedFilename(), /^products-\d{4}-\d\d-\d\d\.xlsx$/)
+    const { headers, rows } = await readTable(new Uint8Array(readFileSync(await download.path())))
+    assert.deepEqual([rows.length, rows[0].cells[0], rows[0].cells[headers.indexOf('Barcode')], rows[0].cells[headers.indexOf('Field: Harvest')]], [3, 'OIL', '4006381333931', '2026-10-15'])
+    await page.goto(`${BASE}/admin/products/import`)
+    await upload([headers, ...rows.map(r => r.cells)]); await page.getByText('Nothing would change').waitFor()
+    // A price in it is wrong and a category unknown: named row by row, and nothing can be saved.
+    const bad = [['SKU', 'Name', 'Price', 'Categories', 'Stock'], ['OIL', '', '13', '', '5'], ['SOAP', 'Laurel soap', 'five', 'Bath', '9']]
+    await upload(bad); await page.getByText('“five” is not a price').waitFor(); await page.getByText('no category called Bath').waitFor(); await page.getByText('Stock is not changed by this file').waitFor()
+    assert.equal(await page.getByRole('button', { name: /^Import \(/ }).count(), 0); await shot('13-import-problem')
+    bad[2][2] = '5'; await upload(bad); await page.getByText('no category called Bath').waitFor(); await page.getByLabel('Add categories that don’t exist yet').check(); await page.getByText('Categories that will be added: Bath').waitFor()
+    await page.getByText('$13.00').waitFor(); await shot('14-import'); assert.deepEqual(await sql('SELECT count(*)::int AS n FROM "Product"'), [{ n: 1 }], 'looking changes nothing')
+    // Someone else changes the product meanwhile: refused, and shown again as it is now.
+    await sql('UPDATE "Product" SET "basePrice" = 1111, "updatedAt" = now()'); await page.getByRole('button', { name: 'Import (2)' }).click(); await page.getByRole('alert').filter({ hasText: 'changed since you looked' }).waitFor(); await page.getByText('$11.11').waitFor()
+    await page.getByRole('button', { name: 'Import (2)' }).click(); await page.getByRole('status').filter({ hasText: 'Products added: 1. Products changed: 1. Categories added: 1.' }).waitFor()
+    assert.deepEqual(await sql('SELECT sku, "basePrice" AS p, status FROM "Product" ORDER BY sku'), [{ sku: 'OIL', p: 1300, status: 'ACTIVE' }, { sku: 'SOAP', p: 500, status: 'DRAFT' }]); assert.deepEqual(await sql('SELECT count(*)::int AS n FROM "InventoryItem"'), [{ n: 0 }])
+    await page.goto(`${BASE}/admin/activity`); await page.getByText('Imported products from a file').first().waitFor()
+    await sql(`DELETE FROM "Product" WHERE sku = 'SOAP'`) // the checks that follow look for the oil alone
+  })
   return { path, id: id as string, photo: photo as string, category: category as string, field: field as string }
 }

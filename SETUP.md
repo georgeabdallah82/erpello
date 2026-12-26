@@ -18,7 +18,7 @@ Make two different long random passwords (40 characters or more) in your passwor
 1. Go to neon.com and sign in. The Free plan is enough to try Erpello. Before a real company uses it, move to a paid plan; the plan (`docs/PLAN.md`) has the cost.
 2. Make a **new project** called `erpello-control`. Pick the region nearest to Lebanon (Frankfurt).
 3. Press **Connect**, copy the address that starts with `postgresql://`, and save it in GitHub as the secret `CONTROL_DATABASE_URL`.
-4. Make **another new project** for your first company, for example `erpello-test-company`. Copy its address into the secret `NEW_COMPANY_DATABASE_URL`.
+4. Make **another new project** for your first company, for example `erpello-test-company`. You paste its address into your admin page in step 5, not in GitHub.
 
 Every company gets its own Neon project. Don't use a Yalla Haul project for any of this.
 
@@ -35,17 +35,19 @@ A separate Cloudflare account for Erpello is the safest choice, because then no 
 
 1. Merge the pull request into `main`. GitHub runs every check, then puts Erpello online. Watch it under **Actions**. While a secret is missing it deploys nothing and tells you which one.
 2. In Cloudflare, open the Worker called `erpello` and copy its address. It ends in `.workers.dev`.
-3. In GitHub, on the same page as the secrets, open the **Variables** tab and add `APP_URL` with that address, without a `/` at the end.
+3. In GitHub, on the same page as the secrets, open the **Variables** tab and add `APP_URL` with that address, without a `/` at the end. Without it, links use `https://erpello.erpello.workers.dev`.
 
-## 5. Your first company
+## 5. Your admin page, and your first company
 
-1. In GitHub: **Actions → Companies → Run workflow**. Choose *add a company*, fill in the short name, the company name, and your name and email. Tick *Gets database updates first* for your own test company.
-2. Open the finished run. The last lines have your link. It works once, for 3 days.
-3. Open it, choose a password, sign in, and scan the picture with an authenticator app on your phone. Save the backup codes.
+1. In GitHub: **Actions → Companies → Run workflow**. Choose *link to my own admin page*, type your email, and run it.
+2. Open the finished run. The last lines have your link. It works once, for 24 hours. Open it, choose a password, sign in, and scan the picture with an authenticator app on your phone. Save the backup codes.
+3. From now on your admin page is your Erpello address with `/operator` at the end. Lost your password or phone? Do steps 1 and 2 again.
+4. Press **Add a company**. Fill in its name, its owner's name and email, and the address of its new, empty Neon project. Tick *This is my own test company* for yours.
+5. Send the owner the link it shows. They choose a password and sign in at your Erpello address, without `/operator`.
 
-For each next company: make a new Neon project, put its address in `NEW_COMPANY_DATABASE_URL` (replace the old value), and run it again. Erpello refuses a database that is already used or not empty.
+For each next company: make a new Neon project and press **Add a company** again. Erpello refuses a database that is already used or not empty.
 
-**An owner who is locked out:** the same page, *new link for an owner*. Their own staff are helped by the owner, in Settings → Users and roles.
+**An owner who is locked out:** press **New link** next to their company. Their own staff are helped by the owner, in Settings → Users and roles.
 
 ## Later
 
@@ -56,4 +58,4 @@ For each next company: make a new Neon project, put its address in `NEW_COMPANY_
 
 ## Running it on a computer (for a developer)
 
-Node 22 and PostgreSQL 16. Copy `.env.example` to `.env`, fill it in, load it (`set -a; . ./.env; set +a`), then `npm install`, `npm run db:migrate`, `npm run company -- add …`, `npm run dev`.
+Node 22 and PostgreSQL 16. Copy `.env.example` to `.env`, fill it in, load it (`set -a; . ./.env; set +a`), then `npm install`, `npm run db:migrate`, `npm run company -- operator --email …`, `npm run dev`.

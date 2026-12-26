@@ -34,7 +34,7 @@ export function proxy(request: NextRequest) {
   response.headers.set('X-Content-Type-Options', 'nosniff')
   response.headers.set('X-Frame-Options', 'DENY')
   // A one-use link must not leak through the Referer header.
-  response.headers.set('Referrer-Policy', pathname.startsWith('/join/') ? 'no-referrer' : 'strict-origin-when-cross-origin')
+  response.headers.set('Referrer-Policy', /^\/(operator\/)?join\//.test(pathname) ? 'no-referrer' : 'strict-origin-when-cross-origin')
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
   if (production) response.headers.set('Strict-Transport-Security', 'max-age=31536000')
   return response

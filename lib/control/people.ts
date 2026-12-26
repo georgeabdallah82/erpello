@@ -87,20 +87,22 @@ export async function resetPassword(token: string, passwordHash: string): Promis
 export async function changePassword(identityId: string, passwordHash: string) { await control('UPDATE identity SET password_hash = $2, sessions_revoked_at = now() WHERE id = $1', [identityId, passwordHash]) }
 
 // ---- 2-step login ----
-export async function startTwoStep(id: string, sealedSecret: string) {
+// The same steps for a company's people and for whoever runs Erpello, each in their own table.
+export type Accounts = 'identity' | 'operator_account'
+export async function startTwoStep(id: string, sealedSecret: string, accounts: Accounts = 'identity') {
   // Never over a set-up that is already on.
-  await control(`UPDATE identity SET totp_secret = $2, totp_last_step = NULL, totp_backup_codes = '{}' WHERE id = $1 AND totp_enabled_at IS NULL`, [id, sealedSecret])
+  await control(`UPDATE ${accounts} SET totp_secret = $2, totp_last_step = NULL, totp_backup_codes = '{}' WHERE id = $1 AND totp_enabled_at IS NULL`, [id, sealedSecret])
 }
-export async function turnOnTwoStep(id: string, step: number, backupHashes: string[]) {
-  return (await control(`UPDATE identity SET totp_enabled_at = now(), totp_last_step = $2, totp_backup_codes = $3, sessions_revoked_at = now() WHERE id = $1 AND totp_enabled_at IS NULL RETURNING id`, [id, step, backupHashes])).length === 1
+export async function turnOnTwoStep(id: string, step: number, backupHashes: string[], accounts: Accounts = 'identity') {
+  return (await control(`UPDATE ${accounts} SET totp_enabled_at = now(), totp_last_step = $2, totp_backup_codes = $3, sessions_revoked_at = now() WHERE id = $1 AND totp_enabled_at IS NULL RETURNING id`, [id, step, backupHashes])).length === 1
 }
 // Each code signs in once: false when another sign-in used it (or a later one) in the meantime.
-export async function spendTwoStepCode(id: string, step: number) {
-  return (await control('UPDATE identity SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id', [id, step])).length === 1
+export async function spendTwoStepCode(id: string, step: number, accounts: Accounts = 'identity') {
+  return (await control(`UPDATE ${accounts} SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id`, [id, step])).length === 1
 }
-export async function spendBackupCode(id: string, hash: string): Promise<number | null> {
-  const [row] = await control<{ left: number }>(`UPDATE identity SET totp_backup_codes = array_remove(totp_backup_codes, $2) WHERE id = $1 AND $2 = ANY(totp_backup_codes) RETURNING cardinality(totp_backup_codes) AS left`, [id, hash])
+export async function spendBackupCode(id: string, hash: string, accounts: Accounts = 'identity'): Promise<number | null> {
+  const [row] = await control<{ left: number }>(`UPDATE ${accounts} SET totp_backup_codes = array_remove(totp_backup_codes, $2) WHERE id = $1 AND $2 = ANY(totp_backup_codes) RETURNING cardinality(totp_backup_codes) AS left`, [id, hash])
   return row ? row.left : null
 }
 export async function replaceBackupCodes(id: string, hashes: string[]) { await control('UPDATE identity SET totp_backup_codes = $2 WHERE id = $1', [id, hashes]) }
-export async function noteSignIn(id: string) { await control('UPDATE identity SET last_login_at = now() WHERE id = $1', [id]) }
+export async function noteSignIn(id: string, accounts: Accounts = 'identity') { await control(`UPDATE ${accounts} SET last_login_at = now() WHERE id = $1`, [id]) }

@@ -6,13 +6,15 @@ import { closeControl, control } from '@/lib/control/db'
 import { seal } from '@/lib/seal'
 import { timeStep, totpAt } from '@/lib/two-step'
 import { admin, stamp, urlOf } from '../lib/test-databases'
+import { operatorChecks } from './operator'
+import { readTable } from '@/lib/table-file'
 import { PRODUCT_PAGES, productChecks } from './products'
 
 // Drives the built Worker the way people use it: two companies, a real browser, a real PostgreSQL. Run
 // `npm run build:cloudflare` first.   TEST_DATABASE_URL=postgresql://... npm run e2e   (SHOTS=folder saves pictures)
 const { chromium } = createRequire(import.meta.url)('playwright')
 const PORT = 8799, BASE = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS
-const names = ['control', 'a', 'b'].map(n => `${stamp}_${n}`)
+const names = ['control', 'a', 'b', 'c'].map(n => `${stamp}_${n}`)
 process.env.CONTROL_DATABASE_URL = urlOf(names[0])
 process.env.DATA_ENCRYPTION_KEY = 'e2e-data-key-0123456789abcdefghijkl'
 process.env.AUTH_SECRET = 'e2e-auth-secret-0123456789abcdefghijkl'
@@ -120,8 +122,8 @@ async function main() {
       assert.equal((await maya.join(supportLink)).status, 410, 'a link works once')
       await maya.signIn()
       assert.match((await maya.ok('/admin')).text, /Maya Saad/)
-      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
-      assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403)
+      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
+      assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/import', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/export')).status, 403)
       assert.equal((await maya.send('/api/admin/company', 'PATCH', { name: 'X', country: 'LB', timeZone: 'Asia/Beirut' })).status, 403)
       assert.equal((await maya.send('/api/admin/users', 'POST', { name: 'X', email: 'x@x.example', role: 'SUPER_ADMIN' })).status, 403)
     })
@@ -145,9 +147,9 @@ async function main() {
       await context.addCookies([{ name: 'erpello_lang', value: 'en', url: BASE }]); await page.setViewportSize({ width: 1280, height: 860 })
     })
     await check('no error in the browser on any page', async () => {
-      // Two codes and names already taken were typed on purpose (409): exactly those two, and nothing else.
+      // Refused on purpose (409): a name and a code already taken, and an import after someone else's change. Exactly those.
       const taken = problems.filter(p => /status of 409/.test(p))
-      assert.deepEqual(taken.map(p => p.match(/admin\/(\w+)/)![1]), ['categories', 'products']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
+      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
     })
 
     // ---- One company against the other ----
@@ -176,6 +178,10 @@ async function main() {
         ['/api/admin/products', 'POST', { ...whole, categoryIds: [products.category] }, 409], ['/api/admin/products/prices', 'POST', { scope: { type: 'category', value: products.category }, change: { mode: 'set', value: 1 } }, 400], ['/api/admin/products/prices', 'POST', { action: 'undo' }, 400],
         ['/api/admin/categories', 'PATCH', { id: products.category, name: 'X' }, 404], ['/api/admin/categories', 'DELETE', { id: products.category }, 404], ['/api/admin/custom-fields', 'PATCH', { id: products.field, name: 'X' }, 404], ['/api/admin/custom-fields', 'DELETE', { id: products.field }, 404],
       ] as const) assert.equal((await omar.send(path, method, body)).status, status, `${method} ${path}`)
+      // B's export holds nothing of A, also when it asks for A's category; B's import of A's SKU finds no product.
+      const cookie = `erpello_session=${omar.cookies.get('erpello_session')}`
+      for (const query of ['', `?category=${products.category}`]) assert.equal((await readTable(new Uint8Array(await (await fetch(`${BASE}/api/admin/products/export${query}`, { headers: { cookie } })).arrayBuffer())).catch(e => e.key)), 'import.err.empty')
+      const tried = await (await fetch(`${BASE}/api/admin/products/import?mode=update`, { method: 'POST', headers: { cookie, origin: BASE }, body: 'SKU,Price\nOIL,1' })).json(); assert.equal(tried.entries[0].action, 'skip')
       for (const action of ['DELETE', 'ARCHIVED']) assert.equal((await omar.ok('/api/admin/products/bulk', 'POST', { ids: [products.id], action })).data.count, 0)
       assert.deepEqual((await admin('SELECT name, status FROM "Product"', urlOf(names[1]))), [{ name: 'Koura olive oil', status: 'ACTIVE' }])
       const spoofed = await omar.send('/admin', 'GET', undefined, { 'x-company-id': idA, 'x-forwarded-host': 'cedar.example' })
@@ -235,6 +241,7 @@ async function main() {
       for (let i = 0; i < 10; i++) statuses.push((await guesser.send('/api/admin/login', 'POST', { email: B.email, password: `wrong-guess-${i}` }, { 'cf-connecting-ip': '203.0.113.9' })).status)
       assert.deepEqual([statuses[0], statuses.at(-1)], [401, 429])
     })
+    await operatorChecks({ BASE, browser, check, shot: SHOTS, controlUrl: urlOf(names[0]), usedUrl: urlOf(names[1]), emptyUrl: urlOf(names[3]), staff: omar, companyB: idB, PASSWORD })
     await check('when a company\'s database is down its people see an error, never made-up data; the other company works', async () => {
       await control('UPDATE company SET database_url_sealed = $2 WHERE id = $1', [idA, await seal('company-database', idA, 'postgresql://x:x@127.0.0.1:1/none')])
       const res = await rana.send('/admin/users'); assert.ok(!res.text.includes('Rana'))

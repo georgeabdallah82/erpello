@@ -14,7 +14,7 @@ export function controlUrl() {
   if (!/^postgres(ql)?:\/\//.test(url)) throw new Error('CONTROL_DATABASE_URL must be a PostgreSQL address')
   return url
 }
-const isNeon = (url: string) => { try { return new URL(url).hostname.endsWith('.neon.tech') } catch { return false } }
+export const isNeon = (url: string) => { try { return new URL(url).hostname.endsWith('.neon.tech') } catch { return false } }
 
 // A Worker may not use a connection another request opened, so each request has its own small pool, closed when it ends.
 // (A connection per statement was tried: under load, opening and closing that many made requests hang.)

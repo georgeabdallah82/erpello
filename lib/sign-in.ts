@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers'
 import { audit } from '@/lib/audit'
 import { runAsCompany } from '@/lib/company/current'
-import { accessTo, companiesOf, noteSignIn, spendBackupCode, spendTwoStepCode, type Identity } from '@/lib/control/people'
+import { accessTo, companiesOf, noteSignIn, spendBackupCode, spendTwoStepCode, type Accounts, type Identity } from '@/lib/control/people'
 import { LANGUAGE_COOKIE } from '@/lib/i18n'
 import { db } from '@/lib/prisma'
 import { open } from '@/lib/seal'
@@ -10,12 +10,12 @@ import { alreadyUsedTotp, matchBackupCode, matchTotp } from '@/lib/two-step'
 import { userError } from '@/lib/user-error'
 
 // A 6-digit code from the person's app, or one of their backup codes. Each works once.
-export async function checkTwoStep(identity: Identity, code: string): Promise<{ ok: true; backupLeft: number | null } | { ok: false; used: boolean }> {
+export async function checkTwoStep(identity: Identity, code: string, accounts: Accounts = 'identity'): Promise<{ ok: true; backupLeft: number | null } | { ok: false; used: boolean }> {
   const secret = await open('two-step', identity.id, identity.totp_secret)
   const step = secret ? await matchTotp(secret, code, Date.now(), identity.totp_last_step) : null
-  if (step != null) return await spendTwoStepCode(identity.id, step) ? { ok: true, backupLeft: null } : { ok: false, used: true }
+  if (step != null) return await spendTwoStepCode(identity.id, step, accounts) ? { ok: true, backupLeft: null } : { ok: false, used: true }
   const hash = await matchBackupCode(code, identity.totp_backup_codes)
-  const left = hash ? await spendBackupCode(identity.id, hash) : null
+  const left = hash ? await spendBackupCode(identity.id, hash, accounts) : null
   if (left !== null) return { ok: true, backupLeft: left }
   return { ok: false, used: secret ? await alreadyUsedTotp(secret, code, Date.now(), identity.totp_last_step) : false }
 }

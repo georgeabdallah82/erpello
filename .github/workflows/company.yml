@@ -1,15 +1,16 @@
 name: Companies
 
-# Run by hand (Actions > Companies > Run workflow): add a company, or make a new link for an owner who can't sign in.
+# Run by hand (Actions > Companies > Run workflow): a link to your own admin page (/operator), where you add companies.
+# The other two do the same as that page, for when you can't open it.
 # The link is shown in this run's log, so keep the repository private.
 on:
   workflow_dispatch:
     inputs:
-      action: { description: What to do, type: choice, options: [add a company, new link for an owner], required: true }
-      slug: { description: "Short name: small letters, numbers, dashes (cedar)", required: true }
+      action: { description: What to do, type: choice, options: [link to my own admin page, add a company, new link for an owner], required: true }
+      slug: { description: "Short name: small letters, numbers, dashes (cedar). Not for your own admin page" }
       name: { description: Company name (only when adding) }
       owner_name: { description: Owner's name (only when adding) }
-      owner_email: { description: Owner's email, required: true }
+      owner_email: { description: "Owner's email, or yours for your admin page", required: true }
       canary: { description: Gets database updates first (your own test company), type: boolean, default: false }
 
 permissions:
@@ -25,7 +26,7 @@ jobs:
       CONTROL_DATABASE_URL: ${{ secrets.CONTROL_DATABASE_URL }}
       DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
       NEW_COMPANY_DATABASE_URL: ${{ secrets.NEW_COMPANY_DATABASE_URL }}
-      APP_URL: ${{ vars.APP_URL }}
+      APP_URL: ${{ vars.APP_URL || 'https://erpello.erpello.workers.dev' }}
       SLUG: ${{ inputs.slug }}
       NAME: ${{ inputs.name }}
       OWNER_NAME: ${{ inputs.owner_name }}
@@ -38,5 +39,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - if: inputs.action == 'add a company'
         run: npm run -s company -- add --slug "$SLUG" --name "$NAME" --owner-name "$OWNER_NAME" --owner-email "$OWNER_EMAIL" $CANARY
-      - if: inputs.action != 'add a company'
+      - if: inputs.action == 'link to my own admin page'
+        run: npm run -s company -- operator --email "$OWNER_EMAIL"
+      - if: inputs.action == 'new link for an owner'
         run: npm run -s company -- link --slug "$SLUG" --email "$OWNER_EMAIL"
