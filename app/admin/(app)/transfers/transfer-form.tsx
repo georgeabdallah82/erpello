@@ -3,14 +3,15 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Confirm } from '@/components/confirm'
 import { ItemPicker } from '@/components/item-picker'
-import { NumInput } from '@/components/num-input'
+import { QtyInput } from '@/components/num-input'
 import { useLeaveGuard } from '@/components/use-leave-guard'
 import { useSend } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
+import { addUp, anySum, qty, scaleOf, sumText, type Measure } from '@/lib/measures'
 import type { Found } from '@/lib/stock-list'
 import { TRANSFER_PILL } from './pill'
 
-type Line = { id: string; productId: string; variantId: string | null; name: string; size: string | null; sku: string; quantity: number | null; received: number | null; free: number | null }
+type Line = { measure: Measure; id: string; productId: string; variantId: string | null; name: string; size: string | null; sku: string; quantity: number | null; received: number | null; free: number | null }
 type Transfer = { id: string; reference: string; status: keyof typeof TRANSFER_PILL; updatedAt: string; fromId: string; toId: string; notes: string; lines: Line[]; created: string; sent: string | null; received: string | null }
 export function TransferForm({ transfer, locations, canEdit }: { transfer: Transfer | null; locations: { id: string; name: string }[]; canEdit: boolean }) {
   const { t } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend()
@@ -23,7 +24,7 @@ export function TransferForm({ transfer, locations, canEdit }: { transfer: Trans
   const touch = () => { setDirty(true); setError('') }, set = (l: Line, next: Partial<Line>) => { touch(); setLines(all => all.map(x => (x === l ? { ...x, ...next } : x))) }
   const add = (i: Found) => {
     touch()
-    setLines(all => all.some(l => l.productId === i.productId && l.variantId === i.variantId) ? all.map(l => (l.productId === i.productId && l.variantId === i.variantId ? { ...l, quantity: (l.quantity ?? 0) + 1 } : l)) : [...all, { id: `${i.productId}:${i.variantId ?? ''}`, productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, quantity: 1, received: 0, free: i.free }])
+    setLines(all => all.some(l => l.productId === i.productId && l.variantId === i.variantId) ? all.map(l => (l.productId === i.productId && l.variantId === i.variantId ? { ...l, quantity: (l.quantity ?? 0) + scaleOf(i.measure) } : l)) : [...all, { id: `${i.productId}:${i.variantId ?? ''}`, productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, measure: i.measure, quantity: scaleOf(i.measure), received: 0, free: i.free }])
   }
   // Another shelf has other stock: what is free there is shown again once saved.
   const moveFrom = (id: string) => { touch(); if (id === toId) setTo(fromId); setFrom(id); setLines(all => all.map(l => ({ ...l, free: null }))) }
@@ -33,7 +34,7 @@ export function TransferForm({ transfer, locations, canEdit }: { transfer: Trans
     if (!res.ok) setError(res.error ?? '')
     return res
   }
-  const saveNow = () => call('save', { fromId, toId, notes, lines: lines.map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity })) })
+  const saveNow = () => call('save', { fromId, toId, notes, lines: lines.map(({ productId, variantId, quantity, measure }) => ({ productId, variantId, quantity, measure })) })
   const save = async () => { const res = await saveNow(); if (!res.ok) return; setDirty(false); if (transfer) router.refresh(); else router.replace(`/admin/transfers/${res.data.id}`) }
   const send = async () => {
     setAsk(null)
@@ -47,7 +48,7 @@ export function TransferForm({ transfer, locations, canEdit }: { transfer: Trans
     const res = await call(action, action === 'receive' ? { received: Object.fromEntries(lines.map(l => [l.id, l.received])) } : {})
     if (res.ok) { setDirty(false); router.refresh() }
   }
-  const missing = onWay ? lines.reduce((n, l) => n + (l.quantity ?? 0) - (l.received ?? 0), 0) : 0, shown = draft || onWay || transfer!.status === 'RECEIVED'
+  const lost = addUp(onWay ? lines.map(l => ({ n: (l.quantity ?? 0) - (l.received ?? 0), measure: l.measure })) : []), missing = anySum(lost), shown = draft || onWay || transfer!.status === 'RECEIVED'
   const place = (id: string, label: 'transfers.from' | 'transfers.to', value: string, on: (v: string) => void) => <div className="field"><label htmlFor={id}>{t(label)}</label><select id={id} required disabled={!edit} value={value} onChange={e => on(e.target.value)}><option value="" disabled>{t('transfers.choose')}</option>{locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
   return <><div className="page-head"><div><h1>{transfer ? <>{t('transfers.transfer')} <span className="ltr">{transfer.reference}</span></> : t('transfers.add')}</h1>{transfer && <p>{t('transfers.created', { when: transfer.created })}{transfer.sent && ` ${t('transfers.sentOn', { when: transfer.sent })}`}{transfer.received && ` ${t('transfers.receivedOn', { when: transfer.received })}`}</p>}</div>{transfer && <span className={TRANSFER_PILL[transfer.status]}>{t(`transfers.status.${transfer.status}`)}</span>}</div>
     <section className="card"><div className="grid2">{place('from', 'transfers.from', fromId, moveFrom)}{place('to', 'transfers.to', toId, v => { touch(); if (v === fromId) setFrom(toId); setTo(v) })}</div>
@@ -57,11 +58,11 @@ export function TransferForm({ transfer, locations, canEdit }: { transfer: Trans
       {onWay && canEdit && <p>{t('transfers.receive.how')}</p>}
       {lines.length > 0 ? <div className="table-wrap inputs"><table><thead><tr><th>{t('products.product')}</th>{draft && <th className="num">{t('transfers.freeThere')}</th>}<th className="num">{t(draft ? 'stock.quantity' : 'transfers.sent')}</th>{!draft && shown && <th className="num">{t('transfers.arrived')}</th>}{edit && <th aria-label={t('common.delete')} />}</tr></thead><tbody>{lines.map(l => { const name = [l.name, l.size].filter(Boolean).join(', '); return <tr key={l.id}>
         <td><bdi>{l.name}</bdi>{l.size && <span className="muted"> · <bdi>{l.size}</bdi></span>}<div className="muted"><span className="ltr">{l.sku}</span></div></td>
-        {draft && <td className="num">{l.free === null ? '–' : <span className={(l.quantity ?? 0) > l.free ? 'problem' : undefined}>{l.free}</span>}</td>}
-        <td className="num">{edit ? <NumInput aria-label={`${t('stock.quantity')}: ${name}`} value={l.quantity} onValue={quantity => set(l, { quantity })} /> : l.quantity}</td>
-        {!draft && shown && <td className="num">{onWay ? (canEdit ? <NumInput aria-label={`${t('transfers.arrived')}: ${name}`} value={l.received} onValue={received => set(l, { received })} /> : '–') : l.received}</td>}
+        {draft && <td className="num">{l.free === null ? '–' : <span className={(l.quantity ?? 0) > l.free ? 'problem' : undefined}>{qty(t, l.free, l.measure)}</span>}</td>}
+        <td className="num">{edit ? <QtyInput measure={l.measure} aria-label={`${t('stock.quantity')}: ${name}`} value={l.quantity} onValue={quantity => set(l, { quantity })} /> : qty(t, l.quantity ?? 0, l.measure)}</td>
+        {!draft && shown && <td className="num">{onWay ? (canEdit ? <QtyInput measure={l.measure} aria-label={`${t('transfers.arrived')}: ${name}`} value={l.received} onValue={received => set(l, { received })} /> : '–') : qty(t, l.received ?? 0, l.measure)}</td>}
         {edit && <td className="actions"><button type="button" className="btn btn-small btn-danger" aria-label={`${t('common.delete')}: ${name}`} onClick={() => { touch(); setLines(all => all.filter(x => x !== l)) }}>{t('common.delete')}</button></td>}</tr> })}</tbody></table></div> : <p className="muted">{t('transfers.noItems')}</p>}
-      {onWay && missing > 0 && <p className="note">{t('transfers.missing', { count: missing })}</p>}
+      {onWay && missing && <p className="note">{t('transfers.missing', { count: sumText(t, lost) })}</p>}
     </section>
     {error && <p className="note note-bad" role="alert">{error}</p>}
     {canEdit && (draft || onWay) && <div className="row">
@@ -71,7 +72,7 @@ export function TransferForm({ transfer, locations, canEdit }: { transfer: Trans
       {transfer && <button type="button" className="btn btn-danger" disabled={busy} onClick={() => setAsk('cancel')}>{t(onWay ? 'transfers.sendBack' : 'transfers.cancel')}</button>}
     </div>}
     {ask === 'send' && <Confirm title={t('transfers.send')} body={t('transfers.send.body')} action={t('transfers.send')} busy={busy} onYes={send} onClose={() => setAsk(null)} />}
-    {ask === 'receive' && <Confirm title={t('transfers.receive')} body={t('transfers.missing', { count: missing })} action={t('transfers.receive')} busy={busy} onYes={() => act('receive')} onClose={() => setAsk(null)} />}
+    {ask === 'receive' && <Confirm title={t('transfers.receive')} body={t('transfers.missing', { count: sumText(t, lost) })} action={t('transfers.receive')} busy={busy} onYes={() => act('receive')} onClose={() => setAsk(null)} />}
     {ask === 'cancel' && <Confirm title={t(onWay ? 'transfers.sendBack' : 'transfers.cancel')} body={t(onWay ? 'transfers.sendBack.body' : 'transfers.cancel.body')} action={t(onWay ? 'transfers.sendBack' : 'transfers.cancel')} busy={busy} onYes={() => act('cancel')} onClose={() => setAsk(null)} />}
     {confirm}</>
 }

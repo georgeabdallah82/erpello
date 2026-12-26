@@ -9,7 +9,7 @@ import { userError } from '@/lib/user-error'
 // Labels to print, and the company's own barcodes for what has none on the box: EAN-13 numbers from the range kept for
 // use inside one shop (2000000000015, 2000000000022, ...). A code that is there already is never changed.
 export const MAX_ITEMS = 2000
-export type LabelItem = Unit & { name: string; size: string | null; code: string; hasBarcode: boolean; price: number; onHand: number }
+export type LabelItem = Unit & { name: string; size: string | null; code: string; hasBarcode: boolean; price: number; onHand: number; measure: string }
 
 // Which items: products by id, one item, everything in stock in a location, or everything without a barcode.
 export type LabelQuery = { products?: string[]; item?: Unit; locationId?: string; missing?: boolean }
@@ -18,7 +18,7 @@ export async function labelItems(query: LabelQuery): Promise<{ items: LabelItem[
   const which = query.products ? Prisma.sql`u."productId" IN (SELECT jsonb_array_elements_text(${JSON.stringify(query.products)}::jsonb))`
     : query.item ? Prisma.sql`u."productId" = ${query.item.productId} AND u."variantId" IS NOT DISTINCT FROM ${query.item.variantId}`
       : query.missing ? Prisma.sql`u.status <> 'ARCHIVED' AND u.barcode IS NULL` : Prisma.sql`s.n > 0`
-  const rows = await db.$queryRaw<LabelItem[]>`SELECT u."productId", u."variantId", u.name, u.size, COALESCE(u.barcode, u.sku) AS code, u.barcode IS NOT NULL AS "hasBarcode", COALESCE(v."price", p."basePrice") AS price, s.n AS "onHand"
+  const rows = await db.$queryRaw<LabelItem[]>`SELECT u."productId", u."variantId", u."measure", u.name, u.size, COALESCE(u.barcode, u.sku) AS code, u.barcode IS NOT NULL AS "hasBarcode", COALESCE(v."price", p."basePrice") AS price, s.n AS "onHand"
     FROM ${UNITS} u JOIN "Product" p ON p."id" = u."productId" LEFT JOIN "ProductVariant" v ON v."id" = u."variantId"
     CROSS JOIN LATERAL (SELECT COALESCE(sum(i."quantity"), 0)::int AS n FROM "InventoryItem" i WHERE i."productId" = u."productId" AND i."variantId" IS NOT DISTINCT FROM u."variantId" AND (${at} = '' OR i."locationId" = ${at})) s
     WHERE ${which} ORDER BY lower(u.name), u."productId", u.size NULLS FIRST, u."variantId" LIMIT ${MAX_ITEMS + 1}`

@@ -1,8 +1,10 @@
 import { Prisma } from '@prisma/client'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { COST } from '@/lib/costs'
+import { inUnits, type Measure, type Sums } from '@/lib/measures'
 import { db } from '@/lib/prisma'
 import { TIMES, lockShelves, moveStock, openLocation, readQuantity, shelves, sizeName, unitKey, type Tx, type Unit } from '@/lib/stock'
+import { SUMS } from '@/lib/stock-value'
 import { userError } from '@/lib/user-error'
 
 // Batches: which lot stock came from, and when it expires. A batch only describes stock that is on the shelf already.
@@ -22,14 +24,14 @@ export function readDay(raw: unknown): Date | null {
   return d
 }
 
-export async function recordBatch(actorId: string, input: { unit: Unit; locationId: unknown; lot: unknown; expiresOn: unknown; receivedOn: unknown; quantity: unknown; note: unknown }) {
-  const lot = readLot(input.lot), expiresOn = readDay(input.expiresOn), quantity = readQuantity(input.quantity), today = new Date(`${await companyToday()}T00:00:00Z`), receivedOn = readDay(input.receivedOn) ?? today
+export async function recordBatch(actorId: string, input: { unit: Unit & { measure?: Measure }; locationId: unknown; lot: unknown; expiresOn: unknown; receivedOn: unknown; quantity: unknown; note: unknown }) {
+  const lot = readLot(input.lot), expiresOn = readDay(input.expiresOn), quantity = readQuantity(input.quantity, 1, input.unit.measure), today = new Date(`${await companyToday()}T00:00:00Z`), receivedOn = readDay(input.receivedOn) ?? today
   if (receivedOn > today) throw userError('batches.err.future')
   return db.$transaction(async tx => {
     const location = await openLocation(tx, input.locationId), inventoryId = (await shelves(tx, location.id, [input.unit])).get(unitKey(input.unit))!
     const shelf = (await lockShelves(tx, [inventoryId])).get(inventoryId)!, free = shelf.quantity - await inBatches(tx, inventoryId)
-    if (quantity > free) throw userError('batches.err.tooMany', 409, undefined, { name: sizeName(shelf.name, shelf.size), free })
-    return tx.stockBatch.create({ data: { ...input.unit, inventoryId, locationId: location.id, lot, expiresOn, receivedOn, receivedQty: quantity, remaining: quantity, note: text(input.note, 200) || null, createdById: actorId } })
+    if (quantity > free) throw userError('batches.err.tooMany', 409, undefined, { name: sizeName(shelf.name, shelf.size), free: inUnits(free, shelf.measure) })
+    return tx.stockBatch.create({ data: { productId: input.unit.productId, variantId: input.unit.variantId, inventoryId, locationId: location.id, lot, expiresOn, receivedOn, receivedQty: quantity, remaining: quantity, note: text(input.note, 200) || null, createdById: actorId } })
   }, TIMES)
 }
 const inBatches = async (tx: Tx, inventoryId: string, except?: string) => (await tx.stockBatch.aggregate({ where: { inventoryId, ...(except ? { id: { not: except } } : {}) }, _sum: { remaining: true } }))._sum.remaining ?? 0
@@ -45,12 +47,12 @@ async function held(tx: Tx, id: string) {
 }
 // `seen`: how many were left when the person opened it. If some were sold since, they look again.
 export async function changeBatch(id: string, input: { lot: unknown; expiresOn: unknown; note: unknown; remaining: unknown; seen: unknown }) {
-  const lot = readLot(input.lot), expiresOn = readDay(input.expiresOn), remaining = readQuantity(input.remaining, 0)
+  const lot = readLot(input.lot), expiresOn = readDay(input.expiresOn), remaining = readQuantity(input.remaining, 0, 'KG')
   return db.$transaction(async tx => {
     const { batch, shelf } = await held(tx, id)
-    if (batch.remaining !== input.seen) throw userError('batches.err.moved', 409, undefined, { quantity: batch.remaining })
+    if (batch.remaining !== input.seen) throw userError('batches.err.moved', 409, undefined, { quantity: inUnits(batch.remaining, shelf.measure) })
     const most = Math.min(batch.receivedQty, shelf.quantity - await inBatches(tx, batch.inventoryId, id))
-    if (remaining > most) throw userError('batches.err.most', 409, undefined, { max: most })
+    if (remaining > most) throw userError('batches.err.most', 409, undefined, { max: inUnits(most, shelf.measure) })
     return tx.stockBatch.update({ where: { id }, data: { lot, expiresOn, remaining, note: text(input.note, 200) || null } })
   }, TIMES)
 }
@@ -59,11 +61,11 @@ export const deleteBatch = (id: string) => db.$transaction(async tx => { await h
 
 // Expired, damaged or called back: off the shelf, and a loss in the books at what it cost.
 export async function writeOffBatch(actorId: string, id: string, input: { quantity: unknown; reason: unknown }) {
-  const quantity = readQuantity(input.quantity), reason = text(input.reason, 300)
+  const quantity = readQuantity(input.quantity, 1, 'KG'), reason = text(input.reason, 300)
   if (reason.length < 3) throw userError('stock.err.reason')
   return db.$transaction(async tx => {
-    const { batch } = await held(tx, id), remaining = batch.remaining - quantity
-    if (remaining < 0) throw userError('batches.err.most', 409, undefined, { max: batch.remaining })
+    const { batch, shelf } = await held(tx, id), remaining = batch.remaining - quantity
+    if (remaining < 0) throw userError('batches.err.most', 409, undefined, { max: inUnits(batch.remaining, shelf.measure) })
     // The batch first: then the shelf, now lower, leaves the other batches as they are.
     const now = await tx.stockBatch.update({ where: { id }, data: { remaining, writtenOff: batch.writtenOff + quantity, ...(remaining ? {} : { closedAt: new Date(), closedReason: reason }) } })
     await moveStock(tx, { type: 'DAMAGE', reason, referenceId: batchRef(id), actorId, costed: true }, [{ inventoryId: batch.inventoryId, delta: -quantity }])
@@ -112,7 +114,7 @@ export const VIEWS = ['soon', 'expired', 'open', 'all'] as const
 export type View = typeof VIEWS[number]
 export const BUCKETS = ['expired', 'd30', 'd60', 'd90'] as const
 export type Bucket = typeof BUCKETS[number] | 'later'
-export type BatchRow = { id: string; productId: string; name: string; size: string | null; sku: string; location: string; lot: string; expiresOn: Date | null; daysLeft: number | null; receivedOn: Date; receivedQty: number; remaining: number; writtenOff: number; closedReason: string | null; note: string | null; value: number | null }
+export type BatchRow = { id: string; productId: string; name: string; size: string | null; sku: string; location: string; lot: string; expiresOn: Date | null; daysLeft: number | null; receivedOn: Date; receivedQty: number; remaining: number; writtenOff: number; closedReason: string | null; note: string | null; value: number | null; measure: string }
 // A batch is still good on the day it expires.
 export async function batchList(input: { q: string; locationId: string; view: View; today: string; page: number; size: number }) {
   const { q, today } = input, soon = Prisma.sql`b."expiresOn" - ${today}::date`
@@ -120,12 +122,12 @@ export async function batchList(input: { q: string; locationId: string; view: Vi
     WHERE (${input.locationId} = '' OR b."locationId" = ${input.locationId}) AND (${q} = '' OR strpos(lower(b."lot"), lower(${q})) > 0 OR strpos(lower(p."name"), lower(${q})) > 0 OR strpos(lower(COALESCE(v."sku", p."sku")), lower(${q})) > 0 OR COALESCE(v."barcode", p."barcode") = ${q})`
   const where = { soon: Prisma.sql`AND b."remaining" > 0 AND ${soon} <= 90`, expired: Prisma.sql`AND b."remaining" > 0 AND ${soon} < 0`, open: Prisma.sql`AND b."remaining" > 0`, all: Prisma.empty }[input.view]
   const [found, [{ n }]] = await Promise.all([
-    db.$queryRaw<{ bucket: Bucket; batches: number; pieces: number; value: number }[]>`SELECT CASE WHEN ${soon} < 0 THEN 'expired' WHEN ${soon} <= 30 THEN 'd30' WHEN ${soon} <= 60 THEN 'd60' WHEN ${soon} <= 90 THEN 'd90' ELSE 'later' END AS bucket,
-      count(*)::int AS batches, sum(b."remaining")::float8 AS pieces, COALESCE(sum(b."remaining"::bigint * ${COST}), 0)::float8 AS value ${from} AND b."remaining" > 0 GROUP BY 1`,
+    db.$queryRaw<({ bucket: Bucket; batches: number; value: number } & Sums)[]>`SELECT CASE WHEN ${soon} < 0 THEN 'expired' WHEN ${soon} <= 30 THEN 'd30' WHEN ${soon} <= 60 THEN 'd60' WHEN ${soon} <= 90 THEN 'd90' ELSE 'later' END AS bucket,
+      count(*)::int AS batches, ${SUMS(Prisma.sql`b."remaining"`, Prisma.sql`p."measure"`)}, COALESCE(sum(stock_worth(b."remaining", ${COST}, p."measure")), 0)::float8 AS value ${from} AND b."remaining" > 0 GROUP BY 1`,
     db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n ${from} ${where}`,
   ])
   const pages = Math.max(1, Math.ceil(n / input.size)), page = Math.min(pages, Math.max(1, input.page))
   const rows = await db.$queryRaw<BatchRow[]>`SELECT b."id", b."productId", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, l."name" AS location, b."lot", b."expiresOn", (${soon})::int AS "daysLeft", b."receivedOn", b."receivedQty", b."remaining", b."writtenOff", b."closedReason", b."note",
-    (b."remaining"::bigint * ${COST})::float8 AS value ${from} ${where} ORDER BY b."expiresOn" ${input.view === 'all' ? Prisma.sql`DESC` : Prisma.empty} NULLS LAST, b."receivedOn", b."id" LIMIT ${input.size} OFFSET ${(page - 1) * input.size}`
-  return { rows, total: n, page, pages, buckets: BUCKETS.map(bucket => ({ batches: 0, pieces: 0, value: 0, ...found.find(f => f.bucket === bucket), bucket })) }
+    p."measure", stock_worth(b."remaining", ${COST}, p."measure")::float8 AS value ${from} ${where} ORDER BY b."expiresOn" ${input.view === 'all' ? Prisma.sql`DESC` : Prisma.empty} NULLS LAST, b."receivedOn", b."id" LIMIT ${input.size} OFFSET ${(page - 1) * input.size}`
+  return { rows, total: n, page, pages, buckets: BUCKETS.map(bucket => ({ batches: 0, pieces: 0, KG: 0, L: 0, M: 0, value: 0, ...found.find(f => f.bucket === bucket), bucket })) }
 }

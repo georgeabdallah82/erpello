@@ -1,7 +1,7 @@
 import { reply, route } from '@/lib/api'
 import { audit } from '@/lib/audit'
 import { assertRecentSignIn, requirePermission } from '@/lib/auth'
-import { readUnit } from '@/lib/stock'
+import { readItem } from '@/lib/stock'
 import { cancelTake, countItem, postTake, removeCount } from '@/lib/stock-takes'
 import { userError } from '@/lib/user-error'
 
@@ -11,7 +11,7 @@ export const PATCH = route(async (req, { params }: Params) => {
   const { id } = await params, body = await req.json() as Record<string, unknown>
   switch (body.action) {
     case 'count': {
-      const unit = readUnit(body), line = await countItem(actor.id, id, unit, body.counted)
+      const unit = readItem(body), line = await countItem(actor.id, id, unit, body.counted)
       await audit(actor.id, 'stock_take.counted', 'StockTake', id, { ...unit, expected: line.expected, counted: line.counted })
       return reply({ expected: line.expected, counted: line.counted })
     }

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
 import { Confirm } from '@/components/confirm'
-import { MoneyInput, NumInput } from '@/components/num-input'
+import { MoneyInput, NumInput, QtyInput } from '@/components/num-input'
 import { useLeaveGuard } from '@/components/use-leave-guard'
 import { useSend } from '@/components/use-send'
 import { gtinTypo } from '@/lib/barcode-codes'
@@ -12,28 +12,29 @@ import type { MessageKey } from '@/lib/i18n'
 import { useI18n } from '@/lib/i18n/client'
 import { formatMoney } from '@/lib/money'
 import { MAX_PHOTOS, MAX_VARIANTS, PRODUCT_STATUSES, WEIGHT_UNITS, type ProductStatus } from '@/lib/product-input'
+import { MEASURES, per, scaleOf, type Measure } from '@/lib/measures'
 import { MAX_PACKS } from '@/lib/packs'
 import { parseOptionValues, planVariants, type Option } from '@/lib/variant-plan'
 import { shrinkPhoto } from './shrink-photo'
 
 type Variant = { id: string | null; name: string; sku: string; barcode: string; optionJson: string; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 type Form = {
-  id: string; updatedAt: string; name: string; sku: string; barcode: string; description: string; brand: string; vendor: string; productType: string; basePrice: number | null; compareAtPrice: number | null; costPrice: number | null
+  id: string; updatedAt: string; name: string; sku: string; measure: Measure; barcode: string; description: string; brand: string; vendor: string; productType: string; basePrice: number | null; compareAtPrice: number | null; costPrice: number | null
   status: ProductStatus; weight: number | null; weightUnit: string; taxable: boolean; trackInventory: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
   photos: string[]; tags: string; categoryIds: string[]; fields: Record<string, string>; variants: Variant[]; packs: { name: string; size: number | null }[]
 }
-const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxable: true, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [], packs: [] }
+const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', measure: 'PIECE', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxable: true, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [], packs: [] }
 const optionsOf = (variants: Variant[]) => { const names = [...new Set(variants.flatMap(v => Object.keys(v.options)))]; return names.length ? names.map(name => ({ name, values: [...new Set(variants.map(v => v.options[name]).filter(Boolean))].join(', ') })) : [{ name: '', values: '' }] }
 type Ask = { title: string; body: string; action: string; yes: () => void } | null
 
 type Note = { ok: boolean; text: string } | null
-type Props = { initial: Form | null; canEdit: boolean; seesStock?: boolean; categories: { id: string; name: string }[]; fields: { id: string; name: string; type: string }[]; vendors: string[]; brands: string[] }
+type Props = { initial: Form | null; canEdit: boolean; seesStock?: boolean; used?: boolean; categories: { id: string; name: string }[]; fields: { id: string; name: string; type: string }[]; vendors: string[]; brands: string[] }
 // A saved product fills the form anew. What was said about the save is kept outside it, or it would be gone at once.
 export function ProductEditor(props: Props) {
   const [note, setNote] = useState<Note>(null)
   return <Editor key={props.initial?.updatedAt} {...props} note={note} setNote={setNote} />
 }
-function Editor({ initial, canEdit, seesStock, categories, fields, vendors, brands, note, setNote }: Props & { note: Note; setNote: (note: Note) => void }) {
+function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors, brands, note, setNote }: Props & { note: Note; setNote: (note: Note) => void }) {
   const { t, locale } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), creating = !initial
   const [form, setForm] = useState<Form>(initial ?? EMPTY), [options, setOptions] = useState(() => optionsOf(form.variants)), [dirty, setDirty] = useState(false)
   const [ask, setAsk] = useState<Ask>(null), [uploading, setUploading] = useState(false), [find, setFind] = useState('')
@@ -42,12 +43,15 @@ function Editor({ initial, canEdit, seesStock, categories, fields, vendors, bran
   const set = (change: Partial<Form>) => { setForm(f => ({ ...f, ...change })); setDirty(true); setNote(null) }
   const setVariant = (i: number, change: Partial<Variant>) => set({ variants: form.variants.map((v, n) => n === i ? { ...v, ...change } : v) })
   const setPack = (i: number, change: Partial<Form['packs'][number]>) => set({ packs: form.packs.map((p, n) => n === i ? { ...p, ...change } : p) })
+  // The number typed for a pack stays as typed: 25 is then 25 kg.
+  const countIn = (measure: Measure) => set({ measure, packs: form.packs.map(p => ({ ...p, size: p.size === null ? null : Math.round(p.size / scaleOf(form.measure) * scaleOf(measure)) })) })
   const bad = (text: string | undefined) => { if (text) setNote({ ok: false, text }) }
 
   const input = (key: 'name' | 'sku' | 'barcode' | 'brand' | 'vendor' | 'productType' | 'tags', label: MessageKey, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) =>
     <div className="field"><label htmlFor={key}>{t(label)}</label><input id={key} value={form[key]} disabled={!canEdit} onChange={e => set({ [key]: e.target.value })} {...extra} />{hint && <small>{hint}</small>}</div>
+  const forOne = per(t, form.measure)
   const money = (key: 'basePrice' | 'compareAtPrice' | 'costPrice', label: MessageKey, hint?: string) =>
-    <div className="field"><label htmlFor={key}>{t(label)}</label><MoneyInput id={key} cents={form[key]} disabled={!canEdit} onCents={cents => set({ [key]: cents })} />{hint && <small>{hint}</small>}</div>
+    <div className="field"><label htmlFor={key}>{t(label)}</label><MoneyInput id={key} cents={form[key]} disabled={!canEdit} onCents={cents => set({ [key]: cents })} />{(hint || forOne) && <small>{forOne && <strong>{`${forOne}. `}</strong>}{hint}</small>}</div>
   const tick = (key: 'taxable' | 'trackInventory' | 'continueSellingWhenOutOfStock' | 'requiresShipping', label: MessageKey, hint?: MessageKey) =>
     <label className="tick"><input type="checkbox" checked={form[key]} disabled={!canEdit} onChange={e => set({ [key]: e.target.checked })} /><span>{t(label)}{hint && <small>{t(hint)}</small>}</span></label>
 
@@ -91,6 +95,8 @@ function Editor({ initial, canEdit, seesStock, categories, fields, vendors, bran
       <div className="grid2">{input('name', 'common.name', { required: true, maxLength: 200, dir: 'auto' })}
         <div className="field"><label htmlFor="status">{t('common.status')}</label><select id="status" value={form.status} disabled={!canEdit} onChange={e => set({ status: e.target.value as ProductStatus })}>{PRODUCT_STATUSES.map(s => <option key={s} value={s}>{t(`products.status.${s}`)}</option>)}</select><small>{t('products.status.hint')}</small></div>
         {input('sku', 'products.sku', { required: true, maxLength: 120, className: 'ltr' }, t('products.sku.hint'))}{input('barcode', 'products.barcode', { maxLength: 120, className: 'ltr' }, gtinTypo(form.barcode) ? t('products.barcode.typo') : undefined)}
+        
+        <div className="field"><label htmlFor="measure">{t('measure.by')}</label><select id="measure" value={form.measure} disabled={!canEdit || used} onChange={e => countIn(e.target.value as Measure)}>{MEASURES.map(m => <option key={m} value={m}>{t(`measure.name.${m}`)}</option>)}</select><small>{t(used ? 'measure.used' : 'measure.by.hint')}</small></div>
         {input('brand', 'products.brand', { maxLength: 160, list: 'brands', dir: 'auto' })}{input('vendor', 'products.vendor', { maxLength: 160, list: 'vendors', dir: 'auto' }, t('products.vendor.hint'))}</div>
       <datalist id="brands">{brands.map(b => <option key={b} value={b} />)}</datalist><datalist id="vendors">{vendors.map(v => <option key={v} value={v} />)}</datalist>
       <div className="field"><label htmlFor="description">{t('products.description')}</label><textarea id="description" dir="auto" maxLength={20000} value={form.description} disabled={!canEdit} onChange={e => set({ description: e.target.value })} /></div>
@@ -121,7 +127,7 @@ function Editor({ initial, canEdit, seesStock, categories, fields, vendors, bran
     </section>
     {(canEdit || form.packs.length > 0) && <section className="card"><h2>{t('packs.title')}</h2><p className="muted">{t('packs.intro')}</p>
       {form.packs.map((p, i) => <div className="grid2" key={i}><div className="field"><label htmlFor={`pack-${i}`}>{t('packs.name', { n: i + 1 })}</label><input id={`pack-${i}`} dir="auto" maxLength={40} value={p.name} disabled={!canEdit} placeholder={t('packs.name.example')} onChange={e => setPack(i, { name: e.target.value })} /></div>
-        <div className="field"><label htmlFor={`pack-size-${i}`}>{t('packs.size', { n: i + 1 })}</label><div className="row nowrap"><NumInput id={`pack-size-${i}`} value={p.size} disabled={!canEdit} onValue={size => setPack(i, { size })} />{canEdit && <button type="button" className="btn btn-danger" aria-label={t('packs.remove', { n: i + 1 })} onClick={() => set({ packs: form.packs.filter((_, n) => n !== i) })}><X size={16} aria-hidden="true" /></button>}</div></div></div>)}
+        <div className="field"><label htmlFor={`pack-size-${i}`}>{form.measure === 'PIECE' ? t('packs.size', { n: i + 1 }) : t('packs.size.in', { n: i + 1, unit: t(`measure.${form.measure}`) })}</label><div className="row nowrap"><QtyInput measure={form.measure} id={`pack-size-${i}`} value={p.size} disabled={!canEdit} onValue={size => setPack(i, { size })} />{canEdit && <button type="button" className="btn btn-danger" aria-label={t('packs.remove', { n: i + 1 })} onClick={() => set({ packs: form.packs.filter((_, n) => n !== i) })}><X size={16} aria-hidden="true" /></button>}</div></div></div>)}
       {canEdit && form.packs.length < MAX_PACKS && <div className="row"><button type="button" className="btn" onClick={() => set({ packs: [...form.packs, { name: '', size: null }] })}>{t('packs.add')}</button></div>}
     </section>}
     <section className="card"><h2>{t('products.organise')}</h2>

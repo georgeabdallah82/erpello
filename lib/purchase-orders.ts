@@ -1,10 +1,11 @@
 import { addBatches, companyToday, day, readDay, readLot } from '@/lib/batches'
 import { averageIn, holdProducts } from '@/lib/costs'
 import { getCompanyProfile } from '@/lib/company/profile'
-import { nextShare, share, type Pack } from '@/lib/packs'
+import { scaleOf, type Measure } from '@/lib/measures'
+import { nextShare, share, worth, type Pack } from '@/lib/packs'
 import { billForDelivery, holdSupplier } from '@/lib/payables-server'
 import { db } from '@/lib/prisma'
-import { TIMES, moveStock, nextNumber, openLocation, readQuantity, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
+import { TIMES, moveStock, nextNumber, openLocation, readItem, readQuantity, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { openSupplier, readVatPercent } from '@/lib/suppliers'
 import { userError } from '@/lib/user-error'
 
@@ -16,8 +17,8 @@ export const MAX_LINES = 500
 export const MAX_TOTAL = 1_000_000_000 // 10,000,000.00
 export const receiptRef = (id: string) => `purchase:${id}`
 export const vatOn = (goods: number, bps: number) => Math.round(goods * bps / 10_000)
-// `quantity` is always in pieces and `unitCost` for one of them. Bought in packs, the line has its own exact total.
-export type Line = Unit & { quantity: number; unitCost: number | null; pack?: Pack; total?: number }
+// `quantity` is always in pieces (grams, for goods in kilos) and `unitCost` for one of them (a kilo). Bought in packs, the line has its own exact total.
+export type Line = Unit & { quantity: number; unitCost: number | null; measure?: Measure; pack?: Pack; total?: number }
 
 export function readLines(raw: unknown): Line[] {
   if (!Array.isArray(raw)) throw userError('error.invalid')
@@ -26,18 +27,20 @@ export function readLines(raw: unknown): Line[] {
     const unitCost = (x as { unitCost?: unknown })?.unitCost ?? null
     if (unitCost !== null && (!Number.isInteger(unitCost) || (unitCost as number) < 0 || (unitCost as number) > MAX_TOTAL)) throw userError('purchases.err.cost')
     // With a pack, the page sends how many packs, and the price of one.
-    const quantity = readQuantity((x as { quantity?: unknown })?.quantity), sent = (x as { pack?: { name?: unknown; size?: unknown } | null })?.pack
-    if (!sent) return { ...readUnit(x), quantity, unitCost: unitCost as number | null }
-    const pack = { name: String(sent.name ?? ''), size: readQuantity(sent.size, 2) }, total = quantity * ((unitCost as number | null) ?? 0)
-    return { ...readUnit(x), quantity: readQuantity(quantity * pack.size), unitCost: unitCost === null ? null : share(total, 1, quantity * pack.size), pack, total }
+    const item = readItem(x), sent = (x as { pack?: { name?: unknown; size?: unknown } | null })?.pack, quantity = readQuantity((x as { quantity?: unknown })?.quantity, 1, sent ? 'PIECE' : item.measure)
+    if (!sent) return { ...item, quantity, unitCost: unitCost as number | null }
+    const pack = { name: String(sent.name ?? ''), size: readQuantity(sent.size, 2, item.measure) }, total = quantity * ((unitCost as number | null) ?? 0)
+    const each = share(total, scaleOf(item.measure), quantity * pack.size)
+    if (each > MAX_TOTAL) throw userError('purchases.err.cost')
+    return { ...item, quantity: readQuantity(quantity * pack.size, 1, item.measure), unitCost: unitCost === null ? null : each, pack, total }
   })
   if (!lines.length) throw userError('purchases.err.empty')
   if (new Set(lines.map(unitKey)).size !== lines.length) throw userError('purchases.err.twice')
   if (goodsTotal(lines) > MAX_TOTAL) throw userError('purchases.err.total')
   return lines
 }
-type Costed = { quantity: number; unitCost: number | null; total?: number }
-export const lineCost = (l: Costed) => l.total ?? l.quantity * (l.unitCost ?? 0)
+type Costed = { quantity: number; unitCost: number | null; measure?: Measure; total?: number }
+export const lineCost = (l: Costed) => l.total ?? worth(l.quantity, l.unitCost ?? 0, l.measure)
 export const goodsTotal = (lines: Costed[]) => lines.reduce((n, l) => n + lineCost(l), 0)
 export const addItems = (tx: Tx, purchaseOrderId: string, lines: Line[]) => tx.purchaseOrderItem.createMany({ data: lines.map(l => ({ purchaseOrderId, productId: l.productId, variantId: l.variantId, quantityOrdered: l.quantity, unitCost: l.unitCost, totalCost: lineCost(l), packName: l.pack?.name ?? null, packSize: l.pack?.size ?? null })) })
 
@@ -92,7 +95,7 @@ export async function receiveOrder(actorId: string, id: string, input: { lines?:
   if (day(receivedOn) > today) throw userError('batches.err.future')
   if (!Array.isArray(input.lines) || input.lines.length > MAX_LINES) throw userError('error.invalid')
   const given = (input.lines as Record<string, unknown>[]).map(l => {
-    const expiresOn = readDay(l?.expiresOn), quantity = readQuantity(l?.quantity, 0)
+    const expiresOn = readDay(l?.expiresOn), quantity = readQuantity(l?.quantity, 0, 'KG')
     return { itemId: String(l?.id ?? ''), quantity, expiresOn, lot: quantity && (expiresOn || String(l?.lot ?? '').trim()) ? readLot(l.lot) : null }
   }).filter(l => l.quantity > 0)
   if (!given.length) throw userError('purchases.err.nothing')
@@ -112,7 +115,7 @@ export async function receiveOrder(actorId: string, id: string, input: { lines?:
     // The database adds each line to what the order has received, and refuses more than was ordered.
     await tx.purchaseReceiptLine.createMany({ data: lines.map(l => ({ receiptId: receipt.id, orderItemId: l.itemId, productId: l.productId, variantId: l.variantId, quantity: l.quantity, unitCost: l.unitCost, total: l.total, lot: l.lot, expiresOn: l.expiresOn })) })
     const shelf = await shelves(tx, location.id, lines), at = (l: Unit) => shelf.get(unitKey(l))!
-    await moveStock(tx, { type: 'RECEIPT', reason: null, referenceId: receiptRef(receipt.id), actorId, costed: false }, lines.map(l => ({ inventoryId: at(l), delta: l.quantity, unitCost: l.unitCost })))
+    await moveStock(tx, { type: 'RECEIPT', reason: null, referenceId: receiptRef(receipt.id), actorId, costed: false }, lines.map(l => ({ inventoryId: at(l), delta: l.quantity, unitCost: l.unitCost, value: l.total })))
     await averageIn(tx, receipt.number, lines)
     const lots = lines.filter(l => l.lot)
     if (lots.length) await addBatches(tx, actorId, location.id, lots.map(l => ({ productId: l.productId, variantId: l.variantId, inventoryId: at(l), batch: { id: '', lot: l.lot!, expiresOn: l.expiresOn && day(l.expiresOn), receivedOn: day(receivedOn), quantity: l.quantity } })))

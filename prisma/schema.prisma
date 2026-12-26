@@ -167,6 +167,8 @@ model Product {
   // The supplier's name: always one in Supplier (the database adds a new one and follows a new name).
   vendor             String?
   productType        String?
+  // What it is counted in: PIECE, KG, L or M. All but pieces are kept in thousandths, with prices and costs for a whole one.
+  measure            String               @default("PIECE")
   basePrice          Int
   compareAtPrice     Int?
   costPrice          Int?
@@ -267,6 +269,8 @@ model InventoryMovement {
   referenceId    String?
   // Set on adjustments the books follow (docs/erp-stock-control-2026-12.md): the product's average cost then.
   unitCost       Int?
+  // What it did to the value of the stock. Empty on older ones, all of pieces: quantity x unitCost.
+  value          BigInt?
   // Who made it; empty for what the system did by itself.
   actorId        String?
   createdAt      DateTime              @default(now())

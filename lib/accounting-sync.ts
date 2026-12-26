@@ -23,7 +23,7 @@ export const dayIn = (at: Date, timeZone: string) => new Intl.DateTimeFormat('en
 // only differs from what it should have when it is new. A change made while the item had no cost has nothing to post: filling
 // in the cost does (findCostChanges).
 export const STOCK_DOCUMENTS = Prisma.sql`(
-  SELECT CASE WHEN m."referenceId" ~ '^(stocktake|opening|transfer):' THEN m."referenceId" ELSE 'invmove:' || m."id" END AS key, sum(m."quantity"::bigint * m."unitCost") AS value, max(m."createdAt") AS at, min(m."id") AS move
+  SELECT CASE WHEN m."referenceId" ~ '^(stocktake|opening|transfer):' THEN m."referenceId" ELSE 'invmove:' || m."id" END AS key, sum(COALESCE(m."value", m."quantity"::bigint * m."unitCost")) AS value, max(m."createdAt") AS at, min(m."id") AS move
   FROM "InventoryMovement" m WHERE m."type" IN ('ADJUSTMENT', 'DAMAGE') AND m."unitCost" IS NOT NULL GROUP BY 1)`
 const findStock: Finder = async (tx, after, { timeZone }) => {
   const rows = await tx.$queryRaw<{ key: string; value: bigint; at: Date; type: string; reason: string | null; ref: string | null; product: string; take: string | null; transfer: string | null }[]>`
@@ -56,7 +56,7 @@ const findSupplierPayments: Finder = async (tx, after, { timeZone }) => (await t
   WHERE x."method" <> 'RETURN' AND 'spay:' || x."id" > ${after} AND ${due(Prisma.sql`'spay:' || x."id"`)} ORDER BY 'spay:' || x."id" LIMIT ${BATCH}`).map(r => supplierPaymentPosting({ ...r, ...dated(r, timeZone) }))
 // Returns to suppliers, which never change.
 const findSupplierReturns: Finder = async (tx, after) => (await tx.$queryRaw<{ id: string; number: string; supplier: string; date: Date; total: number; vat: number; refund: number; refundMethod: string | null; stock: number | null }[]>`
-  SELECT r."id", r."number", s."name" AS supplier, r."issuedOn" AS date, r."total", r."vatAmount" AS vat, r."refundAmount" AS refund, r."refundMethod", CASE WHEN r."locationId" IS NOT NULL THEN (SELECT COALESCE(-sum(m."quantity"::bigint * m."unitCost"), 0)::float8 FROM "InventoryMovement" m WHERE m."referenceId" = 'supplierreturn:' || r."id") END AS stock FROM "SupplierReturn" r JOIN "Supplier" s ON s."id" = r."supplierId"
+  SELECT r."id", r."number", s."name" AS supplier, r."issuedOn" AS date, r."total", r."vatAmount" AS vat, r."refundAmount" AS refund, r."refundMethod", CASE WHEN r."locationId" IS NOT NULL THEN (SELECT COALESCE(-sum(COALESCE(m."value", m."quantity"::bigint * m."unitCost")), 0)::float8 FROM "InventoryMovement" m WHERE m."referenceId" = 'supplierreturn:' || r."id") END AS stock FROM "SupplierReturn" r JOIN "Supplier" s ON s."id" = r."supplierId"
   WHERE 'sret:' || r."id" > ${after} AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'sret:' || r."id") ORDER BY 'sret:' || r."id" LIMIT ${BATCH}`).map(r => supplierReturnPosting({ ...r, date: day(r.date) }))
 // Costs that changed while there was stock. The database worked out what each did to its value. What a freight or customs
 // bill did is dated like that bill, so both fall in one month.

@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import type { Translate } from '@/lib/i18n'
 import { holdProducts } from '@/lib/costs'
+import { measureOf } from '@/lib/measures'
 import { db } from '@/lib/prisma'
 import { lockCodes } from '@/lib/products'
+import { usedProducts } from '@/lib/product-usage'
 import type { ProductInput } from '@/lib/product-input'
 import { COLUMNS, NEW_CATEGORY, fold, optionsText, planImport, readSheet, type Catalog, type Options, type Plan, type Sheet } from '@/lib/product-sheet'
 import { slugify } from '@/lib/slug'
@@ -25,7 +27,7 @@ async function loadCatalog(tx: Tx, sheet: Sheet, fields: Catalog['fields']): Pro
   const products = await tx.product.findMany({ where: { OR: [{ sku: { in: skus } }, { variants: { some: { sku: { in: skus } } } }] }, include: FULL })
   const own = await tx.product.findMany({ where: match, select: { id: true, name: true, sku: true, barcode: true } }), sizes = await tx.productVariant.findMany({ where: match, select: { productId: true, name: true, sku: true, barcode: true, product: { select: { name: true } } } })
   const owner = (x: { sku: string; barcode: string | null }, productId: string, name: string) => [x.sku, x.barcode].flatMap(code => (code ? [{ code, productId, name }] : []))
-  return { products, fields, categories: await tx.collection.findMany({ select: { id: true, name: true } }), owners: [...own.flatMap(p => owner(p, p.id, p.name)), ...sizes.flatMap(v => owner(v, v.productId, `${v.product.name} (${v.name})`))] }
+  return { products: products.map(p => ({ ...p, measure: measureOf(p.measure) })), fields, categories: await tx.collection.findMany({ select: { id: true, name: true } }), owners: [...own.flatMap(p => owner(p, p.id, p.name)), ...sizes.flatMap(v => owner(v, v.productId, `${v.product.name} (${v.name})`))] }
 }
 // Everything the person was shown, and the state it was worked out from. Saving compares it, so what is saved is
 // exactly what they saw.
@@ -34,6 +36,9 @@ const stampOf = (plan: Plan) => createHash('sha256').update(JSON.stringify([plan
 async function makePlan(tx: Tx, table: Table, options: Options) {
   if (table.rows.length > MAX_ROWS) throw userError('import.err.rows', 413, undefined, { count: table.rows.length, max: MAX_ROWS })
   const fields = await loadFields(tx), sheet = readSheet(table, fields), plan = planImport(sheet, await loadCatalog(tx, sheet, fields), options)
+  // Something already used stays counted in what it is.
+  const other = plan.saves.filter(s => s.before && s.before.measure !== s.next.measure), used = await usedProducts(tx, other.map(s => s.before!.id))
+  for (const { before } of other) if (used.has(before!.id)) for (const e of plan.entries) if (e.sku === before!.sku) Object.assign(e, { action: 'problem', changes: [], problems: [{ key: 'measure.err.used' }] })
   return { sheet, plan, stamp: stampOf(plan) }
 }
 export const previewImport = (table: Table, options: Options) => makePlan(db, table, options)
@@ -52,6 +57,11 @@ export async function applyImport(table: Table, options: Options, stamp: unknown
     if (now !== stamp) throw userError('import.err.moved', 409)
     if (!plan.saves.length) throw userError('import.err.nothing')
 
+    const other = plan.saves.flatMap(s => (s.before && s.before.measure !== s.next.measure ? [s.before.id] : []))
+    if (other.length) {
+      await tx.$queryRaw`SELECT 1 AS ok FROM "Product" WHERE "id" IN (SELECT jsonb_array_elements_text(${JSON.stringify(other)}::jsonb)) ORDER BY "id" FOR UPDATE`
+      if ((await usedProducts(tx, other)).size) throw userError('import.err.moved', 409)
+    }
     await holdProducts(tx, plan.saves.flatMap(s => s.before?.id ?? []))
     const made = new Map<string, string>(), last = await tx.collection.aggregate({ _max: { sortOrder: true } })
     if (plan.newCategories.length) await tx.collection.createMany({ data: plan.newCategories.map((name, i) => { const id = newId(); made.set(`${NEW_CATEGORY}${fold(name)}`, id); return { id, name, slug: `${slugify(name).slice(0, 80) || 'category'}-${id.slice(0, 8)}`, sortOrder: (last._max.sortOrder ?? -1) + 1 + i } }) })
@@ -64,9 +74,9 @@ export async function applyImport(table: Table, options: Options, stamp: unknown
     const moved = old.filter(s => s.before!.barcode && s.before!.barcode !== s.next.barcode).map(s => s.id), movedSizes = variants.filter(v => v.was?.barcode && v.was.barcode !== v.barcode).map(v => v.id!)
     if (moved.length) await tx.product.updateMany({ where: { id: { in: moved } }, data: { barcode: null } })
     if (movedSizes.length) await tx.productVariant.updateMany({ where: { id: { in: movedSizes } }, data: { barcode: null } })
-    for (const part of chunks(old)) await tx.$executeRaw`UPDATE "Product" p SET name = x.name, barcode = x.barcode, description = x.description, brand = x.brand, vendor = x.vendor, "productType" = x."productType", "basePrice" = x."basePrice", "compareAtPrice" = x."compareAtPrice", "costPrice" = x."costPrice", status = x.status::"ProductStatus",
+    for (const part of chunks(old)) await tx.$executeRaw`UPDATE "Product" p SET measure = x.measure, name = x.name, barcode = x.barcode, description = x.description, brand = x.brand, vendor = x.vendor, "productType" = x."productType", "basePrice" = x."basePrice", "compareAtPrice" = x."compareAtPrice", "costPrice" = x."costPrice", status = x.status::"ProductStatus",
       weight = x.weight, "weightUnit" = x."weightUnit", taxable = x.taxable, "trackInventory" = x."trackInventory", "continueSellingWhenOutOfStock" = x."continueSellingWhenOutOfStock", "requiresShipping" = x."requiresShipping", "updatedAt" = ${new Date()}
-      FROM jsonb_to_recordset(${JSON.stringify(part.map(s => ({ id: s.id, ...own(s.next) })))}::jsonb) AS x(id text, name text, barcode text, description text, brand text, vendor text, "productType" text, "basePrice" int, "compareAtPrice" int, "costPrice" int, status text, weight float8, "weightUnit" text, taxable bool, "trackInventory" bool, "continueSellingWhenOutOfStock" bool, "requiresShipping" bool) WHERE p.id = x.id`
+      FROM jsonb_to_recordset(${JSON.stringify(part.map(s => ({ id: s.id, ...own(s.next) })))}::jsonb) AS x(id text, measure text, name text, barcode text, description text, brand text, vendor text, "productType" text, "basePrice" int, "compareAtPrice" int, "costPrice" int, status text, weight float8, "weightUnit" text, taxable bool, "trackInventory" bool, "continueSellingWhenOutOfStock" bool, "requiresShipping" bool) WHERE p.id = x.id`
     for (const part of chunks(variants.filter(v => !v.was))) await tx.productVariant.createMany({ data: part.map(({ was: _w, id: _id, ...v }) => ({ id: newId(), ...v })) })
     const changed = variants.filter(({ was: w, ...v }) => w && (w.name !== v.name || w.barcode !== v.barcode || w.price !== v.price || w.compareAtPrice !== v.compareAtPrice || w.costPrice !== v.costPrice || w.optionJson !== v.optionJson))
     for (const part of chunks(changed)) await tx.$executeRaw`UPDATE "ProductVariant" v SET name = x.name, barcode = x.barcode, "optionJson" = x."optionJson", price = x.price, "compareAtPrice" = x."compareAtPrice", "costPrice" = x."costPrice" FROM jsonb_to_recordset(${JSON.stringify(part.map(({ was: _w, ...v }) => v))}::jsonb) AS x(id text, name text, barcode text, "optionJson" text, price int, "compareAtPrice" int, "costPrice" int) WHERE v.id = x.id`
@@ -97,7 +107,7 @@ export async function exportProducts(where: Prisma.ProductWhereInput | null, t: 
   const rows = products.flatMap(p => [
     row({
       sku: p.sku, name: p.name, basePrice: amount(p.basePrice), compareAtPrice: amount(p.compareAtPrice), costPrice: amount(p.costPrice), barcode: p.barcode, status: t(`products.status.${p.status}`), categories: p.collections.map(c => c.collection.name).join(' | '), tags: p.tags.map(x => x.value).join(' | '),
-      brand: p.brand, vendor: p.vendor, productType: p.productType, description: p.description, taxable: yesNo(p.taxable), trackInventory: yesNo(p.trackInventory), continueSellingWhenOutOfStock: yesNo(p.continueSellingWhenOutOfStock), requiresShipping: yesNo(p.requiresShipping), weight: p.weight, weightUnit: p.weightUnit,
+      brand: p.brand, vendor: p.vendor, productType: p.productType, description: p.description, taxable: yesNo(p.taxable), trackInventory: yesNo(p.trackInventory), measure: t(`measure.name.${measureOf(p.measure)}`), continueSellingWhenOutOfStock: yesNo(p.continueSellingWhenOutOfStock), requiresShipping: yesNo(p.requiresShipping), weight: p.weight, weightUnit: p.weightUnit,
     }, new Map(p.metafields.map(m => [m.definitionId, m.value]))),
     ...p.variants.map(v => row({ sku: v.sku, variantOf: p.sku, name: p.name, options: optionsText(parseOptionJson(v.optionJson)), basePrice: amount(v.price), compareAtPrice: amount(v.compareAtPrice), costPrice: amount(v.costPrice), barcode: v.barcode })),
   ])

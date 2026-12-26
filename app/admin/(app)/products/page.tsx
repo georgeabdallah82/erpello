@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Denied } from '@/components/denied'
 import { DownloadButton } from '@/components/download-button'
 import { getI18n } from '@/lib/i18n/server'
+import { per } from '@/lib/measures'
 import { pageUser } from '@/lib/page'
 import { hasPermission } from '@/lib/permissions'
 import { db } from '@/lib/prisma'
@@ -21,7 +22,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const counted = await db.product.groupBy({ by: ['status'], where: base, _count: { _all: true } })
   const count = (s?: string) => counted.reduce((n, c) => n + (!s || c.status === s ? c._count._all : 0), 0)
   const total = count(status), pages = Math.max(1, Math.ceil(total / SIZE)), page = Math.min(pages, Math.max(1, Math.trunc(Number(query.page)) || 1))
-  const rows = await db.product.findMany({ where: exact, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * SIZE, take: SIZE, select: { id: true, name: true, sku: true, status: true, basePrice: true, images: { select: { url: true }, orderBy: { sortOrder: 'asc' }, take: 1 }, variants: { select: { price: true } }, collections: { select: { collection: { select: { name: true } } } } } })
+  const rows = await db.product.findMany({ where: exact, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * SIZE, take: SIZE, select: { id: true, name: true, sku: true, status: true, basePrice: true, measure: true, images: { select: { url: true }, orderBy: { sortOrder: 'asc' }, take: 1 }, variants: { select: { price: true } }, collections: { select: { collection: { select: { name: true } } } } } })
   const link = (change: Partial<Record<keyof Query, string>>) => {
     const next = new URLSearchParams(Object.entries({ q, status: status ?? '', category, ...change }).filter(([, v]) => v))
     return `/admin/products${next.size ? `?${next}` : ''}`
@@ -34,7 +35,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       <button className="btn">{t('common.search')}</button>
     </form>
     <nav className="tabs" aria-label={t('common.status')}>{([undefined, ...PRODUCT_STATUSES]).map(s => <Link key={s ?? 'ALL'} href={link({ status: s ?? '' })} aria-current={s === status ? 'true' : undefined}>{t(s ? `products.status.${s}` : 'common.all')} <span className="muted">{count(s)}</span></Link>)}</nav>
-    {rows.length ? <ProductList key={link({ page: String(page) })} canEdit={canEdit} canLabel={hasPermission(user, 'inventory.view')} categories={categories} rows={rows.map(r => ({ id: r.id, name: r.name, sku: r.sku, status: r.status, photo: r.images[0]?.url ?? null, prices: r.variants.length ? r.variants.map(v => v.price ?? r.basePrice) : [r.basePrice], variants: r.variants.length, categories: r.collections.map(c => c.collection.name) }))} />
+    {rows.length ? <ProductList key={link({ page: String(page) })} canEdit={canEdit} canLabel={hasPermission(user, 'inventory.view')} categories={categories} rows={rows.map(r => ({ per: per(t, r.measure), id: r.id, name: r.name, sku: r.sku, status: r.status, photo: r.images[0]?.url ?? null, prices: r.variants.length ? r.variants.map(v => v.price ?? r.basePrice) : [r.basePrice], variants: r.variants.length, categories: r.collections.map(c => c.collection.name) }))} />
       : <p className="card">{t(q || category || status ? 'products.noMatch' : 'products.empty')}</p>}
     {pages > 1 && <nav className="row" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link({ page: String(page - 1) })}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link({ page: String(page + 1) })}>{t('common.next')}</Link>}</nav>}
   </>

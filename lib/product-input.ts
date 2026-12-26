@@ -1,5 +1,6 @@
 import { MAX_CENTS } from '@/lib/money'
-import { MAX_PACKS, MAX_PACK_SIZE, type Pack } from '@/lib/packs'
+import { inUnits, measureOf, scaleOf, type Measure } from '@/lib/measures'
+import { MAX_PACKS, MAX_PACK_SIZE, MAX_PACK_WEIGHT, type Pack } from '@/lib/packs'
 import { userError } from '@/lib/user-error'
 import { optionKey, type Option } from '@/lib/variant-plan'
 
@@ -13,7 +14,7 @@ export const PHOTO_PATH = /^products\/[a-f0-9-]{36}\.(?:png|jpg|webp)$/
 
 export type VariantInput = { id: string | null; name: string; sku: string; barcode: string | null; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 export type ProductInput = {
-  name: string; sku: string; barcode: string | null; description: string | null; brand: string | null; vendor: string | null; productType: string | null
+  measure: Measure; name: string; sku: string; barcode: string | null; description: string | null; brand: string | null; vendor: string | null; productType: string | null
   basePrice: number; compareAtPrice: number | null; costPrice: number | null; status: ProductStatus
   weight: number | null; weightUnit: string | null; taxable: boolean; trackInventory: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
   photos: string[]; tags: string[]; categoryIds: string[]; fields: { definitionId: string; value: string }[]; variants: VariantInput[]; packs: Pack[]
@@ -58,10 +59,11 @@ export function readProduct(raw: unknown): ProductInput {
   if (new Set(variants.map(v => Object.keys(v.options).sort().join('|'))).size > 1 || new Set(variants.map(v => optionKey(v.options).toLowerCase())).size < variants.length) throw userError('products.err.options')
   const barcode = optional(b.barcode, 120)
   if (list(b.packs).length > MAX_PACKS) throw userError('packs.err.tooMany', 400, undefined, { max: MAX_PACKS })
+  const measure = measureOf(b.measure), most = scaleOf(measure) === 1 ? MAX_PACK_SIZE : MAX_PACK_WEIGHT
   const packs = list(b.packs).map((p: any): Pack => {
     const packName = text(p?.name, 40).replace(/\s+/g, ' '), size = p?.size
     if (!packName) throw userError('packs.err.name')
-    if (!Number.isInteger(size) || size < 2 || size > MAX_PACK_SIZE) throw userError('packs.err.size', 400, undefined, { name: packName, max: MAX_PACK_SIZE })
+    if (!Number.isInteger(size) || size < 2 || size > most) throw userError('packs.err.size', 400, undefined, { name: packName, min: inUnits(2, measure), max: inUnits(most, measure) })
     return { name: packName, size }
   }).sort((a, b) => a.size - b.size)
   if (new Set(packs.map(p => p.name.toLowerCase())).size < packs.length) throw userError('packs.err.twice')
@@ -72,7 +74,7 @@ export function readProduct(raw: unknown): ProductInput {
     seen.add(code)
   }
   return {
-    name, sku, barcode, description: optional(b.description, 20_000), brand: optional(b.brand, 160), vendor: optional(b.vendor, 160), productType: optional(b.productType, 160),
+    measure, name, sku, barcode, description: optional(b.description, 20_000), brand: optional(b.brand, 160), vendor: optional(b.vendor, 160), productType: optional(b.productType, 160),
     basePrice, compareAtPrice: compareAt(b.compareAtPrice, basePrice), costPrice: readCents(b.costPrice), status: b.status as ProductStatus,
     weight, weightUnit: weight === null ? null : WEIGHT_UNITS.find(u => u === b.weightUnit) ?? 'kg',
     taxable: b.taxable !== false, trackInventory: b.trackInventory !== false, continueSellingWhenOutOfStock: b.continueSellingWhenOutOfStock === true, requiresShipping: b.requiresShipping !== false,

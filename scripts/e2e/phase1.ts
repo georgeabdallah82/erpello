@@ -14,6 +14,7 @@ import { BUYING_PAGES, buyingChecks } from './buying'
 import { BOOKS_PAGES, booksChecks, nightJobChecks } from './books'
 import { BILL_PAGES, billChecks } from './bills'
 import { landedChecks } from './landed'
+import { measureChecks } from './measures'
 import { packChecks } from './packs'
 import { VALUE_PAGES, valueChecks } from './stock-value'
 import { STOCK_PAGES, stockChecks } from './stock'
@@ -142,6 +143,7 @@ async function main() {
     await valueChecks({ BASE, page, product: products.path, order: buying.order, check, shot, sql: query => admin(query, urlOf(names[1])) })
     const landed = await landedChecks({ BASE, page, order: buying.order, check, shot, sql: query => admin(query, urlOf(names[1])) }); ONE.landedBill = landed.landedBill
     Object.assign(ONE, await packChecks({ BASE, page, product: products.path, check, shot }))
+    Object.assign(ONE, await measureChecks({ BASE, page, check, shot }))
     const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       for (const lang of ['en', 'ar']) {
@@ -208,7 +210,7 @@ async function main() {
       for (const query of ['', `?category=${products.category}`]) assert.equal((await readTable(new Uint8Array(await (await fetch(`${BASE}/api/admin/products/export${query}`, { headers: { cookie } })).arrayBuffer())).catch(e => e.key)), 'import.err.empty')
       const tried = await (await fetch(`${BASE}/api/admin/products/import?mode=update`, { method: 'POST', headers: { cookie, origin: BASE }, body: 'SKU,Price\nOIL,1' })).json(); assert.equal(tried.entries[0].action, 'skip')
       for (const action of ['DELETE', 'ARCHIVED']) assert.equal((await omar.ok('/api/admin/products/bulk', 'POST', { ids: [products.id], action })).data.count, 0)
-      assert.deepEqual((await admin('SELECT name, status FROM "Product"', urlOf(names[1]))), [{ name: 'Koura olive oil', status: 'ACTIVE' }])
+      assert.deepEqual((await admin('SELECT name, status FROM "Product" ORDER BY name', urlOf(names[1]))), [{ name: 'Halloumi, loose', status: 'ACTIVE' }, { name: 'Koura olive oil', status: 'ACTIVE' }])
       const spoofed = await omar.send('/admin', 'GET', undefined, { 'x-company-id': idA, 'x-forwarded-host': 'cedar.example' })
       assert.match(spoofed.text, /Jasmine Foods/); assert.ok(!spoofed.text.includes(A.name))
       // Changing his own company leaves A's as it was.

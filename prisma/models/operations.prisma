@@ -355,6 +355,7 @@ model PurchaseOrderItem {
   // Bought in boxes: the pack's name and how many pieces it holds. Quantities are always in pieces.
   packName         String?
   packSize         Int?
+  measure          String        @default("PIECE")
   purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   receiptLines     PurchaseReceiptLine[]
   @@unique([purchaseOrderId, productId, variantId], map: "PurchaseOrderItem_once")
@@ -392,6 +393,7 @@ model PurchaseReceiptLine {
   total       Int
   packName    String?
   packSize    Int?
+  measure     String  @default("PIECE")
   lot         String?
   expiresOn   DateTime?         @db.Date
   receipt     PurchaseReceipt   @relation(fields: [receiptId], references: [id], onDelete: Restrict)

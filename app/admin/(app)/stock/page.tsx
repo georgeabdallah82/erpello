@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Denied } from '@/components/denied'
 import { NoLocation } from '@/components/no-location'
 import { getI18n } from '@/lib/i18n/server'
+import { qty } from '@/lib/measures'
 import { openLocations } from '@/lib/locations'
 import { pageUser } from '@/lib/page'
 import { STATES, stockLevels } from '@/lib/stock-list'
@@ -25,7 +26,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
     </form>
     <nav className="tabs" aria-label={t('common.status')}>{[undefined, ...STATES].map(s => <Link key={s ?? 'all'} href={link({ state: s ?? '' })} aria-current={s === state ? 'true' : undefined}>{t(s ? `stock.state.${s}` : 'common.all')} <span className="muted">{s ? counts[s] : STATES.reduce((n, x) => n + counts[x], 0)}</span></Link>)}</nav>
     {rows.length ? <div className="table-wrap"><table><thead><tr><th>{t('products.product')}</th><th>{t('products.sku')}</th><th className="num">{t('stock.onHand')}</th><th className="num">{t('stock.reserved')}</th><th className="num">{t('stock.free')}</th><th>{t('common.status')}</th></tr></thead><tbody>{rows.map(r => <tr key={`${r.productId}:${r.variantId ?? ''}`}>
-      <td><Link href={`/admin/stock/${r.productId}`}><bdi>{r.name}</bdi></Link>{r.size && <span className="muted"> · <bdi>{r.size}</bdi></span>}</td><td><span className="ltr">{r.sku}</span></td><td className="num">{r.onHand}</td><td className="num">{r.reserved}</td><td className="num"><strong>{r.onHand - r.reserved}</strong></td><td><span className={PILL[r.state]}>{t(`stock.state.${r.state}`)}</span></td></tr>)}</tbody></table></div>
+      <td><Link href={`/admin/stock/${r.productId}`}><bdi>{r.name}</bdi></Link>{r.size && <span className="muted"> · <bdi>{r.size}</bdi></span>}</td><td><span className="ltr">{r.sku}</span></td><td className="num">{qty(t, r.onHand, r.measure)}</td><td className="num">{qty(t, r.reserved, r.measure)}</td><td className="num"><strong>{qty(t, r.onHand - r.reserved, r.measure)}</strong></td><td><span className={PILL[r.state]}>{t(`stock.state.${r.state}`)}</span></td></tr>)}</tbody></table></div>
       : <p className="card">{t(q || state ? 'products.noMatch' : 'stock.empty')}</p>}
     {pages > 1 && <nav className="row" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link({ page: String(page - 1) })}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link({ page: String(page + 1) })}>{t('common.next')}</Link>}</nav>}
   </>

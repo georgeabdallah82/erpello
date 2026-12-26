@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, type InputHTMLAttributes } from 'react'
+import { inUnits, scaleOf } from '@/lib/measures'
+import { useI18n } from '@/lib/i18n/client'
 
 // Number boxes that let people type freely. A box bound straight to a number reformats on every
 // key press: "1" turns into "1.00" so the next digit lands after the decimals, a cleared box
@@ -68,4 +70,11 @@ export function MoneyInput({ cents, onCents, empty = null, onFocus, onBlur, ...r
     onFocus={e => { d.onFocus(e); onFocus?.(e) }}
     onBlur={e => { d.onBlur(); onBlur?.(e) }}
     onChange={e => d.onChange(clean(e.target.value, true, false))} />
+}
+
+// A quantity of something: whole pieces, or kilos typed as "1.5" and passed on as 1500 (lib/measures.ts), with the unit beside.
+export function QtyInput({ value, measure, onValue, empty, ...rest }: Omit<React.ComponentProps<typeof NumInput>, 'decimals' | 'negative'> & { measure: string | null | undefined }) {
+  const { t } = useI18n(), scale = scaleOf(measure)
+  if (scale === 1) return <NumInput {...rest} value={value} onValue={onValue} empty={empty} />
+  return <span className="qty"><NumInput {...rest} decimals value={value == null ? value : inUnits(value, measure)} empty={empty} onValue={n => onValue(n === null ? null : Math.round(n * scale))} /><span className="muted">{t(`measure.${measure as 'KG'}`)}</span></span>
 }

@@ -7,7 +7,7 @@ import { readSupplier, readVatPercent } from '@/lib/suppliers'
 import { UserError } from '@/lib/user-error'
 
 const key = (k: string) => (e: unknown) => e instanceof UserError && e.key === k
-const item = (name: string, more: Partial<ReorderStock> = {}): ReorderStock => ({ productId: name, variantId: null, name, size: null, sku: name, supplier: null, free: 0, coming: 0, low: 5, sold: 0, cost: null, ...more })
+const item = (name: string, more: Partial<ReorderStock> = {}): ReorderStock => ({ productId: name, variantId: null, name, size: null, sku: name, measure: 'PIECE', supplier: null, free: 0, coming: 0, low: 5, sold: 0, cost: null, ...more })
 
 describe('what to reorder', () => {
   const of = (stock: ReorderStock[], days = 30) => reorderList(stock, days).map(r => [r.name, r.suggested, r.daysLeft])
