@@ -21,6 +21,13 @@ describe('the backend audit catches what it is for', () => {
     assert.ok(auditRoute('app/api/admin/x/route.ts', good + 'const c = body.companyId').some(f => /reads a company/.test(f)))
     assert.ok(auditRoute('app/api/admin/x/route.ts', good + "const c = req.headers.get('x-company-id'), companyId = c").some(f => /reads a company/.test(f)))
   })
+  it('an operator route must check for the operator, write their log and stay out of company data; no other route may do the operator\'s work', () => {
+    const op = "export const POST = route(async () => {\n  const o = await requireOperator()\n  await operatorLog(o.id, 'x')\n})\n", at = 'app/api/operator/x/route.ts'
+    assert.deepEqual(auditRoute(at, op), [])
+    assert.ok(auditRoute(at, op.replace('requireOperator', 'requireStaff')).length); assert.ok(auditRoute(at, op.replace('operatorLog', 'log')).length)
+    assert.ok(auditRoute(at, "import { db } from '@/lib/prisma'\n" + op).some(f => /own data/.test(f)))
+    assert.ok(auditRoute('app/api/admin/x/route.ts', good + 'await setCompanyStatus(id)').some(f => /only the operator/.test(f)))
+  })
   it('memory shared between requests, shared caches and a second database client are refused', () => {
     assert.ok(auditFile('lib/x.ts', 'const cache = new Map()').length)
     assert.ok(auditFile('lib/x.ts', 'let settings: Settings | null = null').length)

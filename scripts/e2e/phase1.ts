@@ -6,13 +6,14 @@ import { closeControl, control } from '@/lib/control/db'
 import { seal } from '@/lib/seal'
 import { timeStep, totpAt } from '@/lib/two-step'
 import { admin, stamp, urlOf } from '../lib/test-databases'
+import { operatorChecks } from './operator'
 import { PRODUCT_PAGES, productChecks } from './products'
 
 // Drives the built Worker the way people use it: two companies, a real browser, a real PostgreSQL. Run
 // `npm run build:cloudflare` first.   TEST_DATABASE_URL=postgresql://... npm run e2e   (SHOTS=folder saves pictures)
 const { chromium } = createRequire(import.meta.url)('playwright')
 const PORT = 8799, BASE = `http://localhost:${PORT}`, SHOTS = process.env.SHOTS
-const names = ['control', 'a', 'b'].map(n => `${stamp}_${n}`)
+const names = ['control', 'a', 'b', 'c'].map(n => `${stamp}_${n}`)
 process.env.CONTROL_DATABASE_URL = urlOf(names[0])
 process.env.DATA_ENCRYPTION_KEY = 'e2e-data-key-0123456789abcdefghijkl'
 process.env.AUTH_SECRET = 'e2e-auth-secret-0123456789abcdefghijkl'
@@ -235,6 +236,7 @@ async function main() {
       for (let i = 0; i < 10; i++) statuses.push((await guesser.send('/api/admin/login', 'POST', { email: B.email, password: `wrong-guess-${i}` }, { 'cf-connecting-ip': '203.0.113.9' })).status)
       assert.deepEqual([statuses[0], statuses.at(-1)], [401, 429])
     })
+    await operatorChecks({ BASE, browser, check, shot: SHOTS, controlUrl: urlOf(names[0]), usedUrl: urlOf(names[1]), emptyUrl: urlOf(names[3]), staff: omar, companyB: idB, PASSWORD })
     await check('when a company\'s database is down its people see an error, never made-up data; the other company works', async () => {
       await control('UPDATE company SET database_url_sealed = $2 WHERE id = $1', [idA, await seal('company-database', idA, 'postgresql://x:x@127.0.0.1:1/none')])
       const res = await rana.send('/admin/users'); assert.ok(!res.text.includes('Rana'))
