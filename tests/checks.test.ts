@@ -27,6 +27,8 @@ describe('the backend audit catches what it is for', () => {
     assert.ok(auditRoute(at, op.replace('requireOperator', 'requireStaff')).length); assert.ok(auditRoute(at, op.replace('operatorLog', 'log')).length)
     assert.ok(auditRoute(at, "import { db } from '@/lib/prisma'\n" + op).some(f => /own data/.test(f)))
     assert.ok(auditRoute('app/api/admin/x/route.ts', good + 'await setCompanyStatus(id)').some(f => /only the operator/.test(f)))
+    for (const work of ['openAsOperator(o, id)', 'setCompanyModules(id, [])']) assert.ok(auditRoute('app/api/admin/x/route.ts', good + work).some(f => /only the operator/.test(f)), work)
+    assert.ok(auditRoute(at, op + "await setTicket('op-company', o.id, id)").some(f => /opens a company as the operator/.test(f)))
   })
   it('memory shared between requests, shared caches and a second database client are refused', () => {
     assert.ok(auditFile('lib/x.ts', 'const cache = new Map()').length)
