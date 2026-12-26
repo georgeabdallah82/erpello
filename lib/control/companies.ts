@@ -1,0 +1,30 @@
+import { control } from '@/lib/control/db'
+import { open, seal } from '@/lib/seal'
+
+export type Company = { id: string; slug: string; name: string; databaseUrl: string }
+type Row = { id: string; slug: string; name: string; database_url_sealed: string }
+export const COMPANY_COLUMNS = 'c.id, c.slug, c.name, c.database_url_sealed'
+
+export async function companyFromRow(row: Row): Promise<Company> {
+  const databaseUrl = await open('company-database', row.id, row.database_url_sealed)
+  if (!databaseUrl) throw new Error(`The database address of company ${row.id} can't be opened. Was DATA_ENCRYPTION_KEY changed?`)
+  return { id: row.id, slug: row.slug, name: row.name, databaseUrl }
+}
+
+// Every active company, the update-first (canary) ones first. For scheduled jobs and scripts, never for a page.
+export async function activeCompanies(): Promise<Company[]> {
+  const rows = await control<Row>(`SELECT ${COMPANY_COLUMNS} FROM company c WHERE c.status = 'active' ORDER BY c.is_canary DESC, c.created_at, c.id`)
+  return Promise.all(rows.map(companyFromRow))
+}
+
+export async function registerCompany(input: { slug: string; name: string; databaseUrl: string; canary?: boolean }): Promise<Company> {
+  const id = `co_${crypto.randomUUID().replaceAll('-', '')}`
+  await control('INSERT INTO company (id, slug, name, database_url_sealed, is_canary) VALUES ($1, $2, $3, $4, $5)', [id, input.slug, input.name, await seal('company-database', id, input.databaseUrl), !!input.canary])
+  return { id, slug: input.slug, name: input.name, databaseUrl: input.databaseUrl }
+}
+
+export async function renameCompany(id: string, name: string) { await control('UPDATE company SET name = $2 WHERE id = $1', [id, name]) }
+export async function activeCompany(id: string): Promise<Company | null> {
+  const [row] = await control<Row>(`SELECT ${COMPANY_COLUMNS} FROM company c WHERE c.id = $1 AND c.status = 'active'`, [id])
+  return row ? companyFromRow(row) : null
+}
