@@ -243,6 +243,7 @@ model InventoryItem {
   variant            ProductVariant?          @relation(fields: [variantId], references: [id], onDelete: Cascade)
   location           StoreLocation            @relation(fields: [locationId], references: [id], onDelete: Restrict)
   movements          InventoryMovement[]
+  batches            StockBatch[]
   // NULLS NOT DISTINCT in the database: a product without sizes has one row in each location too.
   @@unique([productId, variantId, locationId])
   @@index([productId, variantId])

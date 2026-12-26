@@ -1,5 +1,6 @@
+import { arriveBatches, batchesOn, returnBatches, tookFrom, type Taken } from '@/lib/batches'
 import { db } from '@/lib/prisma'
-import { TIMES, moveStock, nextNumber, openLocation, readQuantity, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
+import { TIMES, lockShelves, moveStock, nextNumber, openLocation, readQuantity, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
 
 // Moving stock from one location to another. A draft changes nothing; sending takes the stock off the first shelf;
@@ -45,7 +46,11 @@ export const sendTransfer = (actorId: string, id: string, seen: unknown) => db.$
   const transfer = await held(tx, id, seen, 'DRAFT')
   const from = await openLocation(tx, transfer.fromLocationId); await openLocation(tx, transfer.toLocationId)
   const shelf = await shelves(tx, from.id, transfer.items)
+  await lockShelves(tx, [...shelf.values()])
+  const before = await batchesOn(tx, [...shelf.values()])
   await moveStock(tx, { type: 'TRANSFER', reason: null, referenceId: transferRef(id), actorId, costed: false }, transfer.items.map(i => ({ inventoryId: shelf.get(unitKey(i))!, delta: -i.quantity })))
+  const taken = tookFrom(before, await batchesOn(tx, [...shelf.values()])), lots = transfer.items.flatMap(i => { const batches = taken.get(shelf.get(unitKey(i))!); return batches ? [{ id: i.id, batches }] : [] })
+  if (lots.length) await tx.$executeRaw`UPDATE "InventoryTransferItem" i SET "batches" = w.batches FROM jsonb_to_recordset(${JSON.stringify(lots)}::jsonb) AS w(id text, batches jsonb) WHERE i."id" = w.id`
   return tx.inventoryTransfer.update({ where: { id }, data: { status: 'IN_TRANSIT', shippedAt: new Date() } })
 }, TIMES)
 
@@ -59,6 +64,7 @@ export const receiveTransfer = (actorId: string, id: string, received: unknown, 
   const move = { reason: null, referenceId: transferRef(id), actorId }
   await moveStock(tx, { ...move, type: 'TRANSFER', costed: false }, items.map(i => ({ inventoryId: shelf.get(unitKey(i))!, delta: i.quantity })))
   await moveStock(tx, { ...move, type: 'ADJUSTMENT', costed: true }, items.map(i => ({ inventoryId: shelf.get(unitKey(i))!, delta: i.received - i.quantity })))
+  await arriveBatches(tx, actorId, to.id, items.map(i => ({ ...i, inventoryId: shelf.get(unitKey(i))!, batches: i.batches as Taken[] | null })))
   await tx.$executeRaw`UPDATE "InventoryTransferItem" i SET "received" = w.received FROM jsonb_to_recordset(${JSON.stringify(items.map(i => ({ id: i.id, received: i.received })))}::jsonb) AS w(id text, received int) WHERE i."id" = w.id`
   const done = await tx.inventoryTransfer.update({ where: { id }, data: { status: 'RECEIVED', receivedAt: new Date() } })
   return { transfer: done, missing: items.reduce((n, i) => n + i.quantity - i.received, 0) }
@@ -71,6 +77,7 @@ export const cancelTransfer = (actorId: string, id: string, seen: unknown) => db
   if (transfer.status === 'IN_TRANSIT') {
     const from = await openLocation(tx, transfer.fromLocationId), shelf = await shelves(tx, from.id, transfer.items)
     await moveStock(tx, { type: 'TRANSFER', reason: null, referenceId: transferRef(id), actorId, costed: false }, transfer.items.map(i => ({ inventoryId: shelf.get(unitKey(i))!, delta: i.quantity })))
+    await returnBatches(tx, actorId, from.id, transfer.items.map(i => ({ ...i, inventoryId: shelf.get(unitKey(i))!, batches: i.batches as Taken[] | null })))
   }
   return { transfer: await tx.inventoryTransfer.update({ where: { id }, data: { status: 'CANCELLED' } }), returned: transfer.status === 'IN_TRANSIT' }
 }, TIMES)

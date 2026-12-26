@@ -61,7 +61,8 @@ export async function lockShelves(tx: Tx, ids: string[]): Promise<Map<string, Sh
   return new Map(rows.map(r => [r.id, r]))
 }
 
-// `costed`: stock found or lost, which the books follow at what the product costs now. A transfer is not: the company
+// `costed`: stock found or lost, which the books follow at what the product costs now (empty when nobody said, which is
+// not the same as nothing). A transfer is not: the company
 // has as much as before.
 type Move = { type: 'ADJUSTMENT' | 'DAMAGE' | 'TRANSFER'; reason: string | null; referenceId: string | null; actorId: string; costed: boolean }
 export async function moveStock(tx: Tx, move: Move, lines: { inventoryId: string; delta: number }[]) {
@@ -77,7 +78,7 @@ export async function moveStock(tx: Tx, move: Move, lines: { inventoryId: string
   }
   await tx.$executeRaw`UPDATE "InventoryItem" i SET "quantity" = i."quantity" + w.delta FROM jsonb_to_recordset(${JSON.stringify(work)}::jsonb) AS w("inventoryId" text, delta int) WHERE i."id" = w."inventoryId"`
   const { costed, ...own } = move
-  await tx.inventoryMovement.createMany({ data: work.map(l => ({ ...own, inventoryId: l.inventoryId, quantity: l.delta, unitCost: costed ? shelf.get(l.inventoryId)!.cost ?? 0 : null })) })
+  await tx.inventoryMovement.createMany({ data: work.map(l => ({ ...own, inventoryId: l.inventoryId, quantity: l.delta, unitCost: costed ? shelf.get(l.inventoryId)!.cost : null })) })
 }
 
 export async function nextNumber(tx: Tx, counter: string, prefix: string) {

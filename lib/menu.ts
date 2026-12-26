@@ -24,6 +24,8 @@ export const MENU: MenuArea[] = [
       { href: '/admin/stock', label: 'page.stock', permission: 'inventory.view', icon: 'levels' },
       { href: '/admin/transfers', label: 'page.transfers', permission: 'transfers.view', icon: 'transfers' },
       { href: '/admin/stock-takes', label: 'page.takes', permission: 'inventory.view', icon: 'takes' },
+      { href: '/admin/batches', label: 'page.batches', permission: 'inventory.view', icon: 'batches' },
+      { href: '/admin/labels', label: 'page.labels', permission: 'inventory.view', icon: 'labels' },
       { href: '/admin/locations', label: 'page.locations', permission: 'inventory.view', icon: 'locations' },
     ] },
   ] },

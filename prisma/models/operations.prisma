@@ -120,6 +120,8 @@ model InventoryTransferItem {
   variantId  String?
   quantity   Int               @default(0)
   received   Int               @default(0)
+  // What it took out of which batch when it was sent (lib/batches.ts).
+  batches    Json?
   transfer   InventoryTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
   @@index([transferId])
   @@index([productId, variantId])

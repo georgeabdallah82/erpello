@@ -21,3 +21,6 @@ export const formatLocale = (locale: Locale) => (locale === 'ar' ? 'ar-LB-u-nu-l
 export function formatDateTime(value: Date | string, locale: Locale, timeZone: string) {
   return new Intl.DateTimeFormat(formatLocale(locale), { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(value))
 }
+// A day with no time in it (an expiry date): the same day everywhere.
+export const formatDay = (value: Date, locale: Locale) => new Intl.DateTimeFormat(formatLocale(locale), { dateStyle: 'medium', timeZone: 'UTC' }).format(value)
+export const formatDaysLeft = (days: number, locale: Locale) => new Intl.RelativeTimeFormat(formatLocale(locale), { numeric: 'auto' }).format(days, 'day')

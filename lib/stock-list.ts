@@ -33,12 +33,12 @@ export async function stockLevels(input: { q: string; locationId: string; state?
 
 export type Found = { productId: string; variantId: string | null; name: string; size: string | null; sku: string; onHand: number; free: number; exact: boolean }
 // A scanned barcode or a whole SKU finds exactly its item; otherwise names and SKUs that hold the words.
-export async function findItems(raw: unknown, locationId: unknown): Promise<Found[]> {
+export async function findItems(raw: unknown, locationId: unknown, all = false): Promise<Found[]> {
   const q = String(raw ?? '').trim().slice(0, 120), at = String(locationId ?? '')
   if (q.length < 2) return []
   const rows = await db.$queryRaw<Found[]>`SELECT u."productId", u."variantId", u.name, u.size, u.sku, COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, COALESCE(u.barcode = ${q} OR lower(u.sku) = lower(${q}), false) AS exact
     FROM ${UNITS} u LEFT JOIN "InventoryItem" i ON i."productId" = u."productId" AND i."variantId" IS NOT DISTINCT FROM u."variantId" AND i."locationId" = ${at}
-    WHERE u.tracked AND u.status <> 'ARCHIVED' AND (u.barcode = ${q} OR strpos(lower(u.sku), lower(${q})) > 0 OR strpos(lower(u.name), lower(${q})) > 0)
+    WHERE (u.tracked OR ${all}) AND u.status <> 'ARCHIVED' AND (u.barcode = ${q} OR strpos(lower(u.sku), lower(${q})) > 0 OR strpos(lower(u.name), lower(${q})) > 0)
     ORDER BY exact DESC, lower(u.name), u.size NULLS FIRST LIMIT 25`
   return rows[0]?.exact ? rows.filter(r => r.exact) : rows
 }
