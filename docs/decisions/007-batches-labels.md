@@ -11,4 +11,4 @@ Kept from the source: a batch only describes stock that is already there; stock 
 - **Labels:** items are picked, or added from a location's stock, instead of loading every product. Small labels have thinner side margins: with the source's, a 13-digit code came out under 0.25 mm a bar on 40 x 30 mm.
 - **An unknown cost is kept as unknown** in the movement (`unitCost` empty), not as zero. The books engine must not skip such an ADJUSTMENT or DAMAGE in silence, as the source would.
 
-Not here yet: recording the lot while receiving a purchase order (next module), and a warning at the till before something expired is sold (Phase 3).
+Not here yet: a warning at the till before something expired is sold (Phase 3).
