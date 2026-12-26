@@ -1,0 +1,59 @@
+{
+  "name": "erpello",
+  "version": "0.1.0",
+  "description": "Erpello, an ERP for small and medium businesses.",
+  "private": true,
+  "scripts": {
+    "postinstall": "prisma generate",
+    "dev": "next dev -p 3000",
+    "build": "prisma generate && next build",
+    "build:cloudflare": "prisma generate && opennextjs-cloudflare build && node scripts/check-worker-charset.mjs",
+    "preview": "wrangler dev --port 8787 --ip 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "test": "tsx --test \"tests/*.test.ts\"",
+    "test:db": "tsx --test \"tests/db/*.dbtest.ts\"",
+    "backend:audit": "node scripts/backend-audit.mjs",
+    "brand:check": "node scripts/brand-check.mjs",
+    "i18n:check": "tsx scripts/i18n-check.ts",
+    "check": "npm run lint && npm run typecheck && npm test && npm run backend:audit && npm run brand:check && npm run i18n:check",
+    "db:migrate": "tsx scripts/migrate-companies.ts",
+    "company": "tsx scripts/company.ts"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.0",
+    "@prisma/adapter-neon": "^6.19.3",
+    "@prisma/adapter-pg": "^6.19.3",
+    "@prisma/client": "^6.19.3",
+    "jose": "^6.0.0",
+    "lucide-react": "^1.45.0",
+    "next": "^16.4.6",
+    "pg": "^8.23.1",
+    "qrcode-generator": "^2.0.4",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@opennextjs/cloudflare": "^1.20.16",
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "oxlint": "1.97.0",
+    "prisma": "^6.19.3",
+    "tsx": "^4.19.4",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.175.0"
+  },
+  "overrides": {
+    "postcss": "8.5.26",
+    "deepmerge-ts": "^8.0.2",
+    "sharp": "^0.35.5",
+    "glob": "^14.0.9",
+    "minimatch": "^11.0.13",
+    "effect": "^3.22.5",
+    "terser": "^5.51.4"
+  },
+  "engines": { "node": ">=22.0.0" }
+}
