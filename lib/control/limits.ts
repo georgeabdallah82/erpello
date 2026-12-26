@@ -14,5 +14,5 @@ export async function countTry(key: string, max: number, windowMs: number): Prom
   const allowed = row.count <= max
   return { allowed, remaining: Math.max(0, max - row.count), retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil(Number(row.left))) }
 }
-export async function clearTries(key: string) { await control('DELETE FROM rate_limit WHERE key = $1', [key]) }
-export async function pruneTries() { await control('DELETE FROM rate_limit WHERE reset_at < now()') }
+// Also drops every count that is over, so the table stays small.
+export async function clearTries(key: string) { await control('DELETE FROM rate_limit WHERE key = $1 OR reset_at < now()', [key]) }
