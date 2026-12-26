@@ -16,4 +16,4 @@ For the books engine, from `InventoryMovement.referenceId`:
 - `stocktake:<id>`, and an ADJUSTMENT or DAMAGE with a cost, are gains and losses. `transfer:<id>` with type ADJUSTMENT is a loss; with type TRANSFER it has no cost, because nothing was gained or lost.
 - An item without a cost has a null `unitCost`. It must be shown to someone, not posted as zero in silence.
 
-Not moved yet: warnings when stock runs low (only the list shows it), outgoing webhooks, and batches (next module).
+Not moved yet: warnings when stock runs low (only the list shows it) and outgoing webhooks.
