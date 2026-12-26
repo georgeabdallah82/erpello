@@ -1,0 +1,98 @@
+import { Prisma } from '@prisma/client'
+import { delta, deliveryPosting, entryDate, isBalanced, stockPosting, type EntrySource, type Posting } from '@/lib/accounting'
+import { companyToday, day } from '@/lib/batches'
+import { getCompanyProfile } from '@/lib/company/profile'
+import { db } from '@/lib/prisma'
+import { TIMES, type Tx } from '@/lib/stock'
+
+// The posting run: brings the books up to date from the company's records (docs/decisions/010-books.md).
+// - It works in batches. Each is one transaction that takes the ledger lock before it reads anything, so two runs at
+//   once (the night's job and someone pressing "Bring up to date") never post the same thing twice.
+// - Each kind of record has a finder below, which names the documents whose posting is missing or no longer right. A new
+//   module adds its finder here, together with its posting in lib/accounting.ts.
+const LAST_RUN = 'books.lastRun', BATCH = 200
+export const LARGEST = 2_147_483_647 // cents: the largest amount one line of an entry holds
+type Context = { timeZone: string }
+type Finder = (tx: Tx, after: string, context: Context) => Promise<Posting[]>
+
+// The day it was, where the company is.
+export const dayIn = (at: Date, timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)
+
+// Stock counted, found, lost or written off. A stock take, an opening count and what a transfer lost are one document
+// each; any other change is its own. History rows never change (inventory_movement_final), so what a document posted
+// only differs from what it should have when it is new. A change made while the product had no cost has nothing to post:
+// it is posted once a cost is filled in, at that cost, and never looked at again.
+export const STOCK_DOCUMENTS = Prisma.sql`(
+  SELECT CASE WHEN m."referenceId" ~ '^(stocktake|opening|transfer):' THEN m."referenceId" ELSE 'invmove:' || m."id" END AS key, sum(m."quantity"::bigint * m."unitCost") AS value, max(m."createdAt") AS at, min(m."id") AS move
+  FROM "InventoryMovement" m WHERE m."type" IN ('ADJUSTMENT', 'DAMAGE') AND m."unitCost" IS NOT NULL GROUP BY 1
+  UNION ALL
+  SELECT 'latecost:' || m."id", m."quantity"::bigint * p."costPrice", m."createdAt", m."id"
+  FROM "InventoryMovement" m JOIN "InventoryItem" i ON i."id" = m."inventoryId" JOIN "Product" p ON p."id" = i."productId"
+  WHERE m."type" IN ('ADJUSTMENT', 'DAMAGE') AND m."unitCost" IS NULL AND p."costPrice" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'latecost:' || m."id"))`
+const findStock: Finder = async (tx, after, { timeZone }) => {
+  const rows = await tx.$queryRaw<{ key: string; value: bigint; at: Date; type: string; reason: string | null; ref: string | null; product: string; take: string | null; transfer: string | null }[]>`
+    WITH docs AS ${STOCK_DOCUMENTS}, posted AS (SELECT e."documentKey" AS key, sum(l."debit"::bigint - l."credit") AS value FROM "JournalEntry" e JOIN "JournalLine" l ON l."entryId" = e."id" JOIN "LedgerAccount" a ON a."id" = l."accountId" WHERE a."systemKey" = 'stock' GROUP BY 1),
+      due AS (SELECT d.* FROM docs d LEFT JOIN posted p ON p.key = d.key WHERE d.value <> COALESCE(p.value, 0) AND abs(d.value) <= ${LARGEST} AND d.key > ${after} ORDER BY d.key LIMIT ${BATCH})
+    SELECT d.key, d.value::bigint AS value, d.at, m."type"::text AS type, m."reason", m."referenceId" AS ref, p."name" || COALESCE(' (' || v."name" || ')', '') AS product, s."number" AS take, t."reference" AS transfer
+    FROM due d JOIN "InventoryMovement" m ON m."id" = d.move JOIN "InventoryItem" i ON i."id" = m."inventoryId" JOIN "Product" p ON p."id" = i."productId" LEFT JOIN "ProductVariant" v ON v."id" = i."variantId"
+    LEFT JOIN "StockTake" s ON m."referenceId" IN ('stocktake:' || s."id", 'opening:' || s."id") LEFT JOIN "InventoryTransfer" t ON m."referenceId" = 'transfer:' || t."id" ORDER BY d.key`
+  return rows.map(r => {
+    const source: EntrySource = r.ref?.startsWith('opening:') ? 'opening_stock' : r.ref?.startsWith('stocktake:') ? 'stock_take' : r.ref?.startsWith('transfer:') ? 'transfer_missing' : 'stock_change'
+    const whole = !r.key.startsWith('invmove:') && !r.key.startsWith('latecost:')
+    return stockPosting({ documentKey: r.key, source, date: dayIn(r.at, timeZone), value: Number(r.value), memo: [r.take ?? r.transfer, whole ? null : r.product, r.reason].filter(Boolean).join(' \u00b7 ') })
+  })
+}
+// Deliveries. A receipt never changes, so it is posted once.
+const findDeliveries: Finder = async (tx, after) => (await tx.$queryRaw<{ id: string; number: string; date: Date; supplier: string | null; goods: number; vat: number }[]>`
+  SELECT r."id", r."number", r."receivedOn" AS date, s."name" AS supplier, r."goodsTotal" AS goods, r."vatAmount" AS vat FROM "PurchaseReceipt" r JOIN "PurchaseOrder" o ON o."id" = r."purchaseOrderId" LEFT JOIN "Supplier" s ON s."id" = o."supplierId"
+  WHERE r."goodsTotal"::bigint + r."vatAmount" BETWEEN 1 AND ${LARGEST} AND 'purchase:' || r."id" > ${after} AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'purchase:' || r."id")
+  ORDER BY 'purchase:' || r."id" LIMIT ${BATCH}`).map(r => deliveryPosting({ ...r, date: day(r.date) }))
+const FINDERS: Finder[] = [findStock, findDeliveries]
+
+// Held until the transaction ends. Closing a month takes it too.
+export async function lockLedger(tx: Tx) { await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ledger'))` }
+
+// Posts what these documents have not posted yet. The ledger lock is already held.
+export async function postDocuments(tx: Tx, postings: Posting[], context: { currency: string; today: string; actorId: string | null }): Promise<number> {
+  if (!postings.length) return 0
+  const accounts = await tx.ledgerAccount.findMany({ where: { systemKey: { not: null } }, select: { id: true, systemKey: true } }), idOf = new Map(accounts.map(a => [a.systemKey!, a.id]))
+  const closed = new Set((await tx.accountingPeriodClose.findMany({ select: { month: true } })).map(m => m.month))
+  const before = await tx.$queryRaw<{ key: string; account: string; net: bigint }[]>`SELECT e."documentKey" AS key, COALESCE(a."systemKey", a."id") AS account, sum(l."debit"::bigint - l."credit")::bigint AS net
+    FROM "JournalEntry" e JOIN "JournalLine" l ON l."entryId" = e."id" JOIN "LedgerAccount" a ON a."id" = l."accountId" WHERE e."documentKey" IN (SELECT jsonb_array_elements_text(${JSON.stringify(postings.map(p => p.documentKey))}::jsonb)) GROUP BY 1, 2`
+  const posted = new Map<string, Map<string, number>>()
+  for (const r of before) posted.set(r.key, (posted.get(r.key) ?? new Map()).set(r.account, Number(r.net)))
+  const due = postings.flatMap(p => { const lines = delta(p.lines, posted.get(p.documentKey) ?? new Map()); return lines.length ? [{ ...p, lines }] : [] })
+  if (!due.length) return 0
+  // The database refuses these too, but only when the transaction ends and without saying which document it was.
+  for (const p of due) if (!isBalanced(p.lines) || p.lines.some(l => !idOf.has(l.account))) throw new Error(`The posting of ${p.documentKey} does not balance or names an unknown account`)
+  const [{ value }] = await tx.$queryRaw<{ value: number }[]>`INSERT INTO "Counter" ("name", "value", "updatedAt") VALUES ('journalEntry', ${due.length}, now())
+    ON CONFLICT ("name") DO UPDATE SET "value" = "Counter"."value" + ${due.length}, "updatedAt" = now() RETURNING "value"`
+  const entries = due.map((p, i) => {
+    const { date, lateFrom } = entryDate(p.date, closed, context.today)
+    return { lines: p.lines, row: { id: crypto.randomUUID(), number: `JE-${String(value - due.length + 1 + i).padStart(6, '0')}`, date: new Date(`${date}T00:00:00Z`), lateFrom: lateFrom ? new Date(`${lateFrom}T00:00:00Z`) : null, memo: p.memo.slice(0, 300), source: p.source, documentKey: p.documentKey, currency: context.currency, createdById: context.actorId } }
+  })
+  await tx.journalEntry.createMany({ data: entries.map(e => e.row) })
+  await tx.journalLine.createMany({ data: entries.flatMap(e => e.lines.map(l => ({ entryId: e.row.id, accountId: idOf.get(l.account)!, debit: l.debit ?? 0, credit: l.credit ?? 0 }))) })
+  return due.length
+}
+
+export type Run = { ranAt: string; entries: number }
+export async function syncBooks(actorId: string | null = null): Promise<Run> {
+  const { timeZone, currency } = await getCompanyProfile(), today = await companyToday(), ranAt = new Date().toISOString()
+  let entries = 0
+  for (const find of FINDERS) for (let after = '', more = true; more;) {
+    const found = await db.$transaction(async tx => {
+      await lockLedger(tx)
+      const postings = await find(tx, after, { timeZone })
+      return { keys: postings.map(p => p.documentKey), entries: await postDocuments(tx, postings, { currency, today, actorId }) }
+    }, TIMES)
+    entries += found.entries; after = found.keys.at(-1) ?? after; more = found.keys.length === BATCH
+  }
+  const value = JSON.stringify({ ranAt, entries } satisfies Run)
+  await db.setting.upsert({ where: { key: LAST_RUN }, create: { key: LAST_RUN, value }, update: { value } })
+  return { ranAt, entries }
+}
+export async function lastRun(): Promise<Run | null> {
+  const row = await db.setting.findUnique({ where: { key: LAST_RUN }, select: { value: true } })
+  try { return row?.value ? JSON.parse(row.value) as Run : null } catch { return null }
+}
