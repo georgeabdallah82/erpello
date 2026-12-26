@@ -2,20 +2,20 @@
 
 The owner's list (26 December 2026), taken from the menus of another Lebanese ERP. It is a list of **what Erpello should do**. Screens, wording, names and code are Erpello's own; nothing is copied from the other product. Only menu names were seen, not the pages, so what some items do is a guess until they are built.
 
-**Proposed, waiting for the owner's OK.** It adds to section 7 of `docs/PLAN.md`; everything approved there stays.
+**Approved by the owner on 26 December 2026**, in this order. The old loyalty coins still go, and a simple points program that the books follow comes with the POS. Payroll won't calculate NSSF or income tax until there is an accountant, and its page says so. It adds to section 7 of `docs/PLAN.md`; everything approved there stays.
 
 | Module | Items | Work now | Partly | Already planned | New |
 |---|---|---|---|---|---|
 | System | 19 | 4 | 3 | 5 | 7 |
-| Accounting | 29 | 2 | 3 | 13 | 11 |
-| Supply Chain | 43 | 18 | 4 | 7 | 14 |
+| Accounting | 29 | 2 | 4 | 12 | 11 |
+| Supply Chain | 43 | 22 | 6 | 1 | 14 |
 | Sales & Services | 35 | 0 | 0 | 19 | 16 |
 | Manufacturing | 2 | 0 | 0 | 0 | 2 |
 | HR & Payroll | 37 | 0 | 0 | 10 | 27 |
 | Project Mgmt. | 13 | 0 | 0 | 0 | 13 |
 | POS | 29 | 0 | 0 | 22 | 7 |
 | Dashboard | 1 | 0 | 0 | 1 | 0 |
-| **Total** | 208 | 24 | 10 | 77 | 97 |
+| **Total** | 208 | 28 | 13 | 70 | 97 |
 
 Menus often list one page several times (seven stock reports, for example). Erpello will have fewer pages with filters, that answer the same questions.
 
@@ -82,7 +82,7 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 |---|---|---|
 | Voucher | Phase 4 | Entries by hand |
 | Receipts | Phase 3 |  |
-| Payments | Phase 2 |  |
+| Payments | Partly | To suppliers; from customers in phase 3 |
 | Expenses | Phase 4 |  |
 | Credit Note | Phase 3 |  |
 | Debit Note | **New**, phase 3 |  |
@@ -123,10 +123,10 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 
 | Transactions | Where it stands | In Erpello |
 |---|---|---|
-| Purchase Invoice | Phase 2 |  |
+| Purchase Invoice | Works | Supplier bills |
 | Inventory Transfer | Works |  |
-| Purchase Return | Phase 2 |  |
-| Suppliers Payments | Phase 2 |  |
+| Purchase Return | Works | On the bill |
+| Suppliers Payments | Works |  |
 | Purchase Order | Works |  |
 | Purchase Delivery Order | Works | Deliveries |
 | Purchase Quotation | **New**, phase 4 |  |
@@ -134,8 +134,8 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 | Inventory Adjustments | Works |  |
 | Stock Replenishment | Works | What to reorder |
 | Received Qty. Count | Works | Counted when receiving |
-| Suppliers Debit Note | Phase 2 |  |
-| Supplier Refund | Phase 2 |  |
+| Suppliers Debit Note | Partly | As returned goods |
+| Supplier Refund | Partly | With returned goods |
 | Stock Take | Works |  |
 | Shipment Mgmt. | **New**, phase 4 |  |
 | Purchase Fees Invoice | **New**, phase 2 | Freight and customs added to the cost |
@@ -149,7 +149,7 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 | Purchase Report | **New**, phase 2 |  |
 | Item Inventory | Works |  |
 | Warehouse Inventory Inquiry | Works |  |
-| Supplier Aging | Phase 2 |  |
+| Supplier Aging | Works | What we owe |
 | Min. Qty. Alert | Works |  |
 | Fault Stock Report | **New**, phase 2 |  |
 | Gross Profit Variance | **New**, phase 3 |  |

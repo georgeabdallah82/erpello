@@ -112,7 +112,7 @@ Order matters. I'd move the POS complete with coins first, get its tests passing
 
 ## 7. Order of work
 
-The owner's longer list of modules, and where each item would go, is in `docs/MODULES.md` (proposed, not approved yet).
+The owner's longer list of modules, and where each item would go, is in `docs/MODULES.md` (approved 26 December 2026).
 
 Each line is about one pull request. Every one must pass lint, types, unit tests, database tests, backend audit and the Cloudflare build. I stop after each phase.
 
