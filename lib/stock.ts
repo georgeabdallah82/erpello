@@ -41,6 +41,9 @@ export async function openLocation(tx: Tx, id: unknown) {
 export const UNITS = Prisma.sql`(SELECT p."id" AS "productId", v."id" AS "variantId", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, CASE WHEN v."id" IS NULL THEN p."barcode" ELSE v."barcode" END AS barcode,
   p."trackInventory" AS tracked, p."status"::text AS status, COALESCE(v."costPrice", p."costPrice") AS cost, p."measure" FROM "Product" p LEFT JOIN "ProductVariant" v ON v."productId" = p."id")`
 
+// Whether one of an item's other barcodes, on the piece or on a pack, is this one.
+export const carries = (code: string, productId: Prisma.Sql, variantId: Prisma.Sql) => Prisma.sql`EXISTS (SELECT 1 FROM "ProductBarcode" c WHERE c."code" = ${code} AND c."productId" = ${productId} AND c."variantId" IS NOT DISTINCT FROM ${variantId})`
+
 // The shelf row of each item in one location, made at zero where there is none yet. Refuses an item that doesn't exist,
 // isn't counted, or is a product that has sizes (stock is kept of the sizes), unless it already has a row there.
 export async function shelves(tx: Tx, locationId: string, units: (Unit & { measure?: Measure })[]): Promise<Map<string, string>> {

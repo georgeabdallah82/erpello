@@ -123,13 +123,16 @@ export async function importCounts(actorId: string, id: string, table: Table): P
   if (rows.length > MAX_COUNTS) throw userError('takes.err.sheetRows', 400, undefined, { max: MAX_COUNTS })
   const wanted = JSON.stringify([...new Set(rows.map(r => r.code.toLowerCase()))])
   const found = await db.$queryRaw<(Unit & { sku: string; barcode: string | null; tracked: boolean; measure: string })[]>`SELECT u."measure", u."productId", u."variantId", u.sku, u.barcode, u.tracked FROM ${UNITS} u WHERE lower(u.sku) IN (SELECT jsonb_array_elements_text(${wanted}::jsonb)) OR lower(u.barcode) IN (SELECT jsonb_array_elements_text(${wanted}::jsonb))`
-  const byCode = new Map(found.flatMap(u => [u.barcode, u.sku].filter((c): c is string => !!c).map(c => [c.toLowerCase(), u] as const)))
+  const more = await db.$queryRaw<(Unit & { code: string; packName: string | null; tracked: boolean; measure: string })[]>`SELECT u."measure", u."productId", u."variantId", u.tracked, c."code", c."packName" FROM "ProductBarcode" c JOIN ${UNITS} u ON u."productId" = c."productId" AND u."variantId" IS NOT DISTINCT FROM c."variantId" WHERE lower(c."code") IN (SELECT jsonb_array_elements_text(${wanted}::jsonb))`
+  const byCode = new Map<string, Unit & { tracked: boolean; measure: string; packName?: string | null }>([...more.map(u => [u.code.toLowerCase(), u] as const), ...found.flatMap(u => [u.barcode, u.sku].filter((c): c is string => !!c).map(c => [c.toLowerCase(), u] as const))])
   const problems: SheetProblem[] = [], counts = new Map<string, Unit & { counted: number }>()
   for (const { line, code, text } of rows) {
     const unit = byCode.get(code.toLowerCase()), digits = text.replace(ARABIC_DIGITS, d => String(d.charCodeAt(0) - 0x660)), typed = /^\d{1,8}(\.\d{1,17})?$/.test(digits) ? Number(digits) * scaleOf(unit?.measure) : NaN
     // Excel can leave a hair too much: 1.1 as 1.1000000000000001. A real fourth digit is refused.
     const n = Math.abs(typed - Math.round(typed)) < 1e-6 ? Math.round(typed) : NaN
     if (!unit) problems.push(code ? { line, key: 'takes.err.code', vars: { code } } : { line, key: 'import.err.sku' })
+    // Three boxes, or three pieces? Nobody can tell from a file.
+    else if (unit.packName) problems.push({ line, key: 'takes.err.pack', vars: { code, name: unit.packName } })
     else if (!unit.tracked) problems.push({ line, key: 'takes.err.untracked', vars: { code } })
     else if (!(n <= mostOf(unit.measure))) problems.push({ line, key: scaleOf(unit.measure) === 1 ? 'takes.err.number' : 'measure.err.amount', vars: { value: text.slice(0, 40) } })
     else if (counts.has(unitKey(unit))) problems.push({ line, key: 'takes.err.twice', vars: { code } })

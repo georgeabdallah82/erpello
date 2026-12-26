@@ -9,4 +9,4 @@ New in Erpello: the source counts and buys everything by the piece.
 - **A line keeps the pack as it was**: changing or removing it on the product later changes no order, delivery or bill.
 - **Next time, the pack it was last bought in is chosen**, at its last price.
 
-Goods counted in kilos came next: [016](016-measures.md). Not here yet: a barcode for each pack; packs in stock takes, transfers and "What to reorder" (those are in pieces); packs in the product spreadsheet, which leaves them as they are; and selling by the box, which comes with selling.
+Goods counted in kilos came next: [016](016-measures.md). A barcode for each pack too: [017](017-barcodes.md). Not here yet: packs in "What to reorder" and as a choice in transfers (scanning a box adds its pieces); packs in the product spreadsheet, which leaves them as they are; and selling by the box, which comes with selling.

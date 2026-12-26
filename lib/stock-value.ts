@@ -3,7 +3,7 @@ import { COST } from '@/lib/costs'
 import { inUnits, scaleOf, type Sums } from '@/lib/measures'
 import type { Translate } from '@/lib/i18n'
 import { db } from '@/lib/prisma'
-import type { Unit } from '@/lib/stock'
+import { carries, type Unit } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
 import { buildXlsx } from '@/lib/xlsx'
 
@@ -27,7 +27,7 @@ const items = ({ q, at, noCost }: ValueFilter) => Prisma.sql`WITH item AS (
     SELECT h."productId", h."variantId", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, h.n::float8 AS quantity, ${COST} AS cost, COALESCE(v."price", p."basePrice") AS price, stock_worth(h.n, COALESCE(${COST}, 0), p."measure")::float8 AS value, stock_worth(h.n, COALESCE(v."price", p."basePrice"), p."measure")::float8 AS retail, p."measure"
     FROM (SELECT x."productId", x."variantId", sum(x.n)::bigint AS n FROM ${PLACES} x WHERE ${at === '' ? Prisma.sql`true` : at === ON_THE_WAY ? Prisma.sql`x."locationId" IS NULL` : Prisma.sql`x."locationId" = ${at}`} GROUP BY 1, 2 HAVING sum(x.n) <> 0) h
       JOIN "Product" p ON p."id" = h."productId" LEFT JOIN "ProductVariant" v ON v."id" = h."variantId"
-    WHERE (${q} = '' OR strpos(lower(p."name"), lower(${q})) > 0 OR strpos(lower(COALESCE(v."sku", p."sku")), lower(${q})) > 0 OR COALESCE(v."barcode", p."barcode") = ${q}) AND (NOT ${noCost} OR ${COST} IS NULL)
+    WHERE (${q} = '' OR strpos(lower(p."name"), lower(${q})) > 0 OR strpos(lower(COALESCE(v."sku", p."sku")), lower(${q})) > 0 OR COALESCE(v."barcode", p."barcode") = ${q} OR ${carries(q, Prisma.sql`p."id"`, Prisma.sql`v."id"`)}) AND (NOT ${noCost} OR ${COST} IS NULL)
   )`
 // The most valuable first; what has no cost comes before everything, because it needs someone.
 const ORDER = Prisma.sql`ORDER BY (cost IS NULL) DESC, value DESC, lower(name), "productId", size NULLS FIRST, "variantId"`

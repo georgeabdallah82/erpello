@@ -3,7 +3,7 @@ import { getCompanyProfile } from '@/lib/company/profile'
 import { COST } from '@/lib/costs'
 import { inUnits, type Measure, type Sums } from '@/lib/measures'
 import { db } from '@/lib/prisma'
-import { TIMES, lockShelves, moveStock, openLocation, readQuantity, shelves, sizeName, unitKey, type Tx, type Unit } from '@/lib/stock'
+import { TIMES, carries, lockShelves, moveStock, openLocation, readQuantity, shelves, sizeName, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { SUMS } from '@/lib/stock-value'
 import { userError } from '@/lib/user-error'
 
@@ -119,7 +119,7 @@ export type BatchRow = { id: string; productId: string; name: string; size: stri
 export async function batchList(input: { q: string; locationId: string; view: View; today: string; page: number; size: number }) {
   const { q, today } = input, soon = Prisma.sql`b."expiresOn" - ${today}::date`
   const from = Prisma.sql`FROM "StockBatch" b JOIN "Product" p ON p."id" = b."productId" LEFT JOIN "ProductVariant" v ON v."id" = b."variantId" JOIN "StoreLocation" l ON l."id" = b."locationId"
-    WHERE (${input.locationId} = '' OR b."locationId" = ${input.locationId}) AND (${q} = '' OR strpos(lower(b."lot"), lower(${q})) > 0 OR strpos(lower(p."name"), lower(${q})) > 0 OR strpos(lower(COALESCE(v."sku", p."sku")), lower(${q})) > 0 OR COALESCE(v."barcode", p."barcode") = ${q})`
+    WHERE (${input.locationId} = '' OR b."locationId" = ${input.locationId}) AND (${q} = '' OR strpos(lower(b."lot"), lower(${q})) > 0 OR strpos(lower(p."name"), lower(${q})) > 0 OR strpos(lower(COALESCE(v."sku", p."sku")), lower(${q})) > 0 OR COALESCE(v."barcode", p."barcode") = ${q} OR ${carries(q, Prisma.sql`p."id"`, Prisma.sql`v."id"`)})`
   const where = { soon: Prisma.sql`AND b."remaining" > 0 AND ${soon} <= 90`, expired: Prisma.sql`AND b."remaining" > 0 AND ${soon} < 0`, open: Prisma.sql`AND b."remaining" > 0`, all: Prisma.empty }[input.view]
   const [found, [{ n }]] = await Promise.all([
     db.$queryRaw<({ bucket: Bucket; batches: number; value: number } & Sums)[]>`SELECT CASE WHEN ${soon} < 0 THEN 'expired' WHEN ${soon} <= 30 THEN 'd30' WHEN ${soon} <= 60 THEN 'd60' WHEN ${soon} <= 90 THEN 'd90' ELSE 'later' END AS bucket,

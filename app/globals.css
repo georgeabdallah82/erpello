@@ -67,6 +67,8 @@ thead th { background: var(--panel); border-block-end-color: var(--line); paddin
 tbody th { font-size: inherit; color: inherit; }
 /* A row's name is what people look for: dark and bold, its line quiet until it is pointed at. */
 .delta { white-space: nowrap; }
+/* A 14-digit barcode, whole, on a phone too. */
+.inputs input.barcode { min-inline-size: 11rem; }
 .qty { display: inline-flex; align-items: center; gap: 6px; }
 .field .qty { display: flex; }
 .qty input { flex: 1; min-inline-size: 0; }

@@ -22,9 +22,11 @@ export function TransferForm({ transfer, locations, canEdit }: { transfer: Trans
   const [dirty, setDirty] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState<'send' | 'cancel' | 'receive' | null>(null), [seen, setSeen] = useState(transfer?.updatedAt)
   useLeaveGuard(dirty)
   const touch = () => { setDirty(true); setError('') }, set = (l: Line, next: Partial<Line>) => { touch(); setLines(all => all.map(x => (x === l ? { ...x, ...next } : x))) }
+  // A scanned box adds what is in it.
   const add = (i: Found) => {
+    const more = i.pack?.size ?? scaleOf(i.measure)
     touch()
-    setLines(all => all.some(l => l.productId === i.productId && l.variantId === i.variantId) ? all.map(l => (l.productId === i.productId && l.variantId === i.variantId ? { ...l, quantity: (l.quantity ?? 0) + scaleOf(i.measure) } : l)) : [...all, { id: `${i.productId}:${i.variantId ?? ''}`, productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, measure: i.measure, quantity: scaleOf(i.measure), received: 0, free: i.free }])
+    setLines(all => all.some(l => l.productId === i.productId && l.variantId === i.variantId) ? all.map(l => (l.productId === i.productId && l.variantId === i.variantId ? { ...l, quantity: (l.quantity ?? 0) + more } : l)) : [...all, { id: `${i.productId}:${i.variantId ?? ''}`, productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, measure: i.measure, quantity: more, received: 0, free: i.free }])
   }
   // Another shelf has other stock: what is free there is shown again once saved.
   const moveFrom = (id: string) => { touch(); if (id === toId) setTo(fromId); setFrom(id); setLines(all => all.map(l => ({ ...l, free: null }))) }
