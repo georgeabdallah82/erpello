@@ -38,14 +38,14 @@ export async function openCompany(identityId: string, companyId: string, issuedA
   if (!access) throw new Error('FORBIDDEN')
   const profile = await runAsCompany(access.company, async () => {
     const user = await db.user.findUnique({ where: { id: access.userId } })
-    if (!user || !user.isActive || user.role === 'CUSTOMER') throw userError('login.noCompany', 403)
+    if (!user || !user.isActive || user.role === 'CUSTOMER' || user.role === 'OPERATOR') throw userError('login.noCompany', 403)
     await audit(user.id, 'user.signed_in', 'User', user.id)
     if (notes.enrolled) await audit(user.id, 'user.two_step_on', 'User', user.id)
     if (notes.backupLeft != null) await audit(user.id, 'user.backup_code_used', 'User', user.id, { left: notes.backupLeft })
     return db.companyProfile.findUnique({ where: { id: 1 } })
   })
   await setTicket('session', identityId, companyId, issuedAt)
-  await clearTicket('choose', 'reauth')
+  await clearTicket('choose', 'reauth', 'op-company')
   const jar = await cookies()
   if (!jar.get(LANGUAGE_COOKIE) && profile) jar.set(LANGUAGE_COOKIE, profile.language, { path: '/', sameSite: 'lax', maxAge: 31536000 })
 }

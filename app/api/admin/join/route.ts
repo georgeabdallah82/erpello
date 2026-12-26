@@ -6,6 +6,7 @@ import { clearTries, countTry } from '@/lib/control/limits'
 import { identityByEmail, joinAsKnown, joinAsNew, readLink, resetPassword } from '@/lib/control/people'
 import { hashPassword, verifyPassword } from '@/lib/password'
 import { passwordProblem } from '@/lib/password-policy'
+import { ITS_PEOPLE } from '@/lib/permissions'
 import { db } from '@/lib/prisma'
 import { clientIp } from '@/lib/request-ip'
 import { userError } from '@/lib/user-error'
@@ -22,7 +23,7 @@ export const POST = route(async req => {
   if (!company) throw userError('join.dead.title', 410)
   await runAsCompany(company, async () => {
     // Someone turned off after the link was made can't use it.
-    const user = await db.user.findFirst({ where: { id: link.user_id, isActive: true, role: { not: 'CUSTOMER' } }, select: { id: true } })
+    const user = await db.user.findFirst({ where: { id: link.user_id, isActive: true, ...ITS_PEOPLE }, select: { id: true } })
     if (!user) throw userError('join.dead.title', 410)
     if (link.kind === 'join' && link.known) {
       // Counted with the sign-in tries, so a link is not a way around that limit.

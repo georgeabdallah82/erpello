@@ -1,6 +1,6 @@
 import { refuseOver, reply, route } from '@/lib/api'
 import { audit } from '@/lib/audit'
-import { requireStaff } from '@/lib/auth'
+import { requireOwnAccount } from '@/lib/auth'
 import { clearTries, countTry } from '@/lib/control/limits'
 import { changePassword } from '@/lib/control/people'
 import { hashPassword, verifyPassword } from '@/lib/password'
@@ -10,7 +10,7 @@ import { userError } from '@/lib/user-error'
 
 // Your own password. Every other device is signed out; this one keeps a fresh session.
 export const POST = route(async req => {
-  const user = await requireStaff()
+  const user = await requireOwnAccount()
   const { identity, company } = user.access
   const body = await req.json() as { current?: unknown; password?: unknown }
   refuseOver(await countTry(`reauth:${identity.id}`, 6, 15 * 60 * 1000))

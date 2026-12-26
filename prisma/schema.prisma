@@ -17,6 +17,8 @@ enum Role {
   SUPPORT
   EDITOR
   CUSTOMER
+  /// Whoever runs Erpello, working inside this company (lib/control/visits.ts).
+  OPERATOR
 }
 
 enum ProductStatus {

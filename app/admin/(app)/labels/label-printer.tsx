@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ItemPicker } from '@/components/item-picker'
 import { NumInput } from '@/components/num-input'
-import { useSend } from '@/components/use-send'
+import { shownCompany, useSend } from '@/components/use-send'
 import { gtinTypo } from '@/lib/barcode-codes'
 import type { LabelItem } from '@/lib/barcodes'
 import { canEncode, code128Path } from '@/lib/code128'
@@ -30,7 +30,7 @@ export function LabelPrinter({ start, locations, canGive }: { start: LabelItem[]
   const add = async (query: Record<string, string>, each: (i: LabelItem) => number) => {
     setError(''); setNote(''); setLoading(true)
     try {
-      const res = await fetch(`/api/admin/labels?${new URLSearchParams(query)}`), data = await res.json()
+      const res = await fetch(`/api/admin/labels?${new URLSearchParams(query)}`, { headers: shownCompany() }), data = await res.json()
       if (!res.ok) return setError(data.error || t('error.generic'))
       const items = data.items as LabelItem[]
       if (!items.length) setNote(t('labels.nothing')); else if (data.more) setNote(t('labels.more', { count: items.length }))

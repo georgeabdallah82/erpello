@@ -1,7 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { control } from '@/lib/control/db'
+import { clearTries, countTry } from '@/lib/control/limits'
 import type { Identity } from '@/lib/control/people'
-import { readTicket } from '@/lib/session'
+import { knownModules, type ModuleId } from '@/lib/modules'
+import { verifyPassword } from '@/lib/password'
+import { readTicket, setTicket } from '@/lib/session'
 import { isSessionRevoked } from '@/lib/session-revocation'
 import { userError } from '@/lib/user-error'
 
@@ -21,6 +24,16 @@ export async function pendingOperator(kind: 'op-two-step' | 'op-enroll') {
   return account
 }
 export async function assertOperatorConfirmed(operator: Identity) { if ((await readTicket('op-reauth'))?.sub !== operator.id) throw userError('reauth.needed', 403, 'REAUTH_REQUIRED') }
+// "Confirm it's you", on their own page and inside a client's company alike. It lasts 10 minutes.
+export async function confirmOperator(operator: Identity, answer: string) {
+  const limit = await countTry(`op-reauth:${operator.id}`, 6, 15 * 60 * 1000)
+  if (!limit.allowed) throw userError('error.tooMany', 429, 'TOO_MANY', { minutes: Math.ceil(limit.retryAfterSeconds / 60) })
+  const looksLikeCode = /^\s*(\d[\s\d]{5,7}|[a-z0-9]{4}-?[a-z0-9]{4})\s*$/i.test(answer)
+  const { checkTwoStep } = await import('@/lib/sign-in')
+  if (!await verifyPassword(answer, operator.password_hash) && !(looksLikeCode && (await checkTwoStep(operator, answer.trim(), OPERATOR)).ok)) throw userError('reauth.wrong', 401)
+  await clearTries(`op-reauth:${operator.id}`)
+  await setTicket('op-reauth', operator.id)
+}
 
 const tokenHash = (token: string) => createHash('sha256').update(`operator-link:${token}`).digest('hex')
 const LIVE = 'used_at IS NULL AND expires_at > now()'
@@ -47,8 +60,9 @@ export async function operatorLog(operatorId: string, action: string, companyId:
 }
 export type LogRow = { id: string; action: string; email: string | null; company: string | null; created_at: Date }
 export const recentLog = () => control<LogRow>('SELECT l.id::text, l.action, o.email, c.name AS company, l.created_at FROM operator_log l LEFT JOIN operator_account o ON o.id = l.operator_id LEFT JOIN company c ON c.id = l.company_id ORDER BY l.id DESC LIMIT 30')
-export type CompanyRow = { id: string; name: string; status: 'active' | 'suspended'; owner_email: string | null; is_canary: boolean; schema_version: string | null; failed: boolean; people: number; created_at: Date }
+export type CompanyRow = { id: string; name: string; status: 'active' | 'suspended'; owner_email: string | null; is_canary: boolean; schema_version: string | null; failed: boolean; people: number; modules: ModuleId[]; created_at: Date }
 // Only what this database knows. Nothing here opens a company's own database.
-export const allCompanies = () => control<CompanyRow>(`SELECT c.id, c.name, c.status, c.owner_email, c.is_canary, c.schema_version, c.schema_error IS NOT NULL AS failed, c.created_at,
-  (SELECT count(*)::int FROM membership m WHERE m.company_id = c.id AND m.is_active) AS people FROM company c ORDER BY c.created_at DESC, c.id`)
+export const allCompanies = async () => (await control<CompanyRow>(`SELECT c.id, c.name, c.status, c.owner_email, c.modules, c.is_canary, c.schema_version, c.schema_error IS NOT NULL AS failed, c.created_at,
+  (SELECT count(*)::int FROM membership m WHERE m.company_id = c.id AND m.is_active) AS people FROM company c ORDER BY c.created_at DESC, c.id`)).map(c => ({ ...c, modules: knownModules(c.modules) }))
+export async function setCompanyModules(id: string, modules: ModuleId[]) { if (!(await control('UPDATE company SET modules = $2 WHERE id = $1 RETURNING id', [id, modules])).length) throw userError('operator.err.gone', 404) }
 export async function setCompanyStatus(id: string, status: 'active' | 'suspended') { return (await control('UPDATE company SET status = $2 WHERE id = $1 AND status <> $2 RETURNING id', [id, status])).length === 1 }

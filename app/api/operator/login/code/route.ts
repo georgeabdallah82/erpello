@@ -15,7 +15,7 @@ export const POST = route(async req => {
   await clearTries(`op-code:${operator.id}`)
   await noteSignIn(operator.id, OPERATOR)
   await operatorLog(operator.id, 'signed_in', null, result.backupLeft === null ? {} : { backupLeft: result.backupLeft })
-  await clearTicket('op-two-step', 'op-enroll', 'op-reauth')
+  await clearTicket('op-two-step', 'op-enroll', 'op-reauth', 'op-company')
   await setTicket('op-session', operator.id)
   return reply({ ok: true })
 })

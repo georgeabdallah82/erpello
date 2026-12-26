@@ -1,5 +1,8 @@
 import type { Role } from '@prisma/client'
+import { headers } from 'next/headers'
+import { assertOperatorConfirmed } from '@/lib/control/operators'
 import { db } from '@/lib/prisma'
+import { withinModules } from '@/lib/modules'
 import { hasPermission, permissionsFor, cleanPermissions, type Permission } from '@/lib/permissions'
 import { isSessionRevoked } from '@/lib/session-revocation'
 import { readTicket, sessionAccess, type SessionAccess } from '@/lib/session'
@@ -12,16 +15,30 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   const access = await sessionAccess()
   if (!access) return null
   const user = await db.user.findUnique({ where: { id: access.userId }, include: { staffRole: true } })
-  if (!user || !user.isActive || user.role === 'CUSTOMER' || isSessionRevoked(access.issuedAt, user.sessionsRevokedAt)) return null
-  const permissions = user.staffRoleId ? cleanPermissions(user.staffRole?.permissions) : permissionsFor(user.role)
-  return { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, staffRoleId: user.staffRoleId, roleName: user.staffRole?.name ?? null, permissions, access }
+  if (!user || !user.isActive || user.role === 'CUSTOMER' || isSessionRevoked(access.issuedAt, user.sessionsRevokedAt) || access.operator !== (user.role === 'OPERATOR')) return null
+  // Never more than the company has bought, whoever asks.
+  const permissions = withinModules(user.staffRoleId ? cleanPermissions(user.staffRole?.permissions) : permissionsFor(user.role), access.company.modules)
+  return { id: user.id, name: user.name, email: access.operator ? access.identity.email : user.email, phone: user.phone, role: user.role, staffRoleId: user.staffRoleId, roleName: user.staffRole?.name ?? null, permissions, access }
 }
-export async function requireStaff() { const user = await getCurrentUser(); if (!user) throw new Error('UNAUTHORIZED'); return user }
+export async function requireStaff() {
+  const user = await getCurrentUser()
+  if (!user) throw new Error('UNAUTHORIZED')
+  // Two companies in two tabs share one sign-in. A page says which company it was showing, and anything it asks of
+  // another one is refused. It can only refuse: which company answers never depends on it.
+  const shown = (await headers()).get('x-erpello-shown')
+  if (shown && shown !== user.access.company.id) throw userError('error.otherCompany', 409, 'OTHER_COMPANY')
+  return user
+}
+// A person's own sign-in. Whoever runs Erpello has theirs elsewhere.
+export async function requireOwnAccount() { const user = await requireStaff(); if (user.access.operator) throw userError('operator.err.ownAccount', 403); return user }
+// The client's admin (SUPER_ADMIN in the database), or whoever runs Erpello, above them.
+export const isAdmin = (user: { role: Role }) => user.role === 'SUPER_ADMIN' || user.role === 'OPERATOR'
 export async function requirePermission(permission: Permission) { const user = await requireStaff(); if (!hasPermission(user, permission)) throw new Error('FORBIDDEN'); return user }
 
 // What could take over or lock out an account also needs the password or a 2-step code from the last few minutes. The
 // REAUTH_REQUIRED code tells the screen to ask.
 export async function assertRecentSignIn(user: CurrentUser) {
+  if (user.access.operator) return assertOperatorConfirmed(user.access.identity)
   const claims = await readTicket('reauth')
   if (!claims || claims.sub !== user.access.identity.id || claims.cid !== user.access.company.id) throw userError('reauth.needed', 403, 'REAUTH_REQUIRED')
 }

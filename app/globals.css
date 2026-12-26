@@ -207,3 +207,8 @@ dialog .stack { gap: 18px; }
 .paper-title { font-size: 18pt; }
 .paper th, .paper td { padding: 2mm; }
 .paper tr { break-inside: avoid; }
+/* The super admin inside a client's company. */
+.visit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 20px; background: var(--ice); border-block-end: 1px solid var(--line); }
+fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+legend { padding: 0; margin-block-end: 8px; font-weight: 600; }
+@media print { .visit { display: none; } }

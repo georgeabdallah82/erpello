@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import { shownCompany } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
 import type { Found } from '@/lib/stock-list'
 
@@ -14,7 +15,7 @@ export function ItemPicker({ locationId, all, disabled, onPick }: { locationId: 
     clearTimeout(timer.current); const mine = ++asked.current; setError('')
     if (q.trim().length < 2) return setFound(null)
     try {
-      const res = await fetch(`/api/admin/stock/find?${new URLSearchParams({ q, location: locationId, ...(all ? { all: '1' } : {}) })}`), data = await res.json()
+      const res = await fetch(`/api/admin/stock/find?${new URLSearchParams({ q, location: locationId, ...(all ? { all: '1' } : {}) })}`, { headers: shownCompany() }), data = await res.json()
       if (mine !== asked.current) return // an older question; something newer was typed
       if (!res.ok) { setFound(null); return setError(data.error || t('error.generic')) }
       if (take && data.items.length === 1) pick(data.items[0]); else setFound(data.items)

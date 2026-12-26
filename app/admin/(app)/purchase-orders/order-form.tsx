@@ -6,7 +6,7 @@ import { Confirm } from '@/components/confirm'
 import { ItemPicker } from '@/components/item-picker'
 import { MoneyInput, NumInput } from '@/components/num-input'
 import { useLeaveGuard } from '@/components/use-leave-guard'
-import { useSend } from '@/components/use-send'
+import { shownCompany, useSend } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
 import { formatMoney } from '@/lib/money'
 import type { Found } from '@/lib/stock-list'
@@ -26,7 +26,7 @@ export function OrderForm({ order, locations, suppliers, chosen = '' }: { order:
     if (form.lines.some(l => same(l, i))) return setLine(i, l => ({ quantity: (l.quantity ?? 0) + 1 }))
     setDirty(true); setError(''); setForm(f => ({ ...f, lines: [...f.lines, { productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, quantity: 1, unitCost: null }] }))
     // The last cost paid, unless a cost was typed meanwhile. Without an answer the box stays empty, to fill in.
-    try { const res = await fetch(`/api/admin/purchase-orders?${new URLSearchParams({ productId: i.productId, ...(i.variantId ? { variantId: i.variantId } : {}) })}`); if (res.ok) { const { unitCost } = await res.json(); setForm(f => ({ ...f, lines: f.lines.map(l => (same(l, i) && l.unitCost === null ? { ...l, unitCost } : l)) })) } } catch {}
+    try { const res = await fetch(`/api/admin/purchase-orders?${new URLSearchParams({ productId: i.productId, ...(i.variantId ? { variantId: i.variantId } : {}) })}`, { headers: shownCompany() }); if (res.ok) { const { unitCost } = await res.json(); setForm(f => ({ ...f, lines: f.lines.map(l => (same(l, i) && l.unitCost === null ? { ...l, unitCost } : l)) })) } } catch {}
   }
   const call = async (action: string, body: object = {}) => { setError(''); const res = await run(order ? `/api/admin/purchase-orders/${order.id}` : '/api/admin/purchase-orders', order ? 'PATCH' : 'POST', { action, seen, ...body }); if (!res.ok) setError(res.error ?? ''); return res }
   const saveNow = () => call('save', { ...form, lines: form.lines.map(({ productId, variantId, quantity, unitCost }) => ({ productId, variantId, quantity, unitCost })) })
