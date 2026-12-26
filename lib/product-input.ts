@@ -1,0 +1,73 @@
+import { MAX_CENTS } from '@/lib/money'
+import { userError } from '@/lib/user-error'
+import { optionKey, type Option } from '@/lib/variant-plan'
+
+// Reads what the product page sent. The page always sends the whole product, so what is missing is empty, not "keep".
+// Every wrong value is refused with its own message; nothing is quietly turned into a zero.
+export const PRODUCT_STATUSES = ['ACTIVE', 'DRAFT', 'ARCHIVED'] as const
+export type ProductStatus = typeof PRODUCT_STATUSES[number]
+export const WEIGHT_UNITS = ['kg', 'g', 'lb', 'oz'] as const
+export const MAX_VARIANTS = 100, MAX_PHOTOS = 20, MAX_OPTIONS = 3
+export const PHOTO_PATH = /^products\/[a-f0-9-]{36}\.(?:png|jpg|webp)$/
+
+export type VariantInput = { id: string | null; name: string; sku: string; barcode: string | null; options: Option; price: number | null; compareAtPrice: number | null }
+export type ProductInput = {
+  name: string; sku: string; barcode: string | null; description: string | null; brand: string | null; vendor: string | null; productType: string | null
+  basePrice: number; compareAtPrice: number | null; costPrice: number | null; status: ProductStatus
+  weight: number | null; weightUnit: string | null; taxable: boolean; trackInventory: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
+  photos: string[]; tags: string[]; categoryIds: string[]; fields: { definitionId: string; value: string }[]; variants: VariantInput[]
+}
+
+const text = (value: unknown, max: number) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '').trim().slice(0, max)
+const optional = (value: unknown, max: number) => text(value, max) || null
+const list = (value: unknown) => (Array.isArray(value) ? value : [])
+const unique = (values: string[]) => [...new Set(values.filter(Boolean))]
+export function readCents(value: unknown): number | null {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX_CENTS) throw userError('products.err.price')
+  return value
+}
+// A crossed-out price must be higher than the price it sits next to. 0 means there is none.
+function compareAt(value: unknown, price: number): number | null {
+  const cents = readCents(value) || null
+  if (cents && cents <= price) throw userError('products.err.compare')
+  return cents
+}
+
+export function readProduct(raw: unknown): ProductInput {
+  const b = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const name = text(b.name, 200), sku = text(b.sku, 120), basePrice = readCents(b.basePrice)
+  if (!name) throw userError('products.err.name')
+  if (!sku) throw userError('products.err.sku')
+  if (basePrice === null) throw userError('products.err.price')
+  if (!PRODUCT_STATUSES.includes(b.status as ProductStatus)) throw userError('error.invalid')
+  const weight = b.weight === null || b.weight === undefined || b.weight === '' ? null : Number(b.weight)
+  if (weight !== null && !(weight >= 0 && weight < 1_000_000)) throw userError('products.err.weight')
+  const photos = unique(list(b.photos).map(String))
+  if (photos.length > MAX_PHOTOS || photos.some(p => !PHOTO_PATH.test(p))) throw userError('products.err.photos', 400, undefined, { max: MAX_PHOTOS })
+  if (list(b.variants).length > MAX_VARIANTS) throw userError('products.err.tooManyVariants', 400, undefined, { max: MAX_VARIANTS })
+  const variants = list(b.variants).map((v: any): VariantInput => {
+    const options = Object.fromEntries(Object.entries(v?.options && typeof v.options === 'object' ? v.options : {}).slice(0, MAX_OPTIONS + 1).map(([k, value]) => [text(k, 60), text(value, 80)]).filter(([k, value]) => k && value))
+    const price = readCents(v?.price), variantName = Object.values(options).join(' / ')
+    if (!variantName || Object.keys(options).length > MAX_OPTIONS) throw userError('products.err.options')
+    if (!text(v?.sku, 120)) throw userError('products.err.variantSku', 400, undefined, { name: variantName })
+    return { id: optional(v?.id, 64), name: variantName, sku: text(v.sku, 120), barcode: optional(v.barcode, 120), options, price, compareAtPrice: compareAt(v.compareAtPrice, price ?? basePrice) }
+  })
+  // Every size and colour answers the same questions, and no two give the same answers.
+  if (new Set(variants.map(v => Object.keys(v.options).sort().join('|'))).size > 1 || new Set(variants.map(v => optionKey(v.options).toLowerCase())).size < variants.length) throw userError('products.err.options')
+  const barcode = optional(b.barcode, 120)
+  // One code, one item: a scan must never find two things. An item's own barcode may equal its own SKU.
+  const seen = new Set<string>()
+  for (const item of [{ sku, barcode }, ...variants]) for (const code of unique([item.sku, item.barcode ?? ''])) {
+    if (seen.has(code)) throw userError('products.err.codeTwice', 400, undefined, { code })
+    seen.add(code)
+  }
+  return {
+    name, sku, barcode, description: optional(b.description, 20_000), brand: optional(b.brand, 160), vendor: optional(b.vendor, 160), productType: optional(b.productType, 160),
+    basePrice, compareAtPrice: compareAt(b.compareAtPrice, basePrice), costPrice: readCents(b.costPrice), status: b.status as ProductStatus,
+    weight, weightUnit: weight === null ? null : WEIGHT_UNITS.find(u => u === b.weightUnit) ?? 'kg',
+    taxable: b.taxable !== false, trackInventory: b.trackInventory !== false, continueSellingWhenOutOfStock: b.continueSellingWhenOutOfStock === true, requiresShipping: b.requiresShipping !== false,
+    photos, tags: unique(list(b.tags).map(t => text(t, 80))).slice(0, 100), categoryIds: unique(list(b.categoryIds).map(c => text(c, 64))).slice(0, 200),
+    fields: list(b.fields).slice(0, 200).map((f: any) => ({ definitionId: text(f?.definitionId, 64), value: text(f?.value, 2000) })).filter(f => f.definitionId && f.value), variants,
+  }
+}
