@@ -6,6 +6,7 @@ import { closeControl, control } from '@/lib/control/db'
 import { seal } from '@/lib/seal'
 import { timeStep, totpAt } from '@/lib/two-step'
 import { admin, stamp, urlOf } from '../lib/test-databases'
+import { PRODUCT_PAGES, productChecks } from './products'
 
 // Drives the built Worker the way people use it: two companies, a real browser, a real PostgreSQL. Run
 // `npm run build:cloudflare` first.   TEST_DATABASE_URL=postgresql://... npm run e2e   (SHOTS=folder saves pictures)
@@ -119,29 +120,35 @@ async function main() {
       assert.equal((await maya.join(supportLink)).status, 410, 'a link works once')
       await maya.signIn()
       assert.match((await maya.ok('/admin')).text, /Maya Saad/)
-      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
+      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
+      assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403)
       assert.equal((await maya.send('/api/admin/company', 'PATCH', { name: 'X', country: 'LB', timeZone: 'Asia/Beirut' })).status, 403)
       assert.equal((await maya.send('/api/admin/users', 'POST', { name: 'X', email: 'x@x.example', role: 'SUPER_ADMIN' })).status, 403)
     })
-    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health']
+    const products = await productChecks({ BASE, page, check, shot, sql: query => admin(query, urlOf(names[1])) })
+    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       for (const lang of ['en', 'ar']) {
         await context.addCookies([{ name: 'erpello_lang', value: lang, url: BASE }])
         for (const width of [1280, 390]) {
           await page.setViewportSize({ width, height: 860 })
-          for (const path of PAGES) {
+          for (const path of [...PAGES, products.path]) {
             await page.goto(BASE + path); await page.locator('h1').waitFor()
             assert.equal(await page.locator('html').getAttribute('dir'), lang === 'ar' ? 'rtl' : 'ltr')
             const over = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
             assert.ok(over <= 0, `${path} ${lang} ${width}: ${over}px too wide`)
-            if (lang === 'ar' || width === 390) await shot(`${lang}-${width}${path.replaceAll('/', '-')}`)
+            if (lang === 'ar' || width === 390) await shot(`${lang}-${width}${path === products.path ? '-product' : path.replaceAll('/', '-')}`)
           }
         }
       }
-      await page.getByRole('button', { name: 'القائمة' }).click(); await page.getByRole('link', { name: 'الرئيسية' }).first().waitFor(); await shot('ar-390-menu')
+      await page.getByRole('button', { name: 'القائمة', exact: true }).click(); await page.getByRole('link', { name: 'الرئيسية' }).first().waitFor(); await shot('ar-390-menu')
       await context.addCookies([{ name: 'erpello_lang', value: 'en', url: BASE }]); await page.setViewportSize({ width: 1280, height: 860 })
     })
-    await check('no error in the browser on any page', async () => assert.deepEqual(problems, []))
+    await check('no error in the browser on any page', async () => {
+      // Two codes and names already taken were typed on purpose (409): exactly those two, and nothing else.
+      const taken = problems.filter(p => /status of 409/.test(p))
+      assert.deepEqual(taken.map(p => p.match(/admin\/(\w+)/)![1]), ['categories', 'products']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
+    })
 
     // ---- One company against the other ----
     const logoA: string = (await admin('SELECT "logoFile" AS f FROM "CompanyProfile"', urlOf(names[1])))[0].f
@@ -152,7 +159,7 @@ async function main() {
       await omar.join(joinB); await omar.signIn(); await omar.confirm()
       for (const path of [...PAGES, `/admin/activity?who=${ranaId}`, `/admin?company=${idA}`]) {
         const { text } = await omar.ok(path)
-        for (const secret of [A.name, 'Rana', 'Maya', 'cedar', '123456-601', 'Hamra', 'Cashier', ranaId, idA, logoA]) assert.ok(path.includes(secret) /* he typed it himself */ || !text.includes(secret), `${path} shows ${secret}`)
+        for (const secret of [A.name, 'Rana', 'Maya', 'cedar', '123456-601', 'Hamra', 'Cashier', 'Koura', 'Pantry', 'Harvest', ranaId, idA, logoA]) assert.ok(path.includes(secret) /* he typed it himself */ || !text.includes(secret), `${path} shows ${secret}`)
         assert.match(text, /Jasmine Foods/)
       }
       for (const path of [logoA, `companies/${idA}/${logoA}`, `../${idA}/${logoA}`, `..%2F${idA}%2F${logoA}`]) assert.ok([404, 400].includes((await omar.send(`/api/files/${path}`)).status), path)
@@ -160,6 +167,17 @@ async function main() {
       assert.equal((await omar.send('/api/admin/users/link', 'POST', { id: ranaId, kind: 'reset' })).status, 404)
       assert.equal((await omar.send('/api/admin/companies', 'POST', { id: idA })).status, 403)
       assert.equal((await omar.send('/api/admin/login/company', 'POST', { id: idA })).status, 401)
+      // Products: page, photo, and every way to change one.
+      assert.equal((await omar.send(products.path)).status, 404); assert.ok(!(await omar.send(products.path)).text.includes('Koura'))
+      assert.equal((await omar.send(`/api/files/${products.photo}`)).status, 404)
+      const whole = { name: 'X', sku: 'X', basePrice: 1, status: 'ACTIVE' }
+      for (const [path, method, body, status] of [
+        [`/api/admin/products/${products.id}`, 'PATCH', { ...whole, updatedAt: '' }, 404], [`/api/admin/products/${products.id}`, 'DELETE', undefined, 404], [`/api/admin/products/${products.id}/duplicate`, 'POST', undefined, 404],
+        ['/api/admin/products', 'POST', { ...whole, categoryIds: [products.category] }, 409], ['/api/admin/products/prices', 'POST', { scope: { type: 'category', value: products.category }, change: { mode: 'set', value: 1 } }, 400], ['/api/admin/products/prices', 'POST', { action: 'undo' }, 400],
+        ['/api/admin/categories', 'PATCH', { id: products.category, name: 'X' }, 404], ['/api/admin/categories', 'DELETE', { id: products.category }, 404], ['/api/admin/custom-fields', 'PATCH', { id: products.field, name: 'X' }, 404], ['/api/admin/custom-fields', 'DELETE', { id: products.field }, 404],
+      ] as const) assert.equal((await omar.send(path, method, body)).status, status, `${method} ${path}`)
+      for (const action of ['DELETE', 'ARCHIVED']) assert.equal((await omar.ok('/api/admin/products/bulk', 'POST', { ids: [products.id], action })).data.count, 0)
+      assert.deepEqual((await admin('SELECT name, status FROM "Product"', urlOf(names[1]))), [{ name: 'Koura olive oil', status: 'ACTIVE' }])
       const spoofed = await omar.send('/admin', 'GET', undefined, { 'x-company-id': idA, 'x-forwarded-host': 'cedar.example' })
       assert.match(spoofed.text, /Jasmine Foods/); assert.ok(!spoofed.text.includes(A.name))
       // Changing his own company leaves A's as it was.
@@ -170,6 +188,7 @@ async function main() {
       await rana.signIn()
       const file = await rana.ok(`/api/files/${logoA}`)
       assert.equal(file.headers.get('content-type'), 'image/png'); assert.match(file.headers.get('cache-control')!, /no-store/)
+      assert.equal((await rana.ok(`/api/files/${products.photo}`)).headers.get('content-type')?.slice(0, 6), 'image/')
       const nobody = new Person('nobody')
       for (const path of PAGES) assert.match((await nobody.send(path)).location ?? '', /\/admin\/login$/, path)
       assert.equal((await nobody.send(`/api/files/${logoA}`)).status, 401)
@@ -209,7 +228,7 @@ async function main() {
     })
     await check('the activity log says who did what', async () => {
       const { text } = await rana.ok('/admin/activity')
-      for (const words of ['Turned a person off', 'Changed the logo', 'Added a role', 'Joined the company', 'Turned on 2-step login']) assert.ok(text.includes(words), words)
+      for (const words of ['Turned a person off', 'Changed the logo', 'Added a product', 'Changed many prices', 'Added a role', 'Joined the company', 'Turned on 2-step login']) assert.ok(text.includes(words), words)
     })
     await check('guessing a password is stopped after 8 tries', async () => {
       const guesser = new Person(B.email), statuses: number[] = []
