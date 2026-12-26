@@ -1,0 +1,130 @@
+'use client'
+import { ArrowUp, X } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { useRef, useState } from 'react'
+import { Confirm } from '@/components/confirm'
+import { MoneyInput, NumInput } from '@/components/num-input'
+import { useLeaveGuard } from '@/components/use-leave-guard'
+import { useSend } from '@/components/use-send'
+import { gtinTypo } from '@/lib/barcode-codes'
+import type { MessageKey } from '@/lib/i18n'
+import { useI18n } from '@/lib/i18n/client'
+import { formatMoney } from '@/lib/money'
+import { MAX_PHOTOS, MAX_VARIANTS, PRODUCT_STATUSES, WEIGHT_UNITS, type ProductStatus } from '@/lib/product-input'
+import { parseOptionValues, planVariants, type Option } from '@/lib/variant-plan'
+import { shrinkPhoto } from './shrink-photo'
+
+type Variant = { id: string | null; name: string; sku: string; barcode: string; optionJson: string; options: Option; price: number | null; compareAtPrice: number | null }
+type Form = {
+  id: string; updatedAt: string; name: string; sku: string; barcode: string; description: string; brand: string; vendor: string; productType: string; basePrice: number | null; compareAtPrice: number | null; costPrice: number | null
+  status: ProductStatus; weight: number | null; weightUnit: string; taxable: boolean; trackInventory: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
+  photos: string[]; tags: string; categoryIds: string[]; fields: Record<string, string>; variants: Variant[]
+}
+const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxable: true, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [] }
+const optionsOf = (variants: Variant[]) => { const names = [...new Set(variants.flatMap(v => Object.keys(v.options)))]; return names.length ? names.map(name => ({ name, values: [...new Set(variants.map(v => v.options[name]).filter(Boolean))].join(', ') })) : [{ name: '', values: '' }] }
+type Ask = { title: string; body: string; action: string; yes: () => void } | null
+
+export function ProductEditor({ initial, canEdit, categories, fields, vendors, brands }: { initial: Form | null; canEdit: boolean; categories: { id: string; name: string }[]; fields: { id: string; name: string; type: string }[]; vendors: string[]; brands: string[] }) {
+  const { t, locale } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), creating = !initial
+  const [form, setForm] = useState<Form>(initial ?? EMPTY), [options, setOptions] = useState(() => optionsOf(form.variants)), [dirty, setDirty] = useState(false)
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null), [ask, setAsk] = useState<Ask>(null), [uploading, setUploading] = useState(false), [find, setFind] = useState('')
+  const file = useRef<HTMLInputElement>(null)
+  useLeaveGuard(dirty)
+  const set = (change: Partial<Form>) => { setForm(f => ({ ...f, ...change })); setDirty(true); setNote(null) }
+  const setVariant = (i: number, change: Partial<Variant>) => set({ variants: form.variants.map((v, n) => n === i ? { ...v, ...change } : v) })
+  const bad = (text: string | undefined) => { if (text) setNote({ ok: false, text }) }
+
+  const input = (key: 'name' | 'sku' | 'barcode' | 'brand' | 'vendor' | 'productType' | 'tags', label: MessageKey, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) =>
+    <div className="field"><label htmlFor={key}>{t(label)}</label><input id={key} value={form[key]} disabled={!canEdit} onChange={e => set({ [key]: e.target.value })} {...extra} />{hint && <small>{hint}</small>}</div>
+  const money = (key: 'basePrice' | 'compareAtPrice' | 'costPrice', label: MessageKey, hint?: string) =>
+    <div className="field"><label htmlFor={key}>{t(label)}</label><MoneyInput id={key} cents={form[key]} disabled={!canEdit} onCents={cents => set({ [key]: cents })} />{hint && <small>{hint}</small>}</div>
+  const tick = (key: 'taxable' | 'trackInventory' | 'continueSellingWhenOutOfStock' | 'requiresShipping', label: MessageKey, hint?: MessageKey) =>
+    <label className="tick"><input type="checkbox" checked={form[key]} disabled={!canEdit} onChange={e => set({ [key]: e.target.checked })} /><span>{t(label)}{hint && <small>{t(hint)}</small>}</span></label>
+
+  async function addPhotos(files: File[]) {
+    setUploading(true); setNote(null)
+    try {
+      for (const picked of files.slice(0, MAX_PHOTOS - form.photos.length)) {
+        const res = await run('/api/admin/products/photos', 'POST', await shrinkPhoto(picked))
+        if (!res.ok) return bad(res.error)
+        setForm(f => ({ ...f, photos: [...f.photos, res.data.path] })); setDirty(true)
+      }
+    } finally { setUploading(false) }
+  }
+  function makeVariants() {
+    const plan = planVariants(form.variants, options.map(o => o.name), options.map(o => parseOptionValues(o.values)), form.sku, ({ name, options: own }, sku): Variant => ({ id: null, name, sku, barcode: '', optionJson: JSON.stringify(own), options: own, price: null, compareAtPrice: null }))
+    if (!plan.next.length && !form.variants.length) return bad(t('products.err.options'))
+    if (plan.next.length > MAX_VARIANTS) return bad(t('products.err.tooManyVariants', { max: MAX_VARIANTS }))
+    const apply = () => { setAsk(null); set({ variants: plan.next }) }
+    if (plan.removed.length) setAsk({ title: t('products.options.remove'), body: t('products.options.remove.body', { names: plan.removed.map(v => v.name).join(', ') }), action: t('products.options.remove.yes'), yes: apply }); else apply()
+  }
+  async function save() {
+    if (form.basePrice === null) return bad(t('products.err.price'))
+    const body = { ...form, tags: parseOptionValues(form.tags), fields: Object.entries(form.fields).map(([definitionId, value]) => ({ definitionId, value })) }
+    const res = await run(creating ? '/api/admin/products' : `/api/admin/products/${form.id}`, creating ? 'POST' : 'PATCH', body)
+    if (!res.ok) return bad(res.error)
+    setDirty(false); setNote({ ok: true, text: t('common.saved') })
+    if (creating) router.replace(`/admin/products/${res.data.id}`)
+    router.refresh()
+  }
+  async function duplicate() { const res = await run(`/api/admin/products/${form.id}/duplicate`, 'POST'); if (res.ok) router.push(`/admin/products/${res.data.id}`); else bad(res.error) }
+  async function remove() { const res = await run(`/api/admin/products/${form.id}`, 'DELETE'); setAsk(null); if (!res.ok) return bad(res.error); setDirty(false); router.push('/admin/products'); router.refresh() }
+
+  const profit = form.basePrice && form.costPrice ? form.basePrice - form.costPrice : null
+  const shown = categories.filter(c => c.name.toLowerCase().includes(find.trim().toLowerCase()))
+  return <form className="stack" onSubmit={e => { e.preventDefault(); void save() }}>
+    <div className="page-head"><h1>{creating ? t('products.add') : <bdi>{initial.name}</bdi>}</h1>{!creating && canEdit && <div className="row">
+      <button type="button" className="btn" disabled={busy || dirty} title={dirty ? t('products.saveFirst') : undefined} onClick={duplicate}>{t('products.duplicate')}</button>
+      <button type="button" className="btn btn-danger" disabled={busy} onClick={() => setAsk({ title: t('products.delete.one', { name: initial.name }), body: t('products.delete.body'), action: t('common.delete'), yes: remove })}>{t('common.delete')}</button></div>}</div>
+    {!canEdit && <p className="note">{t('products.readOnly')}</p>}
+    <section className="card"><h2>{t('products.details')}</h2>
+      <div className="grid2">{input('name', 'common.name', { required: true, maxLength: 200, dir: 'auto' })}
+        <div className="field"><label htmlFor="status">{t('common.status')}</label><select id="status" value={form.status} disabled={!canEdit} onChange={e => set({ status: e.target.value as ProductStatus })}>{PRODUCT_STATUSES.map(s => <option key={s} value={s}>{t(`products.status.${s}`)}</option>)}</select><small>{t('products.status.hint')}</small></div>
+        {input('sku', 'products.sku', { required: true, maxLength: 120, className: 'ltr' }, t('products.sku.hint'))}{input('barcode', 'products.barcode', { maxLength: 120, className: 'ltr' }, gtinTypo(form.barcode) ? t('products.barcode.typo') : undefined)}
+        {input('brand', 'products.brand', { maxLength: 160, list: 'brands', dir: 'auto' })}{input('vendor', 'products.vendor', { maxLength: 160, list: 'vendors', dir: 'auto' })}</div>
+      <datalist id="brands">{brands.map(b => <option key={b} value={b} />)}</datalist><datalist id="vendors">{vendors.map(v => <option key={v} value={v} />)}</datalist>
+      <div className="field"><label htmlFor="description">{t('products.description')}</label><textarea id="description" dir="auto" maxLength={20000} value={form.description} disabled={!canEdit} onChange={e => set({ description: e.target.value })} /></div>
+    </section>
+    <section className="card"><h2>{t('products.photos')}</h2>
+      {form.photos.length > 0 && <ul className="photos">{form.photos.map((path, i) => <li key={path}><img src={`/api/files/${path}`} alt={t('products.photo', { n: i + 1 })} />{canEdit && <div className="row">
+        {i > 0 && <button type="button" className="btn btn-small" aria-label={t('products.photo.first', { n: i + 1 })} onClick={() => set({ photos: [path, ...form.photos.filter(p => p !== path)] })}><ArrowUp size={16} aria-hidden="true" /></button>}
+        <button type="button" className="btn btn-small btn-danger" aria-label={t('products.photo.remove', { n: i + 1 })} onClick={() => set({ photos: form.photos.filter(p => p !== path) })}><X size={16} aria-hidden="true" /></button></div>}</li>)}</ul>}
+      {canEdit ? <div className="row"><button type="button" className="btn" disabled={busy || uploading || form.photos.length >= MAX_PHOTOS} onClick={() => file.current?.click()}>{t(uploading ? 'products.photo.adding' : 'products.photo.add')}</button><small className="muted">{t('products.photo.hint')}</small>
+        <input ref={file} type="file" hidden multiple aria-label={t('products.photo.add')} accept="image/png,image/jpeg,image/webp" onChange={e => { const files = [...(e.target.files ?? [])]; e.target.value = ''; if (files.length) void addPhotos(files) }} /></div> : !form.photos.length && <p className="muted">{t('common.none')}</p>}
+    </section>
+    <section className="card"><h2>{t('products.prices')}</h2>
+      <div className="grid2">{money('basePrice', 'products.price')}{money('compareAtPrice', 'products.compareAt', t('products.compareAt.hint'))}{canEdit && money('costPrice', 'products.cost', t('products.cost.hint'))}</div>
+      {profit !== null && <p className={profit < 0 ? 'note note-bad' : 'muted'}>{t(profit < 0 ? 'products.loss' : 'products.profit', { amount: formatMoney(Math.abs(profit), locale), percent: Math.round(Math.abs(profit) / form.basePrice! * 100) })}</p>}
+      {tick('taxable', 'products.taxable')}
+    </section>
+    <section className="card"><h2>{t('products.options')}</h2><p className="muted">{t('products.options.intro')}</p>
+      {canEdit && <>{options.map((o, i) => <div className="grid2" key={i}><div className="field"><label htmlFor={`option-${i}`}>{t('products.option', { n: i + 1 })}</label><input dir="auto" id={`option-${i}`} value={o.name} maxLength={60} placeholder={t('products.option.example')} onChange={e => setOptions(options.map((x, n) => n === i ? { ...x, name: e.target.value } : x))} /></div>
+        <div className="field"><label htmlFor={`values-${i}`}>{t('products.option.values', { n: i + 1 })}</label><input dir="auto" id={`values-${i}`} value={o.values} placeholder={t('products.option.values.example')} onChange={e => setOptions(options.map((x, n) => n === i ? { ...x, values: e.target.value } : x))} /></div></div>)}
+        <div className="row"><button type="button" className="btn" onClick={makeVariants}>{t('products.options.make')}</button>{options.length < 3 && <button type="button" className="btn btn-quiet" onClick={() => setOptions([...options, { name: '', values: '' }])}>{t('products.option.add')}</button>}</div></>}
+      {form.variants.length > 0 && <div className="table-wrap"><table className="inputs"><thead><tr><th>{t('products.variant')}</th><th>{t('products.sku')}</th><th>{t('products.barcode')}</th><th>{t('products.price')}</th><th>{t('products.compareAt')}</th></tr></thead><tbody>{form.variants.map((v, i) => <tr key={v.optionJson}><th scope="row"><bdi>{v.name}</bdi></th>
+        <td><input className="ltr" aria-label={`${v.name}: ${t('products.sku')}`} value={v.sku} maxLength={120} disabled={!canEdit} onChange={e => setVariant(i, { sku: e.target.value })} /></td>
+        <td><input className="ltr" aria-label={`${v.name}: ${t('products.barcode')}`} value={v.barcode} maxLength={120} disabled={!canEdit} onChange={e => setVariant(i, { barcode: e.target.value })} />{gtinTypo(v.barcode) && <small>{t('products.barcode.typo')}</small>}</td>
+        <td><MoneyInput aria-label={`${v.name}: ${t('products.price')}`} cents={v.price} disabled={!canEdit} placeholder={form.basePrice === null ? '' : (form.basePrice / 100).toFixed(2)} onCents={price => setVariant(i, { price })} /></td>
+        <td><MoneyInput aria-label={`${v.name}: ${t('products.compareAt')}`} cents={v.compareAtPrice} disabled={!canEdit} onCents={compareAtPrice => setVariant(i, { compareAtPrice })} /></td></tr>)}</tbody></table></div>}
+      {form.variants.length > 0 && <small className="muted">{t('products.variant.price.hint')}</small>}
+    </section>
+    <section className="card"><h2>{t('products.organise')}</h2>
+      <fieldset className="stack plain"><legend className="label">{t('products.categories')}</legend>
+        {categories.length > 12 && <input className="find" aria-label={t('products.categories.find')} placeholder={t('products.categories.find')} value={find} onChange={e => setFind(e.target.value)} />}
+        {categories.length ? <div className="ticks">{shown.map(c => <label className="tick" key={c.id}><input type="checkbox" checked={form.categoryIds.includes(c.id)} disabled={!canEdit} onChange={e => set({ categoryIds: e.target.checked ? [...form.categoryIds, c.id] : form.categoryIds.filter(x => x !== c.id) })} /><span><bdi>{c.name}</bdi></span></label>)}</div> : <p className="muted">{t('products.categories.none')}</p>}</fieldset>
+      <div className="grid2">{input('productType', 'products.type', { maxLength: 160, dir: 'auto' })}{input('tags', 'products.tags', { dir: 'auto' }, t('products.tags.hint'))}</div>
+    </section>
+    {fields.length > 0 && <section className="card"><h2>{t('page.fields')}</h2><div className="grid2">{fields.map(f => {
+      const id = `field-${f.id}`, common = { id, value: form.fields[f.id] ?? '', disabled: !canEdit, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => set({ fields: { ...form.fields, [f.id]: e.target.value } }) }
+      return <div className="field" key={f.id}><label htmlFor={id}>{f.name}</label>{f.type === 'boolean' ? <select {...common}><option value="">{t('common.none')}</option><option value="true">{t('common.yes')}</option><option value="false">{t('common.no')}</option></select> : <input {...common} type={f.type === 'date' ? 'date' : 'text'} inputMode={f.type === 'number_decimal' ? 'decimal' : undefined} className={f.type === 'number_decimal' ? 'ltr' : undefined} maxLength={2000} />}</div>
+    })}</div></section>}
+    <section className="card"><h2>{t('products.selling')}</h2>
+      {tick('trackInventory', 'products.track', 'products.track.hint')}{form.trackInventory && tick('continueSellingWhenOutOfStock', 'products.oversell', 'products.oversell.hint')}{tick('requiresShipping', 'products.ships')}
+      <div className="grid2"><div className="field"><label htmlFor="weight">{t('products.weight')}</label><div className="row nowrap"><NumInput id="weight" decimals value={form.weight} disabled={!canEdit} onValue={weight => set({ weight })} /><select aria-label={t('products.weight.unit')} value={form.weightUnit} disabled={!canEdit} onChange={e => set({ weightUnit: e.target.value })}>{WEIGHT_UNITS.map(u => <option key={u} value={u}>{t(`unit.${u}`)}</option>)}</select></div></div></div>
+    </section>
+    {note && <p className={note.ok ? 'note note-ok' : 'note note-bad'} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}
+    {canEdit && <div className="save-bar"><button className="btn btn-main" disabled={busy || uploading || (!creating && !dirty)}>{t(busy && !uploading ? 'common.saving' : 'common.save')}</button>{dirty && <span className="muted">{t('common.unsaved')}</span>}</div>}
+    {ask && <Confirm title={ask.title} body={ask.body} action={ask.action} busy={busy} onYes={ask.yes} onClose={() => setAsk(null)} />}
+    {confirm}
+  </form>
+}

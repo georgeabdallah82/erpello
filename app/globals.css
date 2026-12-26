@@ -91,14 +91,37 @@ td.actions { text-align: end; }
 .page { padding: 28px clamp(16px, 3vw, 40px) 56px; display: grid; align-content: start; gap: 22px; max-inline-size: 1120px; inline-size: 100%; }
 .page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; }
 .page-head p { color: var(--muted); max-inline-size: 60ch; }
-.tabs { display: flex; gap: 6px; border-block-end: 1px solid var(--line); }
-.tabs button { background: none; border: 0; border-block-end: 3px solid transparent; padding: 10px 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
-.tabs button[aria-selected='true'] { color: var(--ink); border-block-end-color: var(--orange); }
+.tabs { display: flex; overflow-x: auto; gap: 6px; border-block-end: 1px solid var(--line); }
+.tabs button, .tabs a { text-decoration: none; background: none; border: 0; border-block-end: 3px solid transparent; padding: 10px 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.tabs button[aria-selected='true'], .tabs a[aria-current] { color: var(--ink); border-block-end-color: var(--orange); }
 .todo { display: grid; gap: 0; padding: 0; margin: 0; list-style: none; }
 .todo li { display: flex; justify-content: space-between; align-items: start; gap: 16px; padding-block: 14px; border-block-end: 1px solid var(--line); }
 .todo li:last-child { border: 0; padding-block-end: 0; }
 .logo-box { inline-size: 160px; block-size: 90px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); overflow: hidden; }
 .logo-box img { max-inline-size: 140px; max-block-size: 74px; }
+
+.num { text-align: end; }
+.nowrap { flex-wrap: nowrap; }
+.end { justify-content: end; }
+.filters { align-items: end; }
+.filters .field { flex: 1 1 200px; max-inline-size: 360px; }
+.bulk { padding: 10px 14px; background: var(--ice); border-radius: var(--radius); }
+.bulk select, .find { min-block-size: 34px; padding: 4px 10px; border: 1px solid var(--field); border-radius: var(--radius); background: var(--white); }
+.product-cell { display: flex; gap: 12px; align-items: center; min-inline-size: 200px; }
+.thumb { flex: none; inline-size: 44px; block-size: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--radius); color: var(--field); overflow: hidden; }
+.thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.photos li { display: grid; gap: 8px; }
+.photos img { inline-size: 100%; aspect-ratio: 1; object-fit: contain; border: 1px solid var(--line); border-radius: var(--radius); }
+.tick { display: flex; align-items: start; gap: 10px; }
+.tick input { flex: none; inline-size: 18px; block-size: 18px; margin: 3px 0 0; accent-color: var(--blue-text); }
+.tick small { display: block; color: var(--muted); }
+.ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; max-block-size: 260px; overflow-y: auto; }
+.plain { border: 0; margin: 0; padding: 0; }
+.plain legend { padding: 0 0 10px; }
+.inputs input { inline-size: 100%; min-inline-size: 120px; min-block-size: 38px; padding: 6px 10px; border: 1px solid var(--field); border-radius: var(--radius); background: var(--white); }
+.inputs td, .inputs th { vertical-align: middle; }
+.save-bar { position: sticky; inset-block-end: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 12px 0; background: var(--mist); border-block-start: 1px solid var(--line); }
 
 dialog { border: 1px solid var(--line); border-radius: 12px; padding: 24px; inline-size: min(calc(100vw - 32px), 560px); color: var(--ink); max-block-size: calc(100vh - 32px); overflow-y: auto; }
 dialog::backdrop { background: rgb(29 29 34 / .5); }
