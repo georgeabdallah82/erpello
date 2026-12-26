@@ -82,7 +82,7 @@ export function ProductEditor({ initial, canEdit, seesStock, categories, fields,
       <div className="grid2">{input('name', 'common.name', { required: true, maxLength: 200, dir: 'auto' })}
         <div className="field"><label htmlFor="status">{t('common.status')}</label><select id="status" value={form.status} disabled={!canEdit} onChange={e => set({ status: e.target.value as ProductStatus })}>{PRODUCT_STATUSES.map(s => <option key={s} value={s}>{t(`products.status.${s}`)}</option>)}</select><small>{t('products.status.hint')}</small></div>
         {input('sku', 'products.sku', { required: true, maxLength: 120, className: 'ltr' }, t('products.sku.hint'))}{input('barcode', 'products.barcode', { maxLength: 120, className: 'ltr' }, gtinTypo(form.barcode) ? t('products.barcode.typo') : undefined)}
-        {input('brand', 'products.brand', { maxLength: 160, list: 'brands', dir: 'auto' })}{input('vendor', 'products.vendor', { maxLength: 160, list: 'vendors', dir: 'auto' })}</div>
+        {input('brand', 'products.brand', { maxLength: 160, list: 'brands', dir: 'auto' })}{input('vendor', 'products.vendor', { maxLength: 160, list: 'vendors', dir: 'auto' }, t('products.vendor.hint'))}</div>
       <datalist id="brands">{brands.map(b => <option key={b} value={b} />)}</datalist><datalist id="vendors">{vendors.map(v => <option key={v} value={v} />)}</datalist>
       <div className="field"><label htmlFor="description">{t('products.description')}</label><textarea id="description" dir="auto" maxLength={20000} value={form.description} disabled={!canEdit} onChange={e => set({ description: e.target.value })} /></div>
     </section>

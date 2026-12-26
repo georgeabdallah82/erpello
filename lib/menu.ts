@@ -28,6 +28,11 @@ export const MENU: MenuArea[] = [
       { href: '/admin/labels', label: 'page.labels', permission: 'inventory.view', icon: 'labels' },
       { href: '/admin/locations', label: 'page.locations', permission: 'inventory.view', icon: 'locations' },
     ] },
+    { label: 'group.buying', items: [
+      { href: '/admin/reorder', label: 'page.reorder', permission: 'purchaseOrders.view', icon: 'reorder' },
+      { href: '/admin/purchase-orders', label: 'page.purchases', permission: 'purchaseOrders.view', icon: 'purchases' },
+      { href: '/admin/suppliers', label: 'page.suppliers', permission: 'purchaseOrders.view', icon: 'suppliers' },
+    ] },
   ] },
   { id: 'settings', label: 'area.settings', icon: 'settings', groups: [
     { label: 'group.company', items: [{ href: '/admin/settings', label: 'page.company', permission: 'settings.view', icon: 'company' }] },

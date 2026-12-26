@@ -1,0 +1,53 @@
+'use client'
+import { useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Confirm } from '@/components/confirm'
+import { CopyButton } from '@/components/copy-button'
+import { NumInput } from '@/components/num-input'
+import { useLeaveGuard } from '@/components/use-leave-guard'
+import { useSend } from '@/components/use-send'
+import { useI18n } from '@/lib/i18n/client'
+import { formatMoney } from '@/lib/money'
+
+export type OrderLine = { id: string; name: string; size: string | null; sku: string; ordered: number; received: number; unitCost: number }
+type Line = OrderLine & { now: number | null; lot: string; expiresOn: string }
+type Ask = 'receive' | 'finish' | 'reopen' | 'cancel'
+// What can be done with an order once it is placed: receive it, finish it, or take it back.
+export function PlacedOrder({ id, updatedAt, lines: ordered, today, place }: { id: string; updatedAt: string; lines: OrderLine[]; today: string; place: string }) {
+  const { t, locale } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), started = ordered.some(l => l.received > 0)
+  // What arrived starts as everything still to come.
+  const [lines, setLines] = useState<Line[]>(() => ordered.filter(l => l.received < l.ordered).map(l => ({ ...l, now: l.ordered - l.received, lot: '', expiresOn: '' })))
+  const [receivedOn, setReceivedOn] = useState(today), [reference, setReference] = useState(''), [lots, setLots] = useState(false), [dirty, setDirty] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState<Ask | null>(null)
+  useLeaveGuard(dirty)
+  const set = (l: Line, next: Partial<Line>) => { setDirty(true); setError(''); setLines(all => all.map(x => (x.id === l.id ? { ...x, ...next } : x))) }
+  const act = async (action: Ask) => {
+    setAsk(null); setError('')
+    const body = action === 'receive' ? { receivedOn, reference, lines: lines.map(l => ({ id: l.id, quantity: l.now, ...(lots ? { lot: l.lot, expiresOn: l.expiresOn } : {}) })) } : {}
+    const res = await run(`/api/admin/purchase-orders/${id}`, 'PATCH', { action, seen: updatedAt, ...body })
+    if (res.ok) { setDirty(false); router.refresh() } else setError(res.error ?? '')
+  }
+  const pieces = lines.reduce((n, l) => n + (l.now ?? 0), 0), value = lines.reduce((n, l) => n + (l.now ?? 0) * l.unitCost, 0), missing = ordered.reduce((n, l) => n + l.ordered - l.received, 0)
+  const TEXT: Record<Ask, { title: string; body: string }> = { receive: { title: t('transfers.receive'), body: t('purchases.receive.body', { count: pieces, value: formatMoney(value, locale), place }) }, finish: { title: t('purchases.finish'), body: t('purchases.finish.body', { count: missing }) }, reopen: { title: t('purchases.reopen'), body: t('purchases.reopen.body') }, cancel: { title: t('purchases.cancel'), body: t('purchases.cancel.body') } }
+  return <section className="card"><h2>{t('purchases.receive')}</h2><p>{t('purchases.receive.how')}</p>
+    <div className="grid2"><div className="field"><label htmlFor="received-on">{t('batches.receivedOn')}</label><input id="received-on" type="date" max={today} value={receivedOn} onChange={e => setReceivedOn(e.target.value)} /></div><div className="field"><label htmlFor="reference">{t('purchases.reference')}</label><input id="reference" dir="auto" maxLength={60} value={reference} onChange={e => { setDirty(true); setReference(e.target.value) }} /></div></div>
+    <label className="tick"><input type="checkbox" checked={lots} onChange={e => setLots(e.target.checked)} /><span>{t('purchases.lots')}<small>{t('purchases.lots.hint')}</small></span></label>
+    <div className="table-wrap inputs"><table><thead><tr><th>{t('products.product')}</th><th className="num">{t('purchases.toCome')}</th><th className="num">{t('purchases.now')}</th>{lots && <><th>{t('batches.lot')}</th><th>{t('batches.expires')}</th></>}</tr></thead><tbody>{lines.map(l => { const name = [l.name, l.size].filter(Boolean).join(', '); return <tr key={l.id}>
+      <td><bdi>{l.name}</bdi>{l.size && <span className="muted"> · <bdi>{l.size}</bdi></span>}<div className="muted"><span className="ltr">{l.sku}</span></div></td><td className="num">{l.ordered - l.received}</td>
+      <td className="num"><NumInput aria-label={`${t('purchases.now')}: ${name}`} value={l.now} empty={0} onValue={now => set(l, { now })} /></td>
+      {lots && <><td><input aria-label={`${t('batches.lot')}: ${name}`} dir="auto" maxLength={60} value={l.lot} onChange={e => set(l, { lot: e.target.value })} /></td><td><input type="date" aria-label={`${t('batches.expires')}: ${name}`} value={l.expiresOn} onChange={e => set(l, { expiresOn: e.target.value })} /></td></>}</tr> })}</tbody></table></div>
+    {error && <p className="note note-bad" role="alert">{error}</p>}
+    <div className="row"><button type="button" className="btn btn-main" disabled={busy || !pieces} onClick={() => setAsk('receive')}>{t('transfers.receive')}</button>
+      {started ? <button type="button" className="btn" disabled={busy} onClick={() => setAsk('finish')}>{t('purchases.finish')}</button> : <><button type="button" className="btn" disabled={busy} onClick={() => setAsk('reopen')}>{t('purchases.reopen')}</button><button type="button" className="btn btn-danger" disabled={busy} onClick={() => setAsk('cancel')}>{t('purchases.cancel')}</button></>}</div>
+    {ask && <Confirm main={ask !== 'cancel'} title={TEXT[ask].title} body={TEXT[ask].body} action={TEXT[ask].title} busy={busy} onYes={() => act(ask)} onClose={() => setAsk(null)} />}{confirm}
+  </section>
+}
+// The order as the supplier gets it, on paper or as a message. Erpello sends nothing by itself.
+export function SendOrder({ message, whatsapp, email, subject, children }: { message: string; whatsapp: string; email: string; subject: string; children: React.ReactNode }) {
+  const { t } = useI18n(), [ready, setReady] = useState(false)
+  useEffect(() => setReady(true), [])
+  const text = encodeURIComponent(message)
+  return <section className="card"><h2>{t('purchases.send')}</h2><p>{t('purchases.send.how')}</p><div className="row"><button type="button" className="btn" onClick={() => window.print()}>{t('purchases.print')}</button>
+    {whatsapp && <a className="btn" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${whatsapp}?text=${text}`}>{'WhatsApp'}</a>}{email && <a className="btn" target="_blank" rel="noopener noreferrer" href={`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${text}`}>{t('common.email')}</a>}<CopyButton text={message} /></div>
+    {!whatsapp && <p className="muted">{t('purchases.noPhone')}</p>}{ready && createPortal(<div className="print-sheet">{children}</div>, document.body)}</section>
+}

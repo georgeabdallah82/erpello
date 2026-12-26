@@ -1,0 +1,64 @@
+'use client'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useState } from 'react'
+import { Confirm } from '@/components/confirm'
+import { ItemPicker } from '@/components/item-picker'
+import { MoneyInput, NumInput } from '@/components/num-input'
+import { useLeaveGuard } from '@/components/use-leave-guard'
+import { useSend } from '@/components/use-send'
+import { useI18n } from '@/lib/i18n/client'
+import { formatMoney } from '@/lib/money'
+import type { Found } from '@/lib/stock-list'
+
+export type DraftLine = { productId: string; variantId: string | null; name: string; size: string | null; sku: string; quantity: number | null; unitCost: number | null }
+type Draft = { id: string; updatedAt: string; supplierId: string; locationId: string; vatPercent: number | null; expectedOn: string; notes: string; lines: DraftLine[] }
+type Supplier = { id: string; name: string; vatBps: number }
+// Making an order, and changing it while it is a draft.
+export function OrderForm({ order, locations, suppliers, chosen = '' }: { order: Draft | null; locations: { id: string; name: string }[]; suppliers: Supplier[]; chosen?: string }) {
+  const { t, locale } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend()
+  const [form, setForm] = useState<Draft>(() => order ?? { id: '', updatedAt: '', supplierId: chosen, locationId: locations[0]?.id ?? '', vatPercent: (suppliers.find(s => s.id === chosen)?.vatBps ?? 0) / 100, expectedOn: '', notes: '', lines: [] })
+  const [dirty, setDirty] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState<'place' | 'cancel' | null>(null), [seen, setSeen] = useState(order?.updatedAt)
+  useLeaveGuard(dirty)
+  const set = (next: Partial<Draft>) => { setDirty(true); setError(''); setForm(f => ({ ...f, ...next })) }, same = (a: DraftLine, b: { productId: string; variantId: string | null }) => a.productId === b.productId && a.variantId === b.variantId
+  const setLine = (l: { productId: string; variantId: string | null }, change: (x: DraftLine) => Partial<DraftLine>) => { setDirty(true); setError(''); setForm(f => ({ ...f, lines: f.lines.map(x => (same(x, l) ? { ...x, ...change(x) } : x)) })) }
+  const add = async (i: Found) => {
+    if (form.lines.some(l => same(l, i))) return setLine(i, l => ({ quantity: (l.quantity ?? 0) + 1 }))
+    setDirty(true); setError(''); setForm(f => ({ ...f, lines: [...f.lines, { productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, quantity: 1, unitCost: null }] }))
+    // The last cost paid, unless a cost was typed meanwhile. Without an answer the box stays empty, to fill in.
+    try { const res = await fetch(`/api/admin/purchase-orders?${new URLSearchParams({ productId: i.productId, ...(i.variantId ? { variantId: i.variantId } : {}) })}`); if (res.ok) { const { unitCost } = await res.json(); setForm(f => ({ ...f, lines: f.lines.map(l => (same(l, i) && l.unitCost === null ? { ...l, unitCost } : l)) })) } } catch {}
+  }
+  const call = async (action: string, body: object = {}) => { setError(''); const res = await run(order ? `/api/admin/purchase-orders/${order.id}` : '/api/admin/purchase-orders', order ? 'PATCH' : 'POST', { action, seen, ...body }); if (!res.ok) setError(res.error ?? ''); return res }
+  const saveNow = () => call('save', { ...form, lines: form.lines.map(({ productId, variantId, quantity, unitCost }) => ({ productId, variantId, quantity, unitCost })) })
+  const save = async () => { const res = await saveNow(); if (!res.ok) return; setDirty(false); if (order) router.refresh(); else router.replace(`/admin/purchase-orders/${res.data.id}`) }
+  const place = async () => {
+    setAsk(null)
+    let now = seen
+    // Saved first. If it then can't be placed, the page goes on from what was saved.
+    if (dirty) { const saved = await saveNow(); if (!saved.ok) return; now = saved.data.updatedAt; setSeen(now); setDirty(false) }
+    if ((await call('place', { seen: now })).ok) router.refresh()
+  }
+  const goods = form.lines.reduce((n, l) => n + (l.quantity ?? 0) * (l.unitCost ?? 0), 0), vat = Math.round(goods * Math.round((form.vatPercent ?? 0) * 100) / 10_000), noCost = form.lines.filter(l => l.unitCost === null).length
+  return <><section className="card"><div className="grid2">
+      <div className="field"><label htmlFor="supplier">{t('products.vendor')}</label><select id="supplier" value={form.supplierId} onChange={e => set({ supplierId: e.target.value, vatPercent: (suppliers.find(s => s.id === e.target.value)?.vatBps ?? 0) / 100 })}><option value="">{t('purchases.choose')}</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>{!suppliers.length && <small>{t('purchases.needSupplier')} <Link href="/admin/suppliers">{t('page.suppliers')}</Link></small>}</div>
+      <div className="field"><label htmlFor="to">{t('purchases.deliverTo')}</label><select id="to" value={form.locationId} onChange={e => set({ locationId: e.target.value })}>{locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
+      <div className="field"><label htmlFor="expected">{t('purchases.expected')}</label><input id="expected" type="date" value={form.expectedOn} onChange={e => set({ expectedOn: e.target.value })} /></div>
+      <div className="field"><label htmlFor="vat">{t('purchases.vatPercent')}</label><NumInput id="vat" decimals value={form.vatPercent} onValue={vatPercent => set({ vatPercent })} /><small>{t('purchases.vat.hint')}</small></div></div>
+      <div className="field"><label htmlFor="notes">{t('purchases.notes')}</label><input id="notes" dir="auto" maxLength={500} value={form.notes} onChange={e => set({ notes: e.target.value })} /><small>{t('purchases.notes.hint')}</small></div></section>
+    <section className="card"><h2>{t('transfers.items')}</h2><ItemPicker locationId={form.locationId} onPick={i => void add(i)} />
+      {form.lines.length ? <><div className="table-wrap inputs"><table><thead><tr><th>{t('products.product')}</th><th className="num">{t('stock.quantity')}</th><th className="num">{t('purchases.unitCost')}</th><th className="num">{t('purchases.total')}</th><th aria-label={t('common.delete')} /></tr></thead><tbody>{form.lines.map(l => { const name = [l.name, l.size].filter(Boolean).join(', '); return <tr key={`${l.productId}:${l.variantId ?? ''}`}>
+        <td><bdi>{l.name}</bdi>{l.size && <span className="muted"> · <bdi>{l.size}</bdi></span>}<div className="muted"><span className="ltr">{l.sku}</span></div></td>
+        <td className="num"><NumInput aria-label={`${t('stock.quantity')}: ${name}`} value={l.quantity} onValue={quantity => setLine(l, () => ({ quantity }))} /></td>
+        <td className="num"><MoneyInput aria-label={`${t('purchases.unitCost')}: ${name}`} cents={l.unitCost} onCents={unitCost => setLine(l, () => ({ unitCost }))} /></td>
+        <td className="num">{l.unitCost === null ? '–' : formatMoney((l.quantity ?? 0) * l.unitCost, locale)}</td>
+        <td className="actions"><button type="button" className="btn btn-small btn-danger" aria-label={`${t('common.delete')}: ${name}`} onClick={() => set({ lines: form.lines.filter(x => !same(x, l)) })}>{t('common.delete')}</button></td></tr> })}</tbody></table></div>
+        <dl className="totals"><div><dt>{t('purchases.goods')}</dt><dd>{formatMoney(goods, locale)}</dd></div><div><dt>{t('purchases.vat')}</dt><dd>{formatMoney(vat, locale)}</dd></div><div><dt>{t('purchases.total')}</dt><dd>{formatMoney(goods + vat, locale)}</dd></div></dl></> : <p className="muted">{t('transfers.noItems')}</p>}
+      {noCost > 0 && <p className="note">{t('purchases.noCost', { count: noCost })}</p>}</section>
+    {error && <p className="note note-bad" role="alert">{error}</p>}
+    <div className="row"><button type="button" className={order ? 'btn' : 'btn btn-main'} disabled={busy || !form.lines.length || (!!order && !dirty)} onClick={save}>{t('transfers.save')}</button>
+      {order && <button type="button" className="btn btn-main" disabled={busy || !form.lines.length || !form.supplierId || noCost > 0} onClick={() => setAsk('place')}>{t('purchases.place')}</button>}
+      {order && <button type="button" className="btn btn-danger" disabled={busy} onClick={() => setAsk('cancel')}>{t('purchases.cancel')}</button>}</div>
+    {ask === 'place' && <Confirm main title={t('purchases.place')} body={t('purchases.place.body')} action={t('purchases.place')} busy={busy} onYes={place} onClose={() => setAsk(null)} />}
+    {ask === 'cancel' && <Confirm title={t('purchases.cancel')} body={t('purchases.cancel.body')} action={t('purchases.cancel')} busy={busy} onYes={async () => { setAsk(null); if ((await call('cancel')).ok) { setDirty(false); router.refresh() } }} onClose={() => setAsk(null)} />}
+    {confirm}</>
+}
