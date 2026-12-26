@@ -53,10 +53,11 @@ export function deliveryPosting(r: { id: string; number: string; date: string; s
 const named = (...parts: (string | null)[]) => parts.filter(Boolean).join(' \u00b7 ')
 // Where money that is not the till's goes in and out.
 const moneyAccount = (method: string | null): AccountKey => method === 'CASH' ? 'cash' : 'bank'
-// A bill entered by hand. A delivery's bill posts nothing: the delivery did. `date`: the day it was voided, once it was.
-export function billPosting(b: { id: string; number: string; supplier: string; date: string; total: number; vat: number; voided: boolean }): Posting {
+// A bill entered by hand. Freight and customs (`landed`) are part of what the goods cost: what is still in stock is taken
+// back out of that account by the change of cost (costPosting). A delivery's bill posts nothing: the delivery did. `date`: the day it was voided, once it was.
+export function billPosting(b: { id: string; number: string; supplier: string; date: string; total: number; vat: number; voided: boolean; landed?: boolean }): Posting {
   return { documentKey: `bill:${b.id}`, source: 'bill', date: b.date, memo: named(b.number, b.supplier),
-    lines: b.voided ? [] : [{ account: 'supplier_costs', debit: b.total - b.vat }, ...(b.vat ? [{ account: 'vat_input' as const, debit: b.vat }] : []), { account: 'payable', credit: b.total }] }
+    lines: b.voided ? [] : [{ account: b.landed ? 'cogs' : 'supplier_costs', debit: b.total - b.vat }, ...(b.vat ? [{ account: 'vat_input' as const, debit: b.vat }] : []), { account: 'payable', credit: b.total }] }
 }
 export function supplierPaymentPosting(p: { id: string; number: string; supplier: string; date: string; amount: number; method: string; voided: boolean }): Posting {
   // The credit of a return moves no money: the return itself takes it off what is owed.
@@ -75,8 +76,8 @@ export function supplierReturnPosting(r: { id: string; number: string; supplier:
 const signed = (account: AccountKey, n: number): Line[] => n > 0 ? [{ account, debit: n }] : n < 0 ? [{ account, credit: -n }] : []
 // A new cost makes the stock worth more or less, so the books always say pieces x cost. `opening`: the part that was
 // counted as opening stock before anyone said what it cost, which is the owner's.
-export function costPosting(c: { id: string; date: string; memo: string; value: number; opening: number }): Posting {
-  return { documentKey: `cost:${c.id}`, source: 'cost_change', date: c.date, memo: c.memo, lines: [...signed('stock', c.value), ...signed('equity', -c.opening), ...signed('stock_adjustments', c.opening - c.value)] }
+export function costPosting(c: { id: string; date: string; memo: string; value: number; opening: number; landed?: boolean }): Posting {
+  return { documentKey: `cost:${c.id}`, source: 'cost_change', date: c.date, memo: c.memo, lines: [...signed('stock', c.value), ...signed('equity', -c.opening), ...signed(c.landed ? 'cogs' : 'stock_adjustments', c.opening - c.value)] }
 }
 
 // ---- Reading ----

@@ -389,6 +389,7 @@ model PurchaseReceiptLine {
   expiresOn   DateTime?         @db.Date
   receipt     PurchaseReceipt   @relation(fields: [receiptId], references: [id], onDelete: Restrict)
   orderItem   PurchaseOrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  landed      LandedCost[]
   @@index([receiptId])
   @@index([productId, variantId])
 }

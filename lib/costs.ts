@@ -27,13 +27,31 @@ export async function averageIn(tx: Tx, reference: string, lines: (Unit & { quan
   for (const { productId, variantId, quantity, unitCost } of lines) { const u = units.get(unitKey({ productId, variantId })) ?? { productId, variantId, received: 0, value: 0 }; units.set(unitKey(u), { ...u, received: u.received + quantity, value: u.value + quantity * unitCost }) }
   const rows = await tx.$queryRaw<{ productId: string; variantId: string | null; received: number; value: number; cost: number | null; pieces: number }[]>`SELECT w.*, ${COST} AS cost, cost_pieces(p."id", w."variantId")::float8 AS pieces
     FROM jsonb_to_recordset(${JSON.stringify([...units.values()])}::jsonb) AS w("productId" text, "variantId" text, received int, value float8) JOIN "Product" p ON p."id" = w."productId" LEFT JOIN "ProductVariant" v ON v."id" = w."variantId"`
-  const changes = JSON.stringify(rows.map(r => ({ ...r, next: averageCost(r.cost, r.pieces - r.received, r.received, r.value) }))), now = new Date()
+  await writeCosts(tx, 'receipt', reference, rows.map(r => ({ ...r, next: averageCost(r.cost, r.pieces - r.received, r.received, r.value) })))
+}
+
+// Freight and customs (lib/landed-server.ts): `value` more, or less, for the pieces there are. An item without a cost, or
+// with no pieces left, has nothing to carry it.
+export async function addToCosts(tx: Tx, source: 'landed' | 'landed_void', reference: string, added: (Unit & { value: number })[]) {
+  const rows = await tx.$queryRaw<(Unit & { value: number; cost: number | null; pieces: number })[]>`SELECT w."productId", w."variantId", sum(w.value)::float8 AS value, ${COST} AS cost, cost_pieces(w."productId", w."variantId")::float8 AS pieces
+    FROM jsonb_to_recordset(${JSON.stringify(added)}::jsonb) AS w("productId" text, "variantId" text, value float8) JOIN "Product" p ON p."id" = w."productId" LEFT JOIN "ProductVariant" v ON v."id" = w."variantId" WHERE w."variantId" IS NULL OR v."id" IS NOT NULL GROUP BY 1, 2, v."costPrice", p."costPrice"`
+  const changes = rows.flatMap(r => {
+    if (r.cost === null || r.pieces <= 0) return []
+    const next = Math.max(0, Math.round((r.pieces * r.cost + r.value) / r.pieces))
+    return next === r.cost ? [] : [{ productId: r.productId, variantId: r.variantId, cost: r.cost, next, received: null, value: null }]
+  })
+  if (changes.length) await writeCosts(tx, source, reference, changes)
+}
+
+// Saves new costs with their lines of history.
+async function writeCosts(tx: Tx, source: string, reference: string, rows: (Unit & { cost: number | null; next: number | null; received: number | null; value: number | null })[]) {
+  const changes = JSON.stringify(rows), now = new Date()
   await tx.$executeRaw`SELECT set_config('app.cost_source', 'receipt', true)`
   await tx.$executeRaw`UPDATE "ProductVariant" v SET "costPrice" = w.next FROM jsonb_to_recordset(${changes}::jsonb) AS w("variantId" text, next int) WHERE v."id" = w."variantId" AND v."costPrice" IS DISTINCT FROM w.next`
-  // A product page open since before the delivery can't save the old cost back over it.
+  // A product page open since before can't save the old cost back over it.
   await tx.$executeRaw`UPDATE "Product" p SET "costPrice" = CASE WHEN w.own THEN w.next ELSE p."costPrice" END, "updatedAt" = ${now} FROM (SELECT x."productId", bool_or(x."variantId" IS NULL) AS own, max(x.next) FILTER (WHERE x."variantId" IS NULL) AS next
     FROM jsonb_to_recordset(${changes}::jsonb) AS x("productId" text, "variantId" text, next int) GROUP BY 1) w WHERE p."id" = w."productId"`
   await tx.$executeRaw`SELECT set_config('app.cost_source', '', true)`
-  await tx.$queryRaw`SELECT count(record_cost_change(w."productId", w."variantId", w.cost, w.next, 'receipt', ${reference}, w.received, w.value)::text)::int AS n
+  await tx.$queryRaw`SELECT count(record_cost_change(w."productId", w."variantId", w.cost, w.next, ${source}, ${reference}, w.received, w.value)::text)::int AS n
     FROM jsonb_to_recordset(${changes}::jsonb) AS w("productId" text, "variantId" text, cost int, next int, received int, value bigint)`
 }

@@ -48,8 +48,8 @@ const findDeliveries: Finder = async (tx, after) => (await tx.$queryRaw<{ id: st
 const due = (key: Prisma.Sql) => Prisma.sql`(SELECT count(*) FROM "JournalEntry" e WHERE e."documentKey" = ${key}) = CASE WHEN x."voidedAt" IS NULL THEN 0 ELSE 1 END`
 type Voidable = { id: string; number: string; supplier: string; date: Date; voidedAt: Date | null }
 const dated = (r: Voidable, timeZone: string) => ({ date: r.voidedAt ? dayIn(r.voidedAt, timeZone) : day(r.date), voided: !!r.voidedAt })
-const findBills: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<(Voidable & { total: number; vat: number })[]>`
-  SELECT x."id", x."number", s."name" AS supplier, x."issuedOn" AS date, x."voidedAt", x."total", x."vatAmount" AS vat FROM "SupplierBill" x JOIN "Supplier" s ON s."id" = x."supplierId"
+const findBills: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<(Voidable & { total: number; vat: number; landed: boolean })[]>`
+  SELECT x."id", x."number", s."name" AS supplier, x."issuedOn" AS date, x."voidedAt", x."total", x."vatAmount" AS vat, x."landedBy" IS NOT NULL AS landed FROM "SupplierBill" x JOIN "Supplier" s ON s."id" = x."supplierId"
   WHERE x."receiptId" IS NULL AND 'bill:' || x."id" > ${after} AND ${due(Prisma.sql`'bill:' || x."id"`)} ORDER BY 'bill:' || x."id" LIMIT ${BATCH}`).map(r => billPosting({ ...r, ...dated(r, timeZone) }))
 const findSupplierPayments: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<(Voidable & { amount: number; method: string })[]>`
   SELECT x."id", x."number", s."name" AS supplier, x."paidOn" AS date, x."voidedAt", x."amount", x."method" FROM "SupplierPayment" x JOIN "Supplier" s ON s."id" = x."supplierId"
@@ -58,11 +58,12 @@ const findSupplierPayments: Finder = async (tx, after, { timeZone }) => (await t
 const findSupplierReturns: Finder = async (tx, after) => (await tx.$queryRaw<{ id: string; number: string; supplier: string; date: Date; total: number; vat: number; refund: number; refundMethod: string | null; stock: number | null }[]>`
   SELECT r."id", r."number", s."name" AS supplier, r."issuedOn" AS date, r."total", r."vatAmount" AS vat, r."refundAmount" AS refund, r."refundMethod", CASE WHEN r."locationId" IS NOT NULL THEN (SELECT COALESCE(-sum(m."quantity"::bigint * m."unitCost"), 0)::float8 FROM "InventoryMovement" m WHERE m."referenceId" = 'supplierreturn:' || r."id") END AS stock FROM "SupplierReturn" r JOIN "Supplier" s ON s."id" = r."supplierId"
   WHERE 'sret:' || r."id" > ${after} AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'sret:' || r."id") ORDER BY 'sret:' || r."id" LIMIT ${BATCH}`).map(r => supplierReturnPosting({ ...r, date: day(r.date) }))
-// Costs that changed while there was stock. The database worked out what each did to its value.
-const findCostChanges: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<{ id: string; at: Date; value: number; opening: number; product: string | null; reference: string | null }[]>`
-  SELECT c."id", c."createdAt" AS at, c."valueChange"::float8 AS value, c."openingValue"::float8 AS opening, p."name" || COALESCE(' (' || v."name" || ')', '') AS product, c."reference" FROM "ProductCostChange" c LEFT JOIN "Product" p ON p."id" = c."productId" LEFT JOIN "ProductVariant" v ON v."id" = c."variantId"
+// Costs that changed while there was stock. The database worked out what each did to its value. What a freight or customs
+// bill did is dated like that bill, so both fall in one month.
+const findCostChanges: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<{ id: string; at: Date; value: number; opening: number; product: string | null; reference: string | null; landed: boolean; day: Date | null }[]>`
+  SELECT c."id", COALESCE(CASE WHEN c."source" = 'landed_void' THEN b."voidedAt" END, c."createdAt") AS at, CASE WHEN c."source" = 'landed' THEN b."issuedOn" END AS day, b."id" IS NOT NULL AS landed, c."valueChange"::float8 AS value, c."openingValue"::float8 AS opening, p."name" || COALESCE(' (' || v."name" || ')', '') AS product, c."reference" FROM "ProductCostChange" c LEFT JOIN "Product" p ON p."id" = c."productId" LEFT JOIN "ProductVariant" v ON v."id" = c."variantId" LEFT JOIN "SupplierBill" b ON c."source" IN ('landed', 'landed_void') AND b."number" = c."reference"
   WHERE c."valueChange" <> 0 AND GREATEST(abs(c."valueChange"), c."openingValue", abs(c."valueChange" - c."openingValue")) <= ${LARGEST} AND 'cost:' || c."id" > ${after} AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'cost:' || c."id") ORDER BY 'cost:' || c."id" LIMIT ${BATCH}`)
-  .map(c => costPosting({ ...c, date: dayIn(c.at, timeZone), memo: [c.product, c.reference].filter(Boolean).join(' \u00b7 ') }))
+  .map(c => costPosting({ ...c, date: c.day ? day(c.day) : dayIn(c.at, timeZone), memo: [c.product, c.reference].filter(Boolean).join(' \u00b7 ') }))
 const FINDERS: Finder[] = [findStock, findDeliveries, findBills, findSupplierPayments, findSupplierReturns, findCostChanges]
 
 // Held until the transaction ends. Closing a month takes it too.

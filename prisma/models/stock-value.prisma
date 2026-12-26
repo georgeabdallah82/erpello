@@ -9,9 +9,9 @@ model ProductCostChange {
   variantId        String?
   oldCost          Int?
   newCost          Int?
-  // 'receipt' (a delivery, by weighted average), 'edit' (anything else) or 'start' (the day the books began to follow costs).
+  // 'receipt' (a delivery, by weighted average), 'landed' (a freight or customs bill), 'landed_void' (that bill voided), 'edit' (anything else) or 'start' (the day the books began to follow costs).
   source           String
-  // The delivery's number, for a receipt.
+  // The delivery's number, or the bill's.
   reference        String?
   quantityOnHand   Int?
   quantityReceived Int?

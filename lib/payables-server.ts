@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { companyToday, day, readDay } from '@/lib/batches'
 import { getCompanyProfile } from '@/lib/company/profile'
+import { addLanded, holdLanded, readLanded, removeLanded } from '@/lib/landed-server'
 import { MAX_AMOUNT, MAX_BILL_LINES, PAYMENT_METHODS, REFUND_METHODS, addDays, returnVat, statement, type BillStatus, type BillView, type StatementRow } from '@/lib/payables'
 import { db } from '@/lib/prisma'
 import { TIMES, lockShelves, moveStock, nextNumber, readQuantity, shelves, unitKey, type Tx } from '@/lib/stock'
@@ -51,7 +52,7 @@ export async function balanceOf(tx: Pick<Tx, '$queryRaw'>, supplierId: string) {
 
 // ---- Bills ----
 export async function createBill(actorId: string, input: Record<string, unknown>) {
-  const issuedOn = await pastDay(input.issuedOn), due = readDay(input.dueOn), clientRef = refOf(input.clientRef), vatAmount = input.vatAmount == null ? 0 : cents(input.vatAmount, 0)
+  const issuedOn = await pastDay(input.issuedOn), due = readDay(input.dueOn), clientRef = refOf(input.clientRef), vatAmount = input.vatAmount == null ? 0 : cents(input.vatAmount, 0), landed = readLanded(input.landed)
   if (!Array.isArray(input.lines) || !input.lines.length) throw userError('bills.err.empty')
   if (input.lines.length > MAX_BILL_LINES) throw userError('bills.err.tooMany', 400, undefined, { max: MAX_BILL_LINES })
   const lines = (input.lines as Record<string, unknown>[]).map(l => {
@@ -68,7 +69,10 @@ export async function createBill(actorId: string, input: Record<string, unknown>
     if (same) return { bill: same, again: true }
     if (!supplier.active) throw userError('suppliers.err.off', 409, undefined, { name: supplier.name })
     await openMonth(tx, issuedOn)
-    return { again: false, bill: await tx.supplierBill.create({ data: { number: await nextNumber(tx, 'supplierBill', 'BILL'), supplierId: supplier.id, source: 'MANUAL', reference: optional(input.reference, 60), currency, total, vatAmount, issuedOn, dueOn: due ?? readDay(addDays(day(issuedOn), supplier.paymentDays))!, notes: optional(input.notes, 500), createdById: actorId, clientRef, lines: { create: lines } } }) }
+    const goodsIn = landed && await holdLanded(tx, landed.receipts)
+    const bill = await tx.supplierBill.create({ data: { number: await nextNumber(tx, 'supplierBill', 'BILL'), supplierId: supplier.id, source: 'MANUAL', landedBy: landed?.by ?? null, reference: optional(input.reference, 60), currency, total, vatAmount, issuedOn, dueOn: due ?? readDay(addDays(day(issuedOn), supplier.paymentDays))!, notes: optional(input.notes, 500), createdById: actorId, clientRef, lines: { create: lines } } })
+    if (landed) await addLanded(tx, bill, goods, landed, goodsIn!)
+    return { again: false, bill }
   }, TIMES)
 }
 // Inside the delivery's own save: its bill, at the order's costs. Nothing when everything in it was free.
@@ -93,7 +97,9 @@ export async function voidBill(actorId: string, id: string, raw: unknown) {
     await holdSupplier(tx, found.supplierId)
     if (await tx.supplierReturn.count({ where: { billId: id } })) throw userError('bills.err.returned', 409)
     if (!(await tx.supplierBill.updateMany({ where: { id, voidedAt: null }, data: { voidedAt: new Date(), voidedById: actorId, voidReason } })).count) throw userError('bills.err.voided', 409)
-    return tx.supplierBill.findUniqueOrThrow({ where: { id } })
+    const bill = await tx.supplierBill.findUniqueOrThrow({ where: { id } })
+    if (bill.landedBy) await removeLanded(tx, bill)
+    return bill
   }, TIMES)
 }
 
@@ -157,6 +163,7 @@ export async function returnGoods(actorId: string, billId: string, input: Record
     await openMonth(tx, issuedOn)
     const { bill, lines: all, vatReturned } = (await returnable(billId, tx))!
     if (bill.voidedAt) throw userError('bills.err.voided', 409)
+    if (bill.landedBy) throw userError('landed.err.return', 409)
     const lines = [...wanted].map(([id, quantity]) => {
       const l = all.find(x => x.id === id)
       if (!l) throw userError('error.invalid')
