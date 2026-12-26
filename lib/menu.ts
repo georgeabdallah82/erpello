@@ -1,0 +1,36 @@
+import type { MessageKey } from '@/lib/i18n'
+import type { Permission } from '@/lib/permissions'
+
+// The menu. Every page is listed once here, so the top bar, the sidebar, the search and the page title agree. An item
+// shows when the person has its permission ('staff' = everyone), an area when it has at least one item. Only pages that
+// work are listed; Sell, Stock, Money, Customers and Insights join as their modules arrive (docs/PLAN.md).
+export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string }
+export type MenuArea = { id: string; label: MessageKey; icon: string; groups: { label?: MessageKey; items: MenuItem[] }[] }
+
+export const MENU: MenuArea[] = [
+  { id: 'home', label: 'area.home', icon: 'home', groups: [
+    { items: [{ href: '/admin', label: 'page.home', permission: 'staff', icon: 'home' }] },
+    { label: 'group.you', items: [{ href: '/admin/profile', label: 'page.profile', permission: 'staff', icon: 'user' }] },
+  ] },
+  { id: 'settings', label: 'area.settings', icon: 'settings', groups: [
+    { label: 'group.company', items: [{ href: '/admin/settings', label: 'page.company', permission: 'settings.view', icon: 'company' }] },
+    { label: 'group.team', items: [
+      { href: '/admin/users', label: 'page.users', permission: 'users.view', icon: 'users' },
+      { href: '/admin/activity', label: 'page.activity', permission: 'activity.view', icon: 'activity' },
+      { href: '/admin/health', label: 'page.health', permission: 'settings.view', icon: 'health' },
+    ] },
+  ] },
+]
+export const itemsOf = (area: MenuArea) => area.groups.flatMap(g => g.items)
+export function visibleMenu(can: (p: Permission) => boolean): MenuArea[] {
+  return MENU.map(area => ({ ...area, groups: area.groups.map(g => ({ ...g, items: g.items.filter(i => i.permission === 'staff' || can(i.permission)) })).filter(g => g.items.length) })).filter(area => area.groups.length)
+}
+// The most specific page for an address, and its area.
+export function locate(menu: MenuArea[], pathname: string) {
+  let best: { area: MenuArea; item: MenuItem } | null = null
+  for (const area of menu) for (const item of itemsOf(area)) {
+    const on = pathname === item.href || (item.href !== '/admin' && pathname.startsWith(`${item.href}/`))
+    if (on && (!best || item.href.length > best.item.href.length)) best = { area, item }
+  }
+  return best
+}
