@@ -41,7 +41,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .field textarea { min-block-size: 76px; resize: vertical; }
 .field input:disabled, .field select:disabled, .field textarea:disabled { background: var(--mist); color: var(--muted); }
 .field small { color: var(--muted); }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.grid2 { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
 .note { padding: 10px 14px; border-radius: var(--radius); background: var(--ice); }
 .note-bad { background: var(--danger-soft); color: var(--danger); }
 .note-ok { background: var(--ok-soft); color: var(--ok); }
@@ -119,5 +119,9 @@ dialog .stack { gap: 18px; }
   .side.open { display: grid; box-shadow: 0 8px 24px rgb(29 29 34 / .25); }
   .side .side-areas { display: grid; gap: 2px; padding-block-end: 12px; border-block-end: 1px solid var(--line); }
   .field input, .field select, .field textarea { font-size: 16px; }
+}
+@media (max-width: 480px) {
+  .topbar img { block-size: 26px; }
+  .menu-pop .top-btn span { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) { .btn, .side a, .areas a { transition: background-color .12s, border-color .12s; } }
