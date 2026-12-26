@@ -12,18 +12,21 @@ import type { MessageKey } from '@/lib/i18n'
 import { useI18n } from '@/lib/i18n/client'
 import { formatMoney } from '@/lib/money'
 import { MAX_PHOTOS, MAX_VARIANTS, PRODUCT_STATUSES, WEIGHT_UNITS, type ProductStatus } from '@/lib/product-input'
-import { MEASURES, per, scaleOf, type Measure } from '@/lib/measures'
+import { MEASURES, per, qty, scaleOf, type Measure } from '@/lib/measures'
+import { MAX_CODES } from '@/lib/item-codes'
 import { MAX_PACKS } from '@/lib/packs'
 import { parseOptionValues, planVariants, type Option } from '@/lib/variant-plan'
 import { shrinkPhoto } from './shrink-photo'
 
-type Variant = { id: string | null; name: string; sku: string; barcode: string; optionJson: string; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
+// `key`: what a barcode points to, also before a size is saved or while a pack's name is being typed.
+type Variant = { key: string; id: string | null; name: string; sku: string; barcode: string; optionJson: string; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 type Form = {
   id: string; updatedAt: string; name: string; sku: string; measure: Measure; barcode: string; description: string; brand: string; vendor: string; productType: string; basePrice: number | null; compareAtPrice: number | null; costPrice: number | null
   status: ProductStatus; weight: number | null; weightUnit: string; taxable: boolean; trackInventory: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
-  photos: string[]; tags: string; categoryIds: string[]; fields: Record<string, string>; variants: Variant[]; packs: { name: string; size: number | null }[]
+  photos: string[]; tags: string; categoryIds: string[]; fields: Record<string, string>; variants: Variant[]; packs: { key: string; name: string; size: number | null }[]
+  codes: { key: string; code: string; of: string; on: string }[]
 }
-const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', measure: 'PIECE', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxable: true, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [], packs: [] }
+const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', measure: 'PIECE', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxable: true, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [], packs: [], codes: [] }
 const optionsOf = (variants: Variant[]) => { const names = [...new Set(variants.flatMap(v => Object.keys(v.options)))]; return names.length ? names.map(name => ({ name, values: [...new Set(variants.map(v => v.options[name]).filter(Boolean))].join(', ') })) : [{ name: '', values: '' }] }
 type Ask = { title: string; body: string; action: string; yes: () => void } | null
 
@@ -37,12 +40,14 @@ export function ProductEditor(props: Props) {
 function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors, brands, note, setNote }: Props & { note: Note; setNote: (note: Note) => void }) {
   const { t, locale } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), creating = !initial
   const [form, setForm] = useState<Form>(initial ?? EMPTY), [options, setOptions] = useState(() => optionsOf(form.variants)), [dirty, setDirty] = useState(false)
-  const [ask, setAsk] = useState<Ask>(null), [uploading, setUploading] = useState(false), [find, setFind] = useState('')
+  const [ask, setAsk] = useState<Ask>(null), [uploading, setUploading] = useState(false), [find, setFind] = useState(''), [newCode, setNewCode] = useState('')
   const file = useRef<HTMLInputElement>(null)
   useLeaveGuard(dirty)
   const set = (change: Partial<Form>) => { setForm(f => ({ ...f, ...change })); setDirty(true); setNote(null) }
   const setVariant = (i: number, change: Partial<Variant>) => set({ variants: form.variants.map((v, n) => n === i ? { ...v, ...change } : v) })
   const setPack = (i: number, change: Partial<Form['packs'][number]>) => set({ packs: form.packs.map((p, n) => n === i ? { ...p, ...change } : p) })
+  const setCode = (key: string, change: Partial<Form['codes'][number]>) => set({ codes: form.codes.map(c => c.key === key ? { ...c, ...change } : c) })
+  const addCode = () => { const key = crypto.randomUUID(); setNewCode(key); set({ codes: [...form.codes, { key, code: '', of: '', on: '' }] }) }
   // The number typed for a pack stays as typed: 25 is then 25 kg.
   const countIn = (measure: Measure) => set({ measure, packs: form.packs.map(p => ({ ...p, size: p.size === null ? null : Math.round(p.size / scaleOf(form.measure) * scaleOf(measure)) })) })
   const bad = (text: string | undefined) => { if (text) setNote({ ok: false, text }) }
@@ -66,15 +71,16 @@ function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors
     } finally { setUploading(false) }
   }
   function makeVariants() {
-    const plan = planVariants(form.variants, options.map(o => o.name), options.map(o => parseOptionValues(o.values)), form.sku, ({ name, options: own }, sku): Variant => ({ id: null, name, sku, barcode: '', optionJson: JSON.stringify(own), options: own, price: null, compareAtPrice: null, costPrice: null }))
+    const plan = planVariants(form.variants, options.map(o => o.name), options.map(o => parseOptionValues(o.values)), form.sku, ({ name, options: own }, sku): Variant => ({ key: crypto.randomUUID(), id: null, name, sku, barcode: '', optionJson: JSON.stringify(own), options: own, price: null, compareAtPrice: null, costPrice: null }))
     if (!plan.next.length && !form.variants.length) return bad(t('products.err.options'))
     if (plan.next.length > MAX_VARIANTS) return bad(t('products.err.tooManyVariants', { max: MAX_VARIANTS }))
-    const apply = () => { setAsk(null); set({ variants: plan.next }) }
+    const apply = () => { setAsk(null); set({ variants: plan.next, codes: form.codes.filter(c => !plan.removed.some(v => v.key === c.of)) }) }
     if (plan.removed.length) setAsk({ title: t('products.options.remove'), body: t('products.options.remove.body', { names: plan.removed.map(v => v.name).join(', ') }), action: t('products.options.remove.yes'), yes: apply }); else apply()
   }
   async function save() {
     if (form.basePrice === null) return bad(t('products.err.price'))
-    const body = { ...form, tags: parseOptionValues(form.tags), fields: Object.entries(form.fields).map(([definitionId, value]) => ({ definitionId, value })) }
+    const codes = (of: string) => form.codes.filter(c => (form.variants.some(v => v.key === c.of) ? c.of : '') === of).map(c => ({ code: c.code, pack: form.packs.find(p => p.key === c.on)?.name ?? null }))
+    const body = { ...form, codes: codes(''), variants: form.variants.map(v => ({ ...v, codes: codes(v.key) })), tags: parseOptionValues(form.tags), fields: Object.entries(form.fields).map(([definitionId, value]) => ({ definitionId, value })) }
     const res = await run(creating ? '/api/admin/products' : `/api/admin/products/${form.id}`, creating ? 'POST' : 'PATCH', body)
     if (!res.ok) return bad(res.error)
     setDirty(false); setNote({ ok: true, text: t('common.saved') })
@@ -127,8 +133,16 @@ function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors
     </section>
     {(canEdit || form.packs.length > 0) && <section className="card"><h2>{t('packs.title')}</h2><p className="muted">{t('packs.intro')}</p>
       {form.packs.map((p, i) => <div className="grid2" key={i}><div className="field"><label htmlFor={`pack-${i}`}>{t('packs.name', { n: i + 1 })}</label><input id={`pack-${i}`} dir="auto" maxLength={40} value={p.name} disabled={!canEdit} placeholder={t('packs.name.example')} onChange={e => setPack(i, { name: e.target.value })} /></div>
-        <div className="field"><label htmlFor={`pack-size-${i}`}>{form.measure === 'PIECE' ? t('packs.size', { n: i + 1 }) : t('packs.size.in', { n: i + 1, unit: t(`measure.${form.measure}`) })}</label><div className="row nowrap"><QtyInput measure={form.measure} id={`pack-size-${i}`} value={p.size} disabled={!canEdit} onValue={size => setPack(i, { size })} />{canEdit && <button type="button" className="btn btn-danger" aria-label={t('packs.remove', { n: i + 1 })} onClick={() => set({ packs: form.packs.filter((_, n) => n !== i) })}><X size={16} aria-hidden="true" /></button>}</div></div></div>)}
-      {canEdit && form.packs.length < MAX_PACKS && <div className="row"><button type="button" className="btn" onClick={() => set({ packs: [...form.packs, { name: '', size: null }] })}>{t('packs.add')}</button></div>}
+        <div className="field"><label htmlFor={`pack-size-${i}`}>{form.measure === 'PIECE' ? t('packs.size', { n: i + 1 }) : t('packs.size.in', { n: i + 1, unit: t(`measure.${form.measure}`) })}</label><div className="row nowrap"><QtyInput measure={form.measure} id={`pack-size-${i}`} value={p.size} disabled={!canEdit} onValue={size => setPack(i, { size })} />{canEdit && <button type="button" className="btn btn-danger" aria-label={t('packs.remove', { n: i + 1 })} onClick={() => set({ packs: form.packs.filter((_, n) => n !== i), codes: form.codes.filter(c => c.on !== p.key) })}><X size={16} aria-hidden="true" /></button>}</div></div></div>)}
+      {canEdit && form.packs.length < MAX_PACKS && <div className="row"><button type="button" className="btn" onClick={() => set({ packs: [...form.packs, { key: crypto.randomUUID(), name: '', size: null }] })}>{t('packs.add')}</button></div>}
+    </section>}
+    {(canEdit || form.codes.length > 0) && <section className="card"><h2>{t('codes.title')}</h2><p className="muted">{t('codes.intro')}</p>
+      {form.codes.length > 0 && <div className="table-wrap"><table className="inputs"><thead><tr><th>{t('products.barcode')}</th>{form.variants.length > 0 && <th>{t('products.variant')}</th>}<th>{t('codes.on')}</th>{canEdit && <th aria-label={t('common.delete')} />}</tr></thead><tbody>{form.codes.map((c, i) => <tr key={c.key}>
+        <td><input className="ltr barcode" autoFocus={c.key === newCode} aria-label={t('codes.code', { n: i + 1 })} value={c.code} maxLength={120} disabled={!canEdit} onChange={e => setCode(c.key, { code: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (c.code.trim() && i === form.codes.length - 1 && i + 1 < MAX_CODES) addCode() } }} />{gtinTypo(c.code) && <small>{t('products.barcode.typo')}</small>}</td>
+        {form.variants.length > 0 && <td><select aria-label={t('codes.size.of', { n: i + 1 })} value={form.variants.some(v => v.key === c.of) ? c.of : ''} disabled={!canEdit} onChange={e => setCode(c.key, { of: e.target.value })}><option value="" disabled>{t('codes.size.choose')}</option>{form.variants.map(v => <option key={v.key} value={v.key}>{v.name}</option>)}</select></td>}
+        <td><select aria-label={t('codes.on.of', { n: i + 1 })} value={c.on} disabled={!canEdit} onChange={e => setCode(c.key, { on: e.target.value })}><option value="">{t(form.measure === 'PIECE' ? 'codes.on.piece' : 'codes.on.item')}</option>{form.packs.filter(p => p.name.trim()).map(p => <option key={p.key} value={p.key}>{p.size === null ? p.name : t('packs.of', { name: p.name, size: qty(t, p.size, form.measure) })}</option>)}</select></td>
+        {canEdit && <td className="actions"><button type="button" className="btn btn-small btn-danger" aria-label={t('codes.remove', { n: i + 1 })} onClick={() => set({ codes: form.codes.filter(x => x.key !== c.key) })}><X size={16} aria-hidden="true" /></button></td>}</tr>)}</tbody></table></div>}
+      {canEdit && form.codes.length < MAX_CODES && <div className="row"><button type="button" className="btn" onClick={addCode}>{t('codes.add')}</button></div>}
     </section>}
     <section className="card"><h2>{t('products.organise')}</h2>
       <fieldset className="stack plain"><legend className="label">{t('products.categories')}</legend>

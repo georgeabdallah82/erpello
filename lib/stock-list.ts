@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client'
 import type { Measure } from '@/lib/measures'
+import type { Pack } from '@/lib/packs'
 import { db } from '@/lib/prisma'
-import { UNITS } from '@/lib/stock'
+import { UNITS, carries } from '@/lib/stock'
 
 // Reading stock: the list of levels, and finding an item by its name or a scanned code.
 export const STATES = ['ok', 'low', 'out'] as const
@@ -20,7 +21,7 @@ const levels = (locationId: string, q: string) => {
       FROM unit u CROSS JOIN LATERAL (SELECT COALESCE(sum(i."quantity"), 0)::int AS "onHand", COALESCE(sum(i."reserved"), 0)::int AS reserved, COALESCE(bool_or(i."quantity" - i."reserved" <= i."lowStockThreshold"), false) AS low
         FROM "InventoryItem" i WHERE i."productId" = u."productId" AND i."variantId" IS NOT DISTINCT FROM u."variantId" ${here}) s
       WHERE ((u.tracked AND u.status <> 'ARCHIVED') OR s."onHand" <> 0)
-        AND (${q} = '' OR strpos(lower(u.name), lower(${q})) > 0 OR strpos(lower(u.sku), lower(${q})) > 0 OR u.barcode = ${q})
+        AND (${q} = '' OR strpos(lower(u.name), lower(${q})) > 0 OR strpos(lower(u.sku), lower(${q})) > 0 OR u.barcode = ${q} OR ${carries(q, Prisma.sql`u."productId"`, Prisma.sql`u."variantId"`)})
     )`
 }
 export async function stockLevels(input: { q: string; locationId: string; state?: State; page: number; size: number }) {
@@ -32,14 +33,16 @@ export async function stockLevels(input: { q: string; locationId: string; state?
   return { rows, counts, total, page, pages }
 }
 
-export type Found = { productId: string; variantId: string | null; name: string; size: string | null; sku: string; onHand: number; free: number; exact: boolean; measure: Measure }
-// A scanned barcode or a whole SKU finds exactly its item; otherwise names and SKUs that hold the words.
+export type Found = { productId: string; variantId: string | null; name: string; size: string | null; sku: string; onHand: number; free: number; exact: boolean; measure: Measure; pack: Pack | null }
+// A scanned barcode or a whole SKU finds exactly its item, and the pack the barcode is on; otherwise names and SKUs that hold the words.
 export async function findItems(raw: unknown, locationId: unknown, all = false): Promise<Found[]> {
   const q = String(raw ?? '').trim().slice(0, 120), at = String(locationId ?? '')
   if (q.length < 2) return []
-  const rows = await db.$queryRaw<Found[]>`SELECT u."productId", u."variantId", u.name, u.size, u.sku, u."measure", COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, COALESCE(u.barcode = ${q} OR lower(u.sku) = lower(${q}), false) AS exact
+  const rows = await db.$queryRaw<Found[]>`SELECT u."productId", u."variantId", u.name, u.size, u.sku, u."measure", COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, COALESCE(u.barcode = ${q} OR lower(u.sku) = lower(${q}), false) OR c."code" IS NOT NULL AS exact,
+      CASE WHEN k."id" IS NOT NULL THEN jsonb_build_object('name', k."name", 'size', k."size") END AS pack
     FROM ${UNITS} u LEFT JOIN "InventoryItem" i ON i."productId" = u."productId" AND i."variantId" IS NOT DISTINCT FROM u."variantId" AND i."locationId" = ${at}
-    WHERE (u.tracked OR ${all}) AND u.status <> 'ARCHIVED' AND (u.barcode = ${q} OR strpos(lower(u.sku), lower(${q})) > 0 OR strpos(lower(u.name), lower(${q})) > 0)
+      LEFT JOIN "ProductBarcode" c ON c."code" = ${q} AND c."productId" = u."productId" AND c."variantId" IS NOT DISTINCT FROM u."variantId" LEFT JOIN "ProductPack" k ON k."productId" = c."productId" AND k."name" = c."packName"
+    WHERE (u.tracked OR ${all}) AND u.status <> 'ARCHIVED' AND (u.barcode = ${q} OR c."code" IS NOT NULL OR strpos(lower(u.sku), lower(${q})) > 0 OR strpos(lower(u.name), lower(${q})) > 0)
     ORDER BY exact DESC, lower(u.name), u.size NULLS FIRST LIMIT 25`
   return rows[0]?.exact ? rows.filter(r => r.exact) : rows
 }

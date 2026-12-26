@@ -26,10 +26,15 @@ export function OrderForm({ order, locations, suppliers, chosen = '' }: { order:
   const set = (next: Partial<Draft>) => { setDirty(true); setError(''); setForm(f => ({ ...f, ...next })) }, same = (a: DraftLine, b: { productId: string; variantId: string | null }) => a.productId === b.productId && a.variantId === b.variantId
   const setLine = (l: { productId: string; variantId: string | null }, change: (x: DraftLine) => Partial<DraftLine>) => { setDirty(true); setError(''); setForm(f => ({ ...f, lines: f.lines.map(x => (same(x, l) ? { ...x, ...change(x) } : x)) })) }
   const add = async (i: Found) => {
-    if (form.lines.some(l => same(l, i))) return setLine(i, l => ({ quantity: (l.quantity ?? 0) + (l.pack ? 1 : scaleOf(l.measure)) }))
-    setDirty(true); setError(''); setForm(f => ({ ...f, lines: [...f.lines, { productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, measure: i.measure, quantity: scaleOf(i.measure), unitCost: null, packs: [], pack: null }] }))
+    const line = form.lines.find(l => same(l, i)), box = i.pack
+    // One more of what the line is bought in. A scanned box adds what is in it to a line of pieces.
+    if (line) {
+      if (box && line.pack && box.size % line.pack.size) return setError(t('codes.err.otherPack', { name: [line.name, line.size].filter(Boolean).join(', ') }))
+      return setLine(i, l => ({ quantity: (l.quantity ?? 0) + (l.pack ? (box ? box.size / l.pack.size : 1) : box?.size ?? scaleOf(l.measure)) }))
+    }
+    setDirty(true); setError(''); setForm(f => ({ ...f, lines: [...f.lines, { productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, measure: i.measure, quantity: box ? 1 : scaleOf(i.measure), unitCost: null, packs: box ? [box] : [], pack: box }] }))
     // The last cost paid, unless a cost was typed meanwhile. Without an answer the box stays empty, to fill in.
-    try { const res = await fetch(`/api/admin/purchase-orders?${new URLSearchParams({ productId: i.productId, ...(i.variantId ? { variantId: i.variantId } : {}) })}`, { headers: shownCompany() }); if (res.ok) { const { unitCost, packs, pack } = await res.json(); setForm(f => ({ ...f, lines: f.lines.map(l => (!same(l, i) ? l : l.unitCost !== null ? { ...l, packs } : pack && l.quantity === scaleOf(l.measure) ? { ...l, packs, quantity: 1, pack: { name: pack.name, size: pack.size }, unitCost: pack.cost } : { ...l, packs, unitCost })) })) } } catch {}
+    try { const res = await fetch(`/api/admin/purchase-orders?${new URLSearchParams({ productId: i.productId, ...(i.variantId ? { variantId: i.variantId } : {}) })}`, { headers: shownCompany() }); if (res.ok) { const { unitCost, packs, pack } = await res.json(); setForm(f => ({ ...f, lines: f.lines.map(l => (!same(l, i) ? l : l.unitCost !== null ? { ...l, packs } : box ? (l.pack?.size === box.size ? { ...l, packs, unitCost: pack?.size === box.size ? pack.cost : unitCost === null ? null : worth(box.size, unitCost, l.measure) } : { ...l, packs }) : pack && l.quantity === scaleOf(l.measure) ? { ...l, packs, quantity: 1, pack: { name: pack.name, size: pack.size }, unitCost: pack.cost } : { ...l, packs, unitCost })) })) } } catch {}
   }
   const call = async (action: string, body: object = {}) => { setError(''); const res = await run(order ? `/api/admin/purchase-orders/${order.id}` : '/api/admin/purchase-orders', order ? 'PATCH' : 'POST', { action, seen, ...body }); if (!res.ok) setError(res.error ?? ''); return res }
   const saveNow = () => call('save', { ...form, lines: form.lines.map(({ productId, variantId, measure, quantity, unitCost, pack }) => ({ productId, variantId, measure, quantity, unitCost, pack })) })

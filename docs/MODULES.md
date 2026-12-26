@@ -8,14 +8,14 @@ The owner's list (26 December 2026), taken from the menus of another Lebanese ER
 |---|---|---|---|---|---|
 | System | 19 | 4 | 4 | 5 | 6 |
 | Accounting | 29 | 2 | 4 | 12 | 11 |
-| Supply Chain | 43 | 23 | 6 | 1 | 13 |
+| Supply Chain | 43 | 24 | 6 | 1 | 12 |
 | Sales & Services | 35 | 0 | 0 | 19 | 16 |
 | Manufacturing | 2 | 0 | 0 | 0 | 2 |
 | HR & Payroll | 37 | 0 | 0 | 10 | 27 |
 | Project Mgmt. | 13 | 0 | 0 | 0 | 13 |
 | POS | 29 | 0 | 0 | 22 | 7 |
 | Dashboard | 1 | 0 | 0 | 1 | 0 |
-| **Total** | 208 | 29 | 14 | 70 | 95 |
+| **Total** | 208 | 30 | 14 | 70 | 94 |
 
 Menus often list one page several times (seven stock reports, for example). Erpello will have fewer pages with filters, that answer the same questions.
 
@@ -23,7 +23,7 @@ Menus often list one page several times (seven stock reports, for example). Erpe
 
 | Phase | What | Added by this list |
 |---|---|---|
-| 2, buying | Supplier bills, payments, returns; average cost and stock value; freight and customs in the cost; buying by the box; goods by weight (kilo) | Several barcodes for one item; supplier types and prices |
+| 2, buying | Supplier bills, payments, returns; average cost and stock value; freight and customs in the cost; buying by the box; goods by weight (kilo); several barcodes for one item | Supplier types and prices |
 | 3, selling and POS | As planned | Salespeople and their reports; promotions and offers; serial numbers; customer addresses; loyalty points; debit notes; printed document settings |
 | 4, accounting | As planned, with simple payroll | Cost centres; cheques; fiscal years and year end; report groups; purchase requests and quotations; shipments; consignment |
 | Launch | Sign-up, plans, security review, backups (phases 5 and 6 of the plan) | |
@@ -116,7 +116,7 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 | Standard Qty. | Partly | Low level for each location |
 | Flow Status | Phase 4 | Approvals |
 | Suppliers Types | **New**, phase 2 |  |
-| Alternative Barcode | **New**, phase 2 |  |
+| Alternative Barcode | Works | More barcodes on the product |
 | Supplier Price List | **New**, phase 2 |  |
 | Product Spec. Groups | **New**, phase 2 |  |
 | Product Serial No. | **New**, phase 3 |  |

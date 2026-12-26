@@ -1,5 +1,6 @@
 import { cleanFieldValue } from '@/lib/custom-fields'
 import { LOCALES, messagesFor, translator, type MessageKey, type Vars } from '@/lib/i18n'
+import { codesFor, codesText, parseCodes, type ItemCode, type StoredCode } from '@/lib/item-codes'
 import { MEASURES } from '@/lib/measures'
 import { PRODUCT_STATUSES, WEIGHT_UNITS, readProduct, type ProductInput } from '@/lib/product-input'
 import type { Table } from '@/lib/table-file'
@@ -11,7 +12,7 @@ import { optionKey, parseOptionJson, type Option } from '@/lib/variant-plan'
 // - Only filled-in cells count: a file with SKU and Price changes prices and nothing else; an empty cell keeps what is there.
 // - Each product ends up as the same whole product its page would send, checked by the same rules (readProduct).
 
-type Kind = 'code' | 'text' | 'money' | 'number' | 'bool' | 'status' | 'list' | 'options' | 'measure'
+type Kind = 'code' | 'text' | 'money' | 'number' | 'bool' | 'status' | 'list' | 'options' | 'measure' | 'codes'
 const column = <K extends string>(key: K, label: MessageKey, kind: Kind, width = 14, aliases: string[] = []) => ({ key, label, kind, width, aliases })
 export const COLUMNS = [
   column('sku', 'products.sku', 'code', 16),
@@ -22,6 +23,7 @@ export const COLUMNS = [
   column('compareAtPrice', 'products.compareAt', 'money', 14, ['compare-at price', 'compare at price', 'old price']),
   column('costPrice', 'products.cost', 'money', 10, ['cost price', 'cost per item']),
   column('barcode', 'products.barcode', 'code', 18),
+  column('codes', 'codes.title', 'codes', 30, ['other barcodes', 'alternative barcodes', 'extra barcodes']),
   column('status', 'common.status', 'status', 12),
   column('categories', 'products.categories', 'list', 24, ['category', 'collections']),
   column('tags', 'products.tags', 'list', 18),
@@ -39,10 +41,10 @@ export const COLUMNS = [
 ]
 export type ColumnKey = typeof COLUMNS[number]['key']
 // What a row for a size or colour can hold; its other cells belong to the product.
-const VARIANT_KEYS: ColumnKey[] = ['basePrice', 'compareAtPrice', 'costPrice', 'barcode', 'options']
+const VARIANT_KEYS: ColumnKey[] = ['basePrice', 'compareAtPrice', 'costPrice', 'barcode', 'codes', 'options']
 const STOCK_WORDS = ['stock', 'quantity', 'inventory', 'المخزون', 'الكمية']
 
-type Value = string | number | boolean | string[] | Option
+type Value = string | number | boolean | string[] | Option | ItemCode[]
 type Values = Partial<Record<ColumnKey, Value>>
 export type Field = { id: string; name: string; type: string }
 export type Problem = { key: MessageKey; vars?: Vars }
@@ -67,10 +69,13 @@ export const parseList = (raw: string) => [...new Set(raw.split(/[|\n]/).map(x =
 export const optionsText = (options: Option) => Object.entries(options).map(([k, v]) => `${k}: ${v}`).join(' | ')
 const parseOptions = (raw: string): Option | null => { const pairs = parseList(raw).map(p => [p.slice(0, p.indexOf(':')).trim(), p.slice(p.indexOf(':') + 1).trim()]); return pairs.length && pairs.every(([k, v]) => k && v) && new Set(pairs.map(p => p[0])).size === pairs.length ? Object.fromEntries(pairs) : null }
 
+// What Excel makes of a long number.
+const SHORTENED = /^\d(\.\d+)?E\+?\d+$/i
 function readCell(kind: Kind, raw: string, name: string): { value: Value } | { problem: Problem } {
   const wrong = (key: MessageKey) => ({ problem: { key, vars: { column: name, value: raw.slice(0, 60) } } })
   const text = raw.replace(/^'(?=[=+\-@])/, '') // some programs guard text that starts like a formula
-  if (kind === 'code') return /^\d(\.\d+)?E\+?\d+$/i.test(text) ? wrong('import.err.longNumber') : { value: text }
+  if (kind === 'codes') { const codes = parseCodes(text); return codes.some(c => SHORTENED.test(c.code)) ? wrong('import.err.longNumber') : { value: codes } }
+  if (kind === 'code') return SHORTENED.test(text) ? wrong('import.err.longNumber') : { value: text }
   if (kind === 'money') { const v = parseMoney(raw); return v === null ? wrong('import.err.money') : { value: v } }
   if (kind === 'number') { const v = decimal(raw); return v === null ? wrong('import.err.number') : { value: v } }
   if (kind === 'bool') { const v = fold(raw); return words('common.yes').includes(v) || ['y', 'true', '1'].includes(v) ? { value: true } : words('common.no').includes(v) || ['n', 'false', '0'].includes(v) ? { value: false } : wrong('import.err.bool') }
@@ -122,7 +127,7 @@ export function readSheet(table: Table, fields: Field[]): Sheet {
 export type Mode = 'all' | 'new' | 'update'
 export type Options = { mode: Mode; asDraft: boolean; newCategories: boolean }
 type StoredVariant = { id: string; name: string; sku: string; barcode: string | null; optionJson: string; price: number | null; compareAtPrice: number | null; costPrice: number | null }
-export type Stored = Omit<ProductInput, 'photos' | 'tags' | 'categoryIds' | 'fields' | 'variants' | 'packs'> & { id: string; updatedAt: Date; images: { url: string }[]; tags: { value: string }[]; collections: { collectionId: string }[]; metafields: { definitionId: string; value: string }[]; variants: StoredVariant[] }
+export type Stored = Omit<ProductInput, 'photos' | 'tags' | 'categoryIds' | 'fields' | 'variants' | 'packs' | 'codes'> & { id: string; updatedAt: Date; images: { url: string }[]; tags: { value: string }[]; collections: { collectionId: string }[]; metafields: { definitionId: string; value: string }[]; variants: StoredVariant[]; codes: StoredCode[]; packs: { name: string }[] }
 export type Catalog = { products: Stored[]; categories: { id: string; name: string }[]; fields: Field[]; owners: { code: string; productId: string; name: string }[] }
 // A category to be made has its name in place of an id until it is saved.
 export const NEW_CATEGORY = 'new:'
@@ -130,7 +135,8 @@ export type Save = { before: Stored | null; next: ProductInput }
 export type Plan = { entries: Entry[]; saves: Save[]; newCategories: string[] }
 
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && JSON.stringify([...a].sort()) === JSON.stringify([...b].sort())
-const codesOf = (p: { sku: string; barcode: string | null; variants: { sku: string; barcode: string | null }[] }) => new Set([p, ...p.variants].flatMap(x => [x.sku, x.barcode ?? '']).filter(Boolean))
+type Coded = { sku: string; barcode: string | null; codes?: { code: string }[] }
+const codesOf = (p: Coded & { variants: Coded[] }) => new Set([p, ...p.variants].flatMap(x => [x.sku, x.barcode ?? '', ...(x.codes ?? []).map(c => c.code)]).filter(Boolean))
 const yesNo = (v: unknown): Shown => ({ key: v ? 'common.yes' : 'common.no' })
 const money = (v: unknown): Shown => (v === null || v === undefined ? null : { cents: v as number })
 const text = (v: unknown): Shown => { const s = String(v ?? '').replace(/\s+/g, ' '); return s ? s.length > 80 ? `${s.slice(0, 77)}...` : s : null }
@@ -179,16 +185,17 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
     }
     if (!before) { if (!name) entry!.problems.push({ key: 'products.err.name' }); if (v.basePrice === undefined && !row!.problems.length) entry!.problems.push({ key: 'import.err.price' }) }
     if (v.weightUnit !== undefined && !WEIGHT_UNITS.some(u => u === String(v.weightUnit).toLowerCase())) entry!.problems.push({ key: 'import.err.unit', vars: { units: WEIGHT_UNITS.join(', ') } })
-    const variants = (before?.variants ?? []).map(x => ({ ...x, id: x.id as string | null, options: parseOptionJson(x.optionJson) }))
+    const variants = (before?.variants ?? []).map(x => ({ ...x, id: x.id as string | null, codes: codesFor(before!.codes, x.id), options: parseOptionJson(x.optionJson) }))
     for (const { row: r, entry: e } of g.variants) {
       const own = r.values, old = variants.find(x => x.sku === e.sku)
       if (!old && !own.options) { if (!r.problems.length) e.problems.push({ key: 'import.err.newOptions' }); continue }
-      const x = old ?? { id: null, name: '', sku: e.sku, barcode: null, optionJson: '', price: null, compareAtPrice: null, costPrice: null, options: {} }
+      const x = old ?? { id: null, name: '', sku: e.sku, barcode: null, codes: [], optionJson: '', price: null, compareAtPrice: null, costPrice: null, options: {} }
       if (own.options) x.options = own.options as Option
       if (own.basePrice !== undefined) x.price = own.basePrice as number
       if (own.compareAtPrice !== undefined) x.compareAtPrice = own.compareAtPrice as number
       if (own.costPrice !== undefined) x.costPrice = own.costPrice as number
       if (own.barcode !== undefined) x.barcode = String(own.barcode)
+      if (own.codes !== undefined) x.codes = own.codes as ItemCode[]
       if (!old) variants.push(x)
     }
     if (all.some(e => e.problems.length)) continue
@@ -197,7 +204,9 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
     let next: ProductInput
     try {
       next = readProduct({
-        ...(before ?? { taxable: true, trackInventory: true, requiresShipping: true, continueSellingWhenOutOfStock: false }), ...plain, sku, variants,
+        ...(before ?? { taxable: true, trackInventory: true, requiresShipping: true, continueSellingWhenOutOfStock: false }), ...plain, sku, variants, codes: v.codes ?? codesFor(before?.codes ?? [], null),
+        // Only their names, for the barcodes on them: the file never changes a pack.
+        packs: before?.packs.map(k => ({ name: k.name, size: 2 })),
         status: before ? v.status ?? before.status : options.asDraft ? 'DRAFT' : v.status ?? 'DRAFT', weightUnit: v.weightUnit === undefined ? before?.weightUnit : String(v.weightUnit).toLowerCase(),
         photos: before?.images.map(i => i.url), tags: v.tags ?? before?.tags.map(t => t.value), categoryIds: [], fields: Object.entries(fields).map(([definitionId, value]) => ({ definitionId, value })),
       })
@@ -223,7 +232,7 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
       if (had.has(code)) continue
       const other = inFile.get(code)!.find(n => n !== i), name = other === undefined ? elsewhere.get(code) : planned[other].next.name
       if (name === undefined) continue
-      const variant = p.next.variants.find(x => x.sku === code || x.barcode === code), at = p.g.variants.find(x => x.entry.sku === variant?.sku)?.entry ?? p.all[0]
+      const variant = p.next.variants.find(x => x.sku === code || x.barcode === code || x.codes.some(c => c.code === code)), at = p.g.variants.find(x => x.entry.sku === variant?.sku)?.entry ?? p.all[0]
       at.problems.push({ key: 'products.err.codeTaken', vars: { code, name } })
     }
   })
@@ -235,11 +244,11 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
       if (!before) {
         e.changes.push({ label: 'products.price', from: null, to: money(next.basePrice) }, { label: 'common.status', from: null, to: { key: `products.status.${next.status}` } })
       } else for (const c of COLUMNS) {
-        if (c.key === 'sku' || c.key === 'variantOf' || c.key === 'options' || c.key === 'categories' || c.key === 'tags') continue
+        if (c.key === 'sku' || c.key === 'variantOf' || c.key === 'options' || c.key === 'categories' || c.key === 'tags' || c.key === 'codes') continue
         changed(c.label, c.kind === 'money' ? money : c.kind === 'bool' ? yesNo : c.kind === 'status' ? x => ({ key: `products.status.${x as ProductInput['status']}` }) : c.kind === 'measure' ? x => ({ key: `measure.name.${x as ProductInput['measure']}` }) : text, before[c.key], next[c.key])
       }
       const nameOf = (id: string) => categoryNames.get(id) ?? wanted.get(id.slice(NEW_CATEGORY.length)) ?? id
-      const lists: [MessageKey, string[], string[]][] = [['products.categories', (before?.collections ?? []).map(c => nameOf(c.collectionId)), next.categoryIds.map(nameOf)], ['products.tags', (before?.tags ?? []).map(x => x.value), next.tags]]
+      const lists: [MessageKey, string[], string[]][] = [['products.categories', (before?.collections ?? []).map(c => nameOf(c.collectionId)), next.categoryIds.map(nameOf)], ['codes.title', codesFor(before?.codes ?? [], null).map(c => codesText([c])), next.codes.map(c => codesText([c]))], ['products.tags', (before?.tags ?? []).map(x => x.value), next.tags]]
       for (const [label, was, now] of lists) if (!same(was, now)) e.changes.push({ label, from: text(was.join(' | ')), to: text(now.join(' | ')) })
       const values = new Map(before?.metafields.map(m => [m.definitionId, m.value]))
       for (const f of next.fields) if (values.get(f.definitionId) !== f.value) e.changes.push({ label: 'import.col.field', vars: { name: fieldNames.get(f.definitionId) ?? '' }, from: text(values.get(f.definitionId)), to: text(f.value) })
@@ -252,6 +261,8 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
       if ((was?.price ?? null) !== now.price) e.changes.push({ label: 'products.price', from: money(was?.price), to: money(now.price) })
       if ((was?.compareAtPrice ?? null) !== now.compareAtPrice) e.changes.push({ label: 'products.compareAt', from: money(was?.compareAtPrice), to: money(now.compareAtPrice) })
       if ((was?.barcode ?? null) !== now.barcode) e.changes.push({ label: 'products.barcode', from: text(was?.barcode), to: text(now.barcode) })
+      const had = codesText(was ? codesFor(before!.codes, was.id) : []), has = codesText(now.codes)
+      if (had !== has) e.changes.push({ label: 'codes.title', from: text(had), to: text(has) })
       e.action = !was ? 'create' : e.changes.length ? 'update' : 'same'
     }
     if (all.some(e => e.action !== 'same')) saves.push({ before, next })

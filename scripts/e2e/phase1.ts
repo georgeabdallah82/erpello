@@ -14,6 +14,7 @@ import { BUYING_PAGES, buyingChecks } from './buying'
 import { BOOKS_PAGES, booksChecks, nightJobChecks } from './books'
 import { BILL_PAGES, billChecks } from './bills'
 import { landedChecks } from './landed'
+import { codeChecks } from './item-codes'
 import { measureChecks } from './measures'
 import { packChecks } from './packs'
 import { VALUE_PAGES, valueChecks } from './stock-value'
@@ -144,6 +145,7 @@ async function main() {
     const landed = await landedChecks({ BASE, page, order: buying.order, check, shot, sql: query => admin(query, urlOf(names[1])) }); ONE.landedBill = landed.landedBill
     Object.assign(ONE, await packChecks({ BASE, page, product: products.path, check, shot }))
     Object.assign(ONE, await measureChecks({ BASE, page, check, shot }))
+    await codeChecks({ BASE, page, product: products.path, check, shot })
     const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       for (const lang of ['en', 'ar']) {

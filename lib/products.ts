@@ -4,6 +4,7 @@ import { holdProducts } from '@/lib/costs'
 import { cleanFieldValue } from '@/lib/custom-fields'
 import { removeFile } from '@/lib/files'
 import { db } from '@/lib/prisma'
+import { codesText } from '@/lib/item-codes'
 import type { Pack } from '@/lib/packs'
 import { readProduct, type ProductInput } from '@/lib/product-input'
 import { usedProducts, usedVariants } from '@/lib/product-usage'
@@ -26,14 +27,19 @@ export async function assertCodesFree(tx: Tx, codes: string[], productId?: strin
   const match = { OR: [{ barcode: { in: codes } }, { sku: { in: codes } }] }
   const product = await tx.product.findFirst({ where: { ...match, ...(productId ? { NOT: { id: productId } } : {}) }, select: { name: true, sku: true, barcode: true } })
   const variant = product ? null : await tx.productVariant.findFirst({ where: { ...match, ...(productId ? { NOT: { productId } } : {}) }, select: { name: true, sku: true, barcode: true, product: { select: { name: true } } } })
+  const more = product || variant ? null : await tx.productBarcode.findFirst({ where: { code: { in: codes }, ...(productId ? { NOT: { productId } } : {}) }, select: { code: true, product: { select: { name: true } }, variant: { select: { name: true } } } })
+  if (more) throw userError('products.err.codeTaken', 409, undefined, { code: more.code, name: more.variant ? `${more.product.name} (${more.variant.name})` : more.product.name })
   const owner = product ?? variant
   if (!owner) return
   throw userError('products.err.codeTaken', 409, undefined, { code: codes.find(c => c === owner.barcode || c === owner.sku)!, name: variant ? `${variant.product.name} (${variant.name})` : owner.name })
 }
-const codesOf = (p: { sku: string; barcode: string | null; variants: { sku: string; barcode: string | null }[] }) => [p, ...p.variants].flatMap(x => [x.sku, x.barcode]).filter((c): c is string => !!c)
+type Coded = { sku: string; barcode: string | null; codes?: { code: string }[] }
+const codesOf = (p: Coded & { variants: Coded[] }) => [p, ...p.variants].flatMap(x => [x.sku, x.barcode, ...(x.codes ?? []).map(c => c.code)]).filter((c): c is string => !!c)
+// Every other barcode of a product, each with the SKU of its size.
+const codeRows = (p: ProductInput) => [...p.codes.map(c => ({ ...c, sku: null as string | null })), ...p.variants.flatMap(v => v.codes.map(c => ({ ...c, sku: v.sku as string | null })))]
 
 const columns = (p: ProductInput) => {
-  const { packs: _k, photos: _p, tags: _t, categoryIds: _c, fields: _f, variants: _v, ...own } = p
+  const { packs: _k, codes: _b, photos: _p, tags: _t, categoryIds: _c, fields: _f, variants: _v, ...own } = p
   return own
 }
 const variantColumns = (v: ProductInput['variants'][number]) => ({ name: v.name, sku: v.sku, barcode: v.barcode, optionJson: JSON.stringify(v.options), price: v.price, compareAtPrice: v.compareAtPrice, costPrice: v.costPrice })
@@ -44,8 +50,14 @@ async function saveLists(tx: Tx, productId: string, p: ProductInput) {
   if (p.photos.length) await tx.productImage.createMany({ data: p.photos.map((url, sortOrder) => ({ productId, url, sortOrder })) })
   await tx.productTag.deleteMany({ where: { productId } })
   if (p.tags.length) await tx.productTag.createMany({ data: p.tags.map(value => ({ productId, value })) })
+  await tx.productBarcode.deleteMany({ where: { productId } })
   await tx.productPack.deleteMany({ where: { productId } })
   if (p.packs.length) await tx.productPack.createMany({ data: p.packs.map(k => ({ productId, ...k })) })
+  const codes = codeRows(p)
+  if (codes.length) {
+    const sizes = new Map((await tx.productVariant.findMany({ where: { productId }, select: { id: true, sku: true } })).map(v => [v.sku, v.id]))
+    await tx.productBarcode.createMany({ data: codes.map(c => ({ code: c.code, productId, variantId: c.sku === null ? null : sizes.get(c.sku)!, packName: c.pack })) })
+  }
   // A product keeps its place in the categories it stays in.
   await tx.collectionProduct.deleteMany({ where: { productId, collectionId: { notIn: p.categoryIds } } })
   await addToCategories(tx, [productId], p.categoryIds)
@@ -84,7 +96,7 @@ export async function updateProduct(id: string, p: ProductInput, seen: unknown) 
       await tx.$queryRaw`SELECT 1 AS ok FROM "Product" WHERE "id" = ${id} FOR UPDATE`
       if ((await usedProducts(tx, [id])).size) throw userError('measure.err.used', 409)
     } else await holdProducts(tx, [id])
-    const before = await tx.product.findUnique({ where: { id }, include: { variants: true, images: true, packs: true } })
+    const before = await tx.product.findUnique({ where: { id }, include: { variants: true, images: true, packs: true, codes: true } })
     if (!before) throw userError('products.err.gone', 404)
     if (before.updatedAt.toISOString() !== seen) throw userError('products.err.changed', 409)
     // Only codes this save changes are checked, so an old clash never blocks an unrelated edit.
@@ -92,6 +104,8 @@ export async function updateProduct(id: string, p: ProductInput, seen: unknown) 
     await assertCodesFree(tx, codesOf(p).filter(c => !had.has(c)), id)
     const old = new Map(before.variants.map(v => [v.id, v]))
     if (p.variants.some(v => v.id && !old.has(v.id))) throw userError('products.err.changed', 409)
+    const skus = new Map(p.variants.map(v => [v.id, v.sku])), told = (rows: { code: string; pack: string | null; sku: string | null }[]) => rows.map(c => `${c.sku ?? ''} ${codesText([c])}`).sort().join('|')
+    const sameCodes = told(codeRows(p)) === told(before.codes.map(c => ({ code: c.code, pack: c.packName, sku: c.variantId && (skus.get(c.variantId) ?? c.variantId) })))
     const removed = before.variants.filter(v => !p.variants.some(x => x.id === v.id))
     const used = await usedVariants(tx, removed.map(v => v.id)), kept = removed.find(v => used.has(v.id))
     if (kept) throw userError('products.err.variantUsed', 409, undefined, { name: kept.name })
@@ -108,7 +122,7 @@ export async function updateProduct(id: string, p: ProductInput, seen: unknown) 
       else if (Object.entries(data).some(([k, value]) => was[k as keyof typeof was] !== value)) await tx.productVariant.update({ where: { id: was.id }, data })
     }
     await saveLists(tx, id, p)
-    return { product, changed: [...Object.keys(own).filter(k => own[k as keyof typeof own] !== before[k as keyof typeof before]), ...(samePacks(p.packs, before.packs) ? [] : ['packs'])], gone: before.images.map(i => i.url).filter(url => !p.photos.includes(url)) }
+    return { product, changed: [...Object.keys(own).filter(k => own[k as keyof typeof own] !== before[k as keyof typeof before]), ...(samePacks(p.packs, before.packs) ? [] : ['packs']), ...(sameCodes ? [] : ['barcodes'])], gone: before.images.map(i => i.url).filter(url => !p.photos.includes(url)) }
   }, TIMES)
   dropPhotos(gone)
   return { product, changed }

@@ -1,3 +1,4 @@
+import { MAX_CODES, type ItemCode } from '@/lib/item-codes'
 import { MAX_CENTS } from '@/lib/money'
 import { inUnits, measureOf, scaleOf, type Measure } from '@/lib/measures'
 import { MAX_PACKS, MAX_PACK_SIZE, MAX_PACK_WEIGHT, type Pack } from '@/lib/packs'
@@ -12,9 +13,9 @@ export const WEIGHT_UNITS = ['kg', 'g', 'lb', 'oz'] as const
 export const MAX_VARIANTS = 100, MAX_PHOTOS = 20, MAX_OPTIONS = 3
 export const PHOTO_PATH = /^products\/[a-f0-9-]{36}\.(?:png|jpg|webp)$/
 
-export type VariantInput = { id: string | null; name: string; sku: string; barcode: string | null; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
+export type VariantInput = { id: string | null; name: string; sku: string; barcode: string | null; codes: ItemCode[]; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 export type ProductInput = {
-  measure: Measure; name: string; sku: string; barcode: string | null; description: string | null; brand: string | null; vendor: string | null; productType: string | null
+  measure: Measure; name: string; sku: string; barcode: string | null; codes: ItemCode[]; description: string | null; brand: string | null; vendor: string | null; productType: string | null
   basePrice: number; compareAtPrice: number | null; costPrice: number | null; status: ProductStatus
   weight: number | null; weightUnit: string | null; taxable: boolean; trackInventory: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
   photos: string[]; tags: string[]; categoryIds: string[]; fields: { definitionId: string; value: string }[]; variants: VariantInput[]; packs: Pack[]
@@ -36,6 +37,12 @@ function compareAt(value: unknown, price: number): number | null {
   return cents
 }
 
+const readCodes = (value: unknown) => list(value).map((c: any): ItemCode => {
+  const code = text(c?.code, 120)
+  if (!code) throw userError('codes.err.empty')
+  return { code, pack: optional(c?.pack, 40)?.replace(/\s+/g, ' ') ?? null }
+})
+
 export function readProduct(raw: unknown): ProductInput {
   const b = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const name = text(b.name, 200), sku = text(b.sku, 120), basePrice = readCents(b.basePrice)
@@ -53,7 +60,7 @@ export function readProduct(raw: unknown): ProductInput {
     const price = readCents(v?.price), variantName = Object.values(options).join(' / ')
     if (!variantName || Object.keys(options).length > MAX_OPTIONS) throw userError('products.err.options')
     if (!text(v?.sku, 120)) throw userError('products.err.variantSku', 400, undefined, { name: variantName })
-    return { id: optional(v?.id, 64), name: variantName, sku: text(v.sku, 120), barcode: optional(v.barcode, 120), options, price, compareAtPrice: compareAt(v.compareAtPrice, price ?? basePrice), costPrice: readCents(v.costPrice) }
+    return { id: optional(v?.id, 64), name: variantName, sku: text(v.sku, 120), barcode: optional(v.barcode, 120), codes: readCodes(v.codes), options, price, compareAtPrice: compareAt(v.compareAtPrice, price ?? basePrice), costPrice: readCents(v.costPrice) }
   })
   // Every size and colour answers the same questions, and no two give the same answers.
   if (new Set(variants.map(v => Object.keys(v.options).sort().join('|'))).size > 1 || new Set(variants.map(v => optionKey(v.options).toLowerCase())).size < variants.length) throw userError('products.err.options')
@@ -73,8 +80,20 @@ export function readProduct(raw: unknown): ProductInput {
     if (seen.has(code)) throw userError('products.err.codeTwice', 400, undefined, { code })
     seen.add(code)
   }
+  // Besides those, each code is written once: on the piece or on a pack, never on both.
+  const codes = readCodes(b.codes), more = [...codes, ...variants.flatMap(v => v.codes)]
+  if (more.length > MAX_CODES) throw userError('codes.err.tooMany', 400, undefined, { max: MAX_CODES })
+  if (variants.length && codes.length) throw userError('codes.err.size', 400, undefined, { code: codes[0].code })
+  for (const c of more) {
+    if (seen.has(c.code)) throw userError('products.err.codeTwice', 400, undefined, { code: c.code })
+    seen.add(c.code)
+    if (!c.pack) continue
+    const pack = packs.find(p => p.name.toLowerCase() === c.pack!.toLowerCase())
+    if (!pack) throw userError('codes.err.pack', 400, undefined, { name: c.pack, code: c.code })
+    c.pack = pack.name
+  }
   return {
-    measure, name, sku, barcode, description: optional(b.description, 20_000), brand: optional(b.brand, 160), vendor: optional(b.vendor, 160), productType: optional(b.productType, 160),
+    measure, name, sku, barcode, codes, description: optional(b.description, 20_000), brand: optional(b.brand, 160), vendor: optional(b.vendor, 160), productType: optional(b.productType, 160),
     basePrice, compareAtPrice: compareAt(b.compareAtPrice, basePrice), costPrice: readCents(b.costPrice), status: b.status as ProductStatus,
     weight, weightUnit: weight === null ? null : WEIGHT_UNITS.find(u => u === b.weightUnit) ?? 'kg',
     taxable: b.taxable !== false, trackInventory: b.trackInventory !== false, continueSellingWhenOutOfStock: b.continueSellingWhenOutOfStock === true, requiresShipping: b.requiresShipping !== false,

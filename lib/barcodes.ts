@@ -35,7 +35,7 @@ export async function giveBarcodes(raw: unknown): Promise<(Unit & { code: string
     const open = await tx.$queryRaw<Unit[]>`SELECT u."productId", u."variantId" FROM ${UNITS} u JOIN jsonb_to_recordset(${JSON.stringify(units)}::jsonb) AS w("productId" text, "variantId" text)
       ON u."productId" = w."productId" AND u."variantId" IS NOT DISTINCT FROM w."variantId" WHERE u.barcode IS NULL ORDER BY lower(u.name), u."productId", u.size, u."variantId"`
     // Also codes someone typed in as a SKU.
-    const used = await tx.$queryRaw<{ code: string }[]>`SELECT code FROM (SELECT "barcode" AS code FROM "Product" UNION SELECT "sku" FROM "Product" UNION SELECT "barcode" FROM "ProductVariant" UNION SELECT "sku" FROM "ProductVariant") c WHERE code LIKE ${`${IN_STORE_PREFIX}%`} AND length(code) = 13`
+    const used = await tx.$queryRaw<{ code: string }[]>`SELECT code FROM (SELECT "barcode" AS code FROM "Product" UNION SELECT "sku" FROM "Product" UNION SELECT "barcode" FROM "ProductVariant" UNION SELECT "sku" FROM "ProductVariant" UNION SELECT "code" FROM "ProductBarcode") c WHERE code LIKE ${`${IN_STORE_PREFIX}%`} AND length(code) = 13`
     let next = used.reduce((top, { code }) => (isInStoreCode(code) ? Math.max(top, inStoreNumber(code)) : top), 0)
     if (next + open.length > IN_STORE_MAX) throw userError('labels.err.full', 409)
     const given = open.map(u => ({ ...u, code: inStoreCode(++next) })), rows = JSON.stringify(given)

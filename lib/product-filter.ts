@@ -6,7 +6,7 @@ export type ProductQuery = { q?: string | null; status?: string | null; category
 export function productFilter(query: ProductQuery) {
   const q = String(query.q ?? '').trim().slice(0, 120), has = { contains: q, mode: 'insensitive' as const }, status = PRODUCT_STATUSES.find(s => s === query.status), category = String(query.category ?? '').slice(0, 64)
   const where: Prisma.ProductWhereInput = {
-    ...(q ? { OR: [{ name: has }, { sku: has }, { barcode: has }, { brand: has }, { vendor: has }, { variants: { some: { OR: [{ sku: has }, { barcode: has }] } } }] } : {}),
+    ...(q ? { OR: [{ name: has }, { sku: has }, { barcode: has }, { codes: { some: { code: has } } }, { brand: has }, { vendor: has }, { variants: { some: { OR: [{ sku: has }, { barcode: has }] } } }] } : {}),
     ...(category ? { collections: { some: { collectionId: category } } } : {}),
   }
   return { q, status, category, where, exact: { ...where, ...(status ? { status } : {}) } satisfies Prisma.ProductWhereInput }
