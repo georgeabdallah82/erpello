@@ -1,9 +1,8 @@
-// Supplier bills and payables (docs/erp-payables-2026-12.md): what the shop owes its suppliers.
-// - A bill is made when purchase order stock is received (one per receipt) or entered by hand (transport, services).
+// Supplier bills, payments and returns (docs/decisions/011-bills.md): what the company owes its suppliers.
+// - Each delivery makes its bill. Others (transport, a service) are entered by hand.
 // - A payment may name the bill it pays; one that doesn't pays the supplier's oldest bills first.
-// - What is paid, owed and overdue is worked out from these rows every time, never stored, so it cannot drift.
+// - What is paid, owed and overdue is worked out from these rows every time (lib/payables.ts), never stored.
 // - Nothing is deleted: a wrong bill or payment is voided with a reason, and stays on the statement.
-// - Suppliers are matched by name like purchase orders (lib/suppliers.ts supplierKey): supplierKey is that match.
 
 enum SupplierBillSource {
   PURCHASE_ORDER
@@ -13,18 +12,19 @@ enum SupplierBillSource {
 model SupplierBill {
   id              String             @id @default(cuid())
   number          String             @unique
-  supplierName    String
-  supplierKey     String
+  supplierId   String
   source          SupplierBillSource @default(MANUAL)
   purchaseOrderId String?
+  receiptId       String?            @unique
+  receipt         PurchaseReceipt?   @relation(fields: [receiptId], references: [id], onDelete: Restrict)
   // The supplier's own invoice number, if they sent one.
   reference       String?
   currency        String
   total           Int
-  // VAT on the bill, to reclaim (docs/vat-summary-2026-12.md): part of the total, 0 when none or not known.
+  // VAT on the bill, to reclaim: part of the total, 0 when none or not known.
   vatAmount       Int                @default(0)
-  issuedOn        DateTime
-  dueOn           DateTime
+  issuedOn        DateTime @db.Date
+  dueOn           DateTime @db.Date
   notes           String?
   createdById     String?
   voidedAt        DateTime?
@@ -33,10 +33,11 @@ model SupplierBill {
   // A retried save (double tap, a receipt saved twice) makes one bill, not two.
   clientRef       String?            @unique
   createdAt       DateTime           @default(now())
+  supplier        Supplier           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   lines           SupplierBillLine[]
   payments        SupplierPayment[]
   returns         SupplierReturn[]
-  @@index([supplierKey, issuedOn])
+  @@index([supplierId, issuedOn])
   @@index([purchaseOrderId])
   @@index([dueOn])
 }
@@ -57,14 +58,13 @@ model SupplierBillLine {
 model SupplierPayment {
   id           String        @id @default(cuid())
   number       String        @unique
-  supplierName String
-  supplierKey  String
+  supplierId   String
   billId       String?
   amount       Int
   currency     String
   // CASH, BANK_TRANSFER, CARD, CHEQUE, OTHER
   method       String
-  paidOn       DateTime
+  paidOn       DateTime @db.Date
   reference    String?
   notes        String?
   createdById  String?
@@ -73,13 +73,14 @@ model SupplierPayment {
   voidReason   String?
   clientRef    String?       @unique
   createdAt    DateTime      @default(now())
+  supplier     Supplier      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   bill         SupplierBill? @relation(fields: [billId], references: [id], onDelete: Restrict)
   supplierReturn SupplierReturn?
-  @@index([supplierKey, paidOn])
+  @@index([supplierId, paidOn])
   @@index([billId])
 }
 
-// Goods sent back to a supplier from one of their bills (docs/supplier-returns-2026-12.md). Never changed or deleted.
+// Goods sent back to a supplier from one of their bills. Never changed or deleted.
 // Stock leaves the location it went into; what the shop owes them goes down by the return's total less any money they
 // paid back, through a SupplierPayment with method RETURN (so bills, statements and credit work as for any payment);
 // the books take the stock and the VAT back.
@@ -87,14 +88,13 @@ model SupplierReturn {
   id           String               @id @default(cuid())
   number       String               @unique
   billId       String
-  supplierName String
-  supplierKey  String
+  supplierId   String
   currency     String
   // The goods' value at the bill's unit costs, plus their share of the bill's VAT.
   total        Int
   vatAmount    Int                  @default(0)
   reason       String
-  issuedOn     DateTime
+  issuedOn     DateTime @db.Date
   locationId   String?
   // Money the supplier paid back now (CASH, BANK_TRANSFER, CARD); the rest is taken off what the shop owes them.
   refundMethod String?
@@ -103,11 +103,12 @@ model SupplierReturn {
   createdById  String?
   clientRef    String?              @unique
   createdAt    DateTime             @default(now())
+  supplier     Supplier             @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   bill         SupplierBill         @relation(fields: [billId], references: [id], onDelete: Restrict)
   payment      SupplierPayment?     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   lines        SupplierReturnLine[]
   @@index([billId])
-  @@index([supplierKey, issuedOn])
+  @@index([supplierId, issuedOn])
 }
 
 model SupplierReturnLine {

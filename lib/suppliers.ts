@@ -44,7 +44,7 @@ export const updateSupplier = (id: string, input: Input) => db.$transaction(asyn
 // Only one that was never used; any other is turned off and stays in the history.
 export const deleteSupplier = (id: string) => db.$transaction(async tx => {
   const { name } = await held(tx, id)
-  if (await tx.product.count({ where: { vendor: name } }) || await tx.purchaseOrder.count({ where: { supplierId: id } })) throw userError('suppliers.err.used', 409)
+  if (await tx.product.count({ where: { vendor: name } }) || await tx.purchaseOrder.count({ where: { supplierId: id } }) || await tx.supplierBill.count({ where: { supplierId: id } }) || await tx.supplierPayment.count({ where: { supplierId: id } })) throw userError('suppliers.err.used', 409)
   await tx.supplier.delete({ where: { id } })
   return { name }
 }, TIMES)
@@ -56,7 +56,7 @@ export async function openSupplier(tx: Tx, id: unknown) {
   if (!found.active) throw userError('suppliers.err.off', 409, undefined, { name: found.name })
   return found
 }
-export const openSuppliers = () => db.supplier.findMany({ where: { active: true }, select: { id: true, name: true, vatBps: true }, orderBy: { name: 'asc' } })
+export const openSuppliers = () => db.supplier.findMany({ where: { active: true }, select: { id: true, name: true, vatBps: true, paymentDays: true }, orderBy: { name: 'asc' } })
 
 export async function supplierList(input: { q: string; page: number; size: number }) {
   const has = { contains: input.q, mode: 'insensitive' as const }, where = input.q ? { OR: [{ name: has }, { contact: has }, { phone: has }, { email: has }] } : {}

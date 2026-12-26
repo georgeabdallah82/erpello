@@ -309,6 +309,9 @@ model Supplier {
   updatedAt    DateTime @default(now()) @updatedAt
   products     Product[]
   purchaseOrders PurchaseOrder[]
+  bills        SupplierBill[]
+  payments     SupplierPayment[]
+  returns      SupplierReturn[]
 }
 
 model PurchaseOrder {
@@ -370,6 +373,7 @@ model PurchaseReceipt {
   createdAt       DateTime      @default(now())
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
   lines           PurchaseReceiptLine[]
+  bill            SupplierBill?
   @@index([purchaseOrderId])
 }
 

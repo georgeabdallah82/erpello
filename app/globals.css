@@ -217,3 +217,8 @@ dialog .stack { gap: 18px; }
 fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 legend { padding: 0; margin-block-end: 8px; font-weight: 600; }
 @media print { .visit { display: none; } }
+.voided .amount { text-decoration: line-through; }
+.voided td { color: var(--muted); }
+.aging th { white-space: normal; vertical-align: bottom; }
+.aging td { white-space: nowrap; }
+td .ltr { white-space: nowrap; }
