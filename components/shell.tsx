@@ -1,5 +1,5 @@
 'use client'
-import { Activity, ArrowLeftRight, Boxes, Building2, ClipboardCheck, FileSpreadsheet, HeartPulse, FolderTree, House, ListPlus, LogOut, MapPin, Menu, Package, Repeat, Search, Settings, Tags, UserRound, Users, X } from 'lucide-react'
+import { Activity, ArrowLeftRight, Barcode, Boxes, Building2, CalendarClock, ClipboardCheck, FileSpreadsheet, HeartPulse, FolderTree, House, ListPlus, LogOut, MapPin, Menu, Package, Repeat, Search, Settings, Tags, UserRound, Users, X } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -10,7 +10,7 @@ import { useI18n } from '@/lib/i18n/client'
 import { itemsOf, locate, visibleMenu } from '@/lib/menu'
 import type { Permission } from '@/lib/permissions'
 
-const ICONS: Record<string, typeof House> = { home: House, user: UserRound, settings: Settings, company: Building2, users: Users, activity: Activity, health: HeartPulse, stock: Package, categories: FolderTree, prices: Tags, import: FileSpreadsheet, fields: ListPlus, levels: Boxes, transfers: ArrowLeftRight, takes: ClipboardCheck, locations: MapPin }
+const ICONS: Record<string, typeof House> = { home: House, user: UserRound, settings: Settings, company: Building2, users: Users, activity: Activity, health: HeartPulse, stock: Package, categories: FolderTree, prices: Tags, import: FileSpreadsheet, fields: ListPlus, levels: Boxes, transfers: ArrowLeftRight, takes: ClipboardCheck, locations: MapPin, batches: CalendarClock, labels: Barcode }
 const Icon = ({ name }: { name: string }) => { const I = ICONS[name] ?? House; return <I size={18} aria-hidden="true" /> }
 
 // The top bar (areas), the sidebar (this area's pages), the account menu and the page search. On a phone the sidebar

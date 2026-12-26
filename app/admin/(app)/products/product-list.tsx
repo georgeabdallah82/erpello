@@ -11,7 +11,7 @@ import { formatMoney } from '@/lib/money'
 type Row = { id: string; name: string; sku: string; status: 'ACTIVE' | 'DRAFT' | 'ARCHIVED'; photo: string | null; prices: number[]; variants: number; categories: string[] }
 export const STATUS_PILL = { ACTIVE: 'pill pill-ok', DRAFT: 'pill pill-wait', ARCHIVED: 'pill' }
 
-export function ProductList({ rows, categories, canEdit }: { rows: Row[]; categories: { id: string; name: string }[]; canEdit: boolean }) {
+export function ProductList({ rows, categories, canEdit, canLabel }: { rows: Row[]; categories: { id: string; name: string }[]; canEdit: boolean; canLabel: boolean }) {
   const { t, locale } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend()
   const [picked, setPicked] = useState<string[]>([]), [deleting, setDeleting] = useState(false), [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const act = async (action: string, categoryId?: string) => {
@@ -30,6 +30,7 @@ export function ProductList({ rows, categories, canEdit }: { rows: Row[]; catego
       <button type="button" className="btn btn-small" disabled={busy} onClick={() => act('ACTIVE')}>{t('products.bulk.activate')}</button>
       <button type="button" className="btn btn-small" disabled={busy} onClick={() => act('ARCHIVED')}>{t('products.bulk.archive')}</button>
       {categories.length > 0 && <select aria-label={t('products.bulk.category')} disabled={busy} value="" onChange={e => { if (e.target.value) void act('ADD_CATEGORY', e.target.value) }}><option value="">{t('products.bulk.category')}</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+      {canLabel && <Link className="btn btn-small" href={`/admin/labels?products=${picked.join(',')}`}>{t('products.bulk.labels')}</Link>}
       <button type="button" className="btn btn-small btn-danger" disabled={busy} onClick={() => setDeleting(true)}>{t('common.delete')}</button></div>}
     <div className="table-wrap"><table><thead><tr>
       {canEdit && <th className="check-cell"><input type="checkbox" aria-label={t('products.pickAll')} checked={picked.length === rows.length} onChange={e => setPicked(e.target.checked ? rows.map(r => r.id) : [])} /></th>}

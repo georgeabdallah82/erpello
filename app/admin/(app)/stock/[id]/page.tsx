@@ -23,11 +23,12 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
   const moves = await db.inventoryMovement.findMany({ where: { inventory: { productId: p.id } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: HISTORY })
   // What each movement came from, and who made it.
   const refs = (kind: string) => moves.flatMap(m => (m.referenceId?.startsWith(`${kind}:`) ? [m.referenceId.slice(kind.length + 1)] : []))
-  const [transfers, takes, people] = await Promise.all([
+  const [transfers, takes, batches, people] = await Promise.all([
     db.inventoryTransfer.findMany({ where: { id: { in: refs('transfer') } }, select: { id: true, reference: true } }), db.stockTake.findMany({ where: { id: { in: [...refs('stocktake'), ...refs('opening')] } }, select: { id: true, number: true } }),
+    db.stockBatch.findMany({ where: { id: { in: refs('batch') } }, select: { id: true, lot: true } }),
     db.user.findMany({ where: { id: { in: moves.flatMap(m => m.actorId ?? []) } }, select: { id: true, name: true } }),
   ])
-  const from = new Map<string, { href: string; label: string }>([...transfers.map(x => [`transfer:${x.id}`, { href: `/admin/transfers/${x.id}`, label: x.reference }] as const), ...takes.flatMap(x => ['stocktake', 'opening'].map(k => [`${k}:${x.id}`, { href: `/admin/stock-takes/${x.id}`, label: x.number }] as const))])
+  const from = new Map<string, { href: string; label: string }>([...transfers.map(x => [`transfer:${x.id}`, { href: `/admin/transfers/${x.id}`, label: x.reference }] as const), ...batches.map(x => [`batch:${x.id}`, { href: `/admin/batches?view=all&q=${encodeURIComponent(x.lot)}`, label: x.lot }] as const), ...takes.flatMap(x => ['stocktake', 'opening'].map(k => [`${k}:${x.id}`, { href: `/admin/stock-takes/${x.id}`, label: x.number }] as const))])
   const units = p.variants.length ? p.variants.map(v => ({ variantId: v.id as string | null, size: v.name as string | null, sku: v.sku })) : [{ variantId: null, size: null, sku: p.sku }]
   // Stock from before the product had sizes, or from before it stopped being counted.
   if (p.variants.length && shelf.some(s => !s.variantId && s.quantity)) units.unshift({ variantId: null, size: t('stock.noSize'), sku: p.sku })

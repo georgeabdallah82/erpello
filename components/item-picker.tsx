@@ -4,8 +4,8 @@ import { useI18n } from '@/lib/i18n/client'
 import type { Found } from '@/lib/stock-list'
 
 // Finds an item by name or SKU, or by a barcode scanner (it types the code and presses Enter: one match is taken at
-// once). `locationId`: whose stock to show next to each.
-export function ItemPicker({ locationId, disabled, onPick }: { locationId: string; disabled?: boolean; onPick: (item: Found) => void }) {
+// once). `locationId`: whose stock to show next to each. `all`: also what isn't counted.
+export function ItemPicker({ locationId, all, disabled, onPick }: { locationId: string; all?: boolean; disabled?: boolean; onPick: (item: Found) => void }) {
   const { t } = useI18n(), box = useRef<HTMLInputElement>(null), asked = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [text, setText] = useState(''), [found, setFound] = useState<Found[] | null>(null), [error, setError] = useState('')
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -14,7 +14,7 @@ export function ItemPicker({ locationId, disabled, onPick }: { locationId: strin
     clearTimeout(timer.current); const mine = ++asked.current; setError('')
     if (q.trim().length < 2) return setFound(null)
     try {
-      const res = await fetch(`/api/admin/stock/find?${new URLSearchParams({ q, location: locationId })}`), data = await res.json()
+      const res = await fetch(`/api/admin/stock/find?${new URLSearchParams({ q, location: locationId, ...(all ? { all: '1' } : {}) })}`), data = await res.json()
       if (mine !== asked.current) return // an older question; something newer was typed
       if (!res.ok) { setFound(null); return setError(data.error || t('error.generic')) }
       if (take && data.items.length === 1) pick(data.items[0]); else setFound(data.items)
