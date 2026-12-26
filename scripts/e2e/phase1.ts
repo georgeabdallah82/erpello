@@ -13,6 +13,7 @@ import { BATCH_PAGES, batchChecks } from './batches'
 import { BUYING_PAGES, buyingChecks } from './buying'
 import { BOOKS_PAGES, booksChecks, nightJobChecks } from './books'
 import { BILL_PAGES, billChecks } from './bills'
+import { VALUE_PAGES, valueChecks } from './stock-value'
 import { STOCK_PAGES, stockChecks } from './stock'
 
 // Drives the built Worker the way people use it: two companies, a real browser, a real PostgreSQL. Run
@@ -127,8 +128,8 @@ async function main() {
       assert.equal((await maya.join(supportLink)).status, 410, 'a link works once')
       await maya.signIn()
       assert.match((await maya.ok('/admin')).text, /Maya Saad/)
-      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import', ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', '/admin/transfers/new']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
-      assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403); for (const path of ['bills', 'supplier-payments']) { assert.equal((await maya.send(`/api/admin/${path}`, 'POST', {})).status, 403); assert.equal((await maya.send(`/api/admin/${path}/x`, 'PATCH', {})).status, 403) } assert.equal((await maya.send('/api/admin/products/import', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/export')).status, 403)
+      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import', ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', '/admin/transfers/new']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
+      assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403); for (const path of ['bills', 'supplier-payments']) { assert.equal((await maya.send(`/api/admin/${path}`, 'POST', {})).status, 403); assert.equal((await maya.send(`/api/admin/${path}/x`, 'PATCH', {})).status, 403) } assert.equal((await maya.send('/api/admin/products/import', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/export')).status, 403); assert.equal((await maya.send('/api/admin/stock-value/export')).status, 403)
       assert.equal((await maya.send('/api/admin/company', 'PATCH', { name: 'X', country: 'LB', timeZone: 'Asia/Beirut' })).status, 403)
       assert.equal((await maya.send('/api/admin/users', 'POST', { name: 'X', email: 'x@x.example', role: 'SUPER_ADMIN' })).status, 403)
     })
@@ -136,7 +137,8 @@ async function main() {
     const stock = await stockChecks({ BASE, page, password: PASSWORD, product: products.id, check, shot, sql: query => admin(query, urlOf(names[1])) }), batches = await batchChecks({ BASE, page, check, shot, sql: query => admin(query, urlOf(names[1])) }), buying = await buyingChecks({ BASE, page, check, shot, sql: query => admin(query, urlOf(names[1])) }), ONE: Record<string, string> = { product: products.path, ...stock.pages, ...buying.pages }
     await booksChecks({ BASE, page, check, shot, order: buying.order, sql: query => admin(query, urlOf(names[1])) })
     const bills = await billChecks({ BASE, page, password: PASSWORD, order: buying.order, supplier: buying.supplier, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, bills.pages)
-    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, '/admin/bills/new', '/admin/purchase-orders/new']
+    await valueChecks({ BASE, page, product: products.path, order: buying.order, check, shot, sql: query => admin(query, urlOf(names[1])) })
+    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new']
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       for (const lang of ['en', 'ar']) {
         await context.addCookies([{ name: 'erpello_lang', value: lang, url: BASE }])

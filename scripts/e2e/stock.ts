@@ -49,7 +49,8 @@ export async function stockChecks({ BASE, page, password, product, check, shot, 
     await page.goto(`${BASE}/admin/stock`); await page.getByRole('row').filter({ hasText: 'OIL-2' }).getByRole('link').click(); await page.getByRole('heading', { name: 'Koura olive oil' }).waitFor()
     await page.getByRole('button', { name: /^Change: .*Dora warehouse/ }).last().click(); await page.getByLabel('How many there are').fill('6'); await page.getByLabel('Why').fill('Counted again')
     // Someone else adds one meanwhile: refused, shown as it is now, and saved the second time.
-    await sql(`UPDATE "InventoryItem" i SET quantity = 5 FROM "StoreLocation" l WHERE l.id = i."locationId" AND l.name LIKE 'Dora%' AND i.quantity = 4`)
+    await sql(`WITH one AS (UPDATE "InventoryItem" i SET quantity = 5 FROM "StoreLocation" l WHERE l.id = i."locationId" AND l.name LIKE 'Dora%' AND i.quantity = 4 RETURNING i.id, i."productId", i."variantId")
+      INSERT INTO "InventoryMovement" (id, "inventoryId", type, quantity, "unitCost", reason) SELECT 'meanwhile', one.id, 'ADJUSTMENT', 1, COALESCE(v."costPrice", p."costPrice"), 'found' FROM one JOIN "Product" p ON p.id = one."productId" LEFT JOIN "ProductVariant" v ON v.id = one."variantId"`)
     await inDialog('Save'); await page.getByRole('alert').filter({ hasText: 'There are 5 now' }).waitFor(); await page.getByText('On hand now: 5').waitFor(); await inDialog('Save'); await page.getByRole('dialog').waitFor({ state: 'detached' })
     assert.equal((await shelf())['Dora warehouse OIL-2'], 6)
     for (const text of ['Counted again', 'Opening stock', 'Missing from transfer', 'TR-00001']) await page.getByRole('cell').filter({ hasText: text }).first().waitFor()
