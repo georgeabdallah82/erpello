@@ -15,7 +15,8 @@ export async function send(url: string, method: string, body: unknown, networkEr
 
 // Sends a change. When the server wants the person to confirm it is them, it asks and then sends the same change
 // again. Render `confirm` once on the page that uses this.
-export function useSend() {
+// `area`: whose sign-in this is, a company's people or whoever runs Erpello.
+export function useSend(area: 'admin' | 'operator' = 'admin') {
   const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -24,24 +25,24 @@ export function useSend() {
     setBusy(true)
     try {
       const first = await send(url, method, body, t('error.network'))
-      if (first.code === 'SIGN_IN') window.location.assign('/admin/login')
+      if (first.code === 'SIGN_IN') window.location.assign(`/${area}/login`)
       if (first.code !== 'REAUTH_REQUIRED') return first
       const yes = await new Promise<boolean>(resolve => { settle.current = resolve; setAsking(true) })
       setAsking(false)
       return yes ? await send(url, method, body, t('error.network')) : { ...first, error: undefined, code: 'CANCELLED' }
     } finally { setBusy(false) }
-  }, [t])
+  }, [t, area])
   useEffect(() => () => settle.current?.(false), [])
-  return { run, busy, confirm: asking ? <Reauth onDone={yes => settle.current?.(yes)} /> : null }
+  return { run, busy, confirm: asking ? <Reauth area={area} onDone={yes => settle.current?.(yes)} /> : null }
 }
 
-function Reauth({ onDone }: { onDone: (yes: boolean) => void }) {
+function Reauth({ area, onDone }: { area: string; onDone: (yes: boolean) => void }) {
   const { t } = useI18n()
   const [answer, setAnswer] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false)
   return <Dialog title={t('reauth.title')} onClose={() => onDone(false)}>
     <form className="stack" onSubmit={async e => {
       e.preventDefault(); setBusy(true); setError('')
-      const res = await send('/api/admin/reauth', 'POST', { answer }, t('error.network'))
+      const res = await send(`/api/${area}/reauth`, 'POST', { answer }, t('error.network'))
       setBusy(false)
       if (res.ok) onDone(true); else setError(res.error!)
     }}>

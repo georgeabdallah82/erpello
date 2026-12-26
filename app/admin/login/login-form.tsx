@@ -6,14 +6,15 @@ import { send } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
 
 type Company = { id: string; name: string }
-export function LoginForm() {
+// Also the operator's sign-in (/operator/login), which never has a company to choose.
+export function LoginForm({ area = 'admin' }: { area?: 'admin' | 'operator' }) {
   const { t } = useI18n()
   const [step, setStep] = useState<'password' | 'code' | 'enroll' | 'backup' | 'choose'>('password')
   const [email, setEmail] = useState(''), [password, setPassword] = useState(''), [code, setCode] = useState('')
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null)
   const [backup, setBackup] = useState<string[]>([]), [companies, setCompanies] = useState<Company[]>([])
-  const enter = () => window.location.assign('/admin')
+  const enter = () => window.location.assign(`/${area}`)
 
   async function ask(url: string, body: unknown) {
     setBusy(true); setError('')
@@ -28,16 +29,16 @@ export function LoginForm() {
   const next = (data: { choose?: Company[] }) => { if (data.choose) { setCompanies(data.choose); setStep('choose') } else enter() }
 
   async function onPassword() {
-    const data = await ask('/api/admin/login', { email, password })
+    const data = await ask(`/api/${area}/login`, { email, password })
     if (!data) return
     setPassword('')
     if (data.next === 'code') return setStep('code')
-    const made = await ask('/api/admin/login/enroll', { start: true })
+    const made = await ask(`/api/${area}/login/enroll`, { start: true })
     if (made) { setSetup(made); setStep('enroll') }
   }
-  async function onCode() { const data = await ask('/api/admin/login/code', { code }); if (data) next(data) }
+  async function onCode() { const data = await ask(`/api/${area}/login/code`, { code }); if (data) next(data) }
   async function onEnroll() {
-    const data = await ask('/api/admin/login/enroll', { code })
+    const data = await ask(`/api/${area}/login/enroll`, { code })
     if (data) { setBackup(data.backupCodes); setCompanies(data.choose ?? []); setStep('backup') }
   }
 
@@ -47,15 +48,15 @@ export function LoginForm() {
   const form = (submit: () => void, children: React.ReactNode) => <form onSubmit={e => { e.preventDefault(); submit() }}>{children}</form>
 
   return <div className="door-card">
-    {step === 'password' && <><h1>{t('login.title')}</h1>{form(onPassword, <>
+    {step === 'password' && <><h1>{t(area === 'operator' ? 'operator.login' : 'login.title')}</h1>{form(onPassword, <>
       <div className="field"><label htmlFor="email">{t('common.email')}</label><input id="email" className="ltr" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required /></div>
       <div className="field"><label htmlFor="password">{t('login.password')}</label><input id="password" className="ltr" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required maxLength={128} /></div>
-      {problem}<button className="btn btn-main" disabled={busy}>{t('login.submit')}</button><p className="muted">{t('login.forgot')}</p></>)}</>}
+      {problem}<button className="btn btn-main" disabled={busy}>{t('login.submit')}</button><p className="muted">{t(area === 'operator' ? 'operator.forgot' : 'login.forgot')}</p></>)}</>}
     {step === 'code' && <><h1>{t('login.code.title')}</h1><p>{t('login.code.body')}</p>{form(onCode, <>{codeField}{problem}<button className="btn btn-main" disabled={busy}>{t('common.continue')}</button>{again}</>)}</>}
     {step === 'enroll' && setup && <><h1>{t('login.enroll.title')}</h1><p>{t('login.enroll.body')}</p><Qr text={setup.uri} label={t('login.enroll.qr')} /><p>{t('login.enroll.key')}</p><p className="key ltr" data-testid="totp-key">{setup.secret}</p>
       {form(onEnroll, <>{codeField}{problem}<button className="btn btn-main" disabled={busy}>{t('login.enroll.submit')}</button></>)}</>}
     {step === 'backup' && <><h1>{t('login.backup.title')}</h1><BackupCodes codes={backup} /><button type="button" className="btn btn-main" onClick={() => next({ choose: companies.length ? companies : undefined })}>{t('login.backup.done')}</button></>}
-    {step === 'choose' && <><h1>{t('login.choose.title')}</h1>{problem}{companies.map(c => <button type="button" key={c.id} className="btn" disabled={busy} onClick={async () => { if (await ask('/api/admin/login/company', { id: c.id })) enter() }}>{c.name}</button>)}</>}
+    {step === 'choose' && <><h1>{t('login.choose.title')}</h1>{problem}{companies.map(c => <button type="button" key={c.id} className="btn" disabled={busy} onClick={async () => { if (await ask(`/api/${area}/login/company`, { id: c.id })) enter() }}>{c.name}</button>)}</>}
   </div>
 }
 
