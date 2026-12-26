@@ -2,7 +2,7 @@ import type { Permission } from '@/lib/permissions'
 import { userError } from '@/lib/user-error'
 
 // What a client can buy. A module is a set of permissions: without it nobody there has them, the client's own admin
-// included, so its pages, buttons, API and menu entries are all closed by the checks they already make.
+// included (the super admin does, see lib/auth.ts), so its pages, buttons, API and menu entries are all closed by the checks they already make.
 // A permission in no module is part of every client's Erpello (products, people, settings), or its module isn't built yet.
 // A new module is listed here when it works, and a client gets it when the super admin turns it on.
 export const MODULE_IDS = ['stock', 'buying', 'accounting'] as const
@@ -26,6 +26,8 @@ export function withinModules(permissions: Permission[], modules: readonly Modul
   const closed = new Set(MODULE_IDS.filter(id => !modules.includes(id)).flatMap(id => MODULES[id].permissions))
   return permissions.filter(p => !closed.has(p))
 }
+// A page the client hasn't bought: only the super admin sees it there.
+export const isBought = (permission: Permission | 'staff', modules: readonly ModuleId[]) => permission === 'staff' || withinModules([permission], modules).length > 0
 // Turning one on brings what it needs; turning one off takes what needs it.
 export function toggleModule(modules: readonly ModuleId[], id: ModuleId, on: boolean): ModuleId[] {
   return MODULE_IDS.filter(m => on ? modules.includes(m) || m === id || MODULES[id].needs.includes(m) : modules.includes(m) && m !== id && !MODULES[m].needs.includes(id))
