@@ -25,10 +25,17 @@ const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', barcode: '', des
 const optionsOf = (variants: Variant[]) => { const names = [...new Set(variants.flatMap(v => Object.keys(v.options)))]; return names.length ? names.map(name => ({ name, values: [...new Set(variants.map(v => v.options[name]).filter(Boolean))].join(', ') })) : [{ name: '', values: '' }] }
 type Ask = { title: string; body: string; action: string; yes: () => void } | null
 
-export function ProductEditor({ initial, canEdit, seesStock, categories, fields, vendors, brands }: { initial: Form | null; canEdit: boolean; seesStock?: boolean; categories: { id: string; name: string }[]; fields: { id: string; name: string; type: string }[]; vendors: string[]; brands: string[] }) {
+type Note = { ok: boolean; text: string } | null
+type Props = { initial: Form | null; canEdit: boolean; seesStock?: boolean; categories: { id: string; name: string }[]; fields: { id: string; name: string; type: string }[]; vendors: string[]; brands: string[] }
+// A saved product fills the form anew. What was said about the save is kept outside it, or it would be gone at once.
+export function ProductEditor(props: Props) {
+  const [note, setNote] = useState<Note>(null)
+  return <Editor key={props.initial?.updatedAt} {...props} note={note} setNote={setNote} />
+}
+function Editor({ initial, canEdit, seesStock, categories, fields, vendors, brands, note, setNote }: Props & { note: Note; setNote: (note: Note) => void }) {
   const { t, locale } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), creating = !initial
   const [form, setForm] = useState<Form>(initial ?? EMPTY), [options, setOptions] = useState(() => optionsOf(form.variants)), [dirty, setDirty] = useState(false)
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null), [ask, setAsk] = useState<Ask>(null), [uploading, setUploading] = useState(false), [find, setFind] = useState('')
+  const [ask, setAsk] = useState<Ask>(null), [uploading, setUploading] = useState(false), [find, setFind] = useState('')
   const file = useRef<HTMLInputElement>(null)
   useLeaveGuard(dirty)
   const set = (change: Partial<Form>) => { setForm(f => ({ ...f, ...change })); setDirty(true); setNote(null) }

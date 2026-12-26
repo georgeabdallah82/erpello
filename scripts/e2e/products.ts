@@ -8,7 +8,8 @@ type Kit = { BASE: string; page: any; check: (name: string, work: () => Promise<
 export const PRODUCT_PAGES = ['/admin/products', '/admin/products/new', '/admin/products/prices', '/admin/products/import', '/admin/categories', '/admin/custom-fields']
 
 export async function productChecks({ BASE, page, check, shot, sql }: Kit) {
-  const saved = () => page.getByRole('status').filter({ hasText: 'Saved' }).waitFor()
+  // Said, and still said once the page has read the saved product again.
+  const saved = async () => { const said = page.getByRole('status').filter({ hasText: 'Saved' }); await said.waitFor(); await page.waitForLoadState('networkidle'); await page.waitForTimeout(300); assert.ok(await said.isVisible(), 'the message stays') }
   await check('a category and a custom field are added, and a second one of the same name is refused', async () => {
     await page.goto(`${BASE}/admin/categories`)
     for (const name of ['Pantry', 'pantry']) { await page.getByRole('button', { name: 'Add a category' }).click(); await page.getByLabel('Name').fill(name); await page.getByRole('button', { name: 'Save' }).click(); if (name === 'Pantry') await page.getByRole('cell', { name: 'Pantry', exact: true }).waitFor() }

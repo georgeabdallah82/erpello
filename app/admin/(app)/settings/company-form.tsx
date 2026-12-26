@@ -21,7 +21,7 @@ export function CompanyForm({ profile, countries, timeZones, canEdit }: { profil
     {!canEdit && <p className="note">{t('company.readOnly')}</p>}
     <section className="card"><h2>{t('company.identity')}</h2>
       <div className="grid2">{input('name', 'company.name', { required: true, maxLength: 120 })}{input('nameAr', 'company.nameAr', { dir: 'rtl', lang: 'ar', maxLength: 120 })}{input('legalName', 'company.legalName', { maxLength: 160 })}{input('vatNumber', 'company.vatNumber', { className: 'ltr', maxLength: 40 })}</div>
-      <div className="stack"><span className="label">{t('company.logo')}</span><div className="row">
+      <div className="stack"><strong>{t('company.logo')}</strong><div className="row">
         <div className="logo-box">{profile.logoFile ? <img src={`/api/files/${profile.logoFile}`} alt={t('company.logo')} /> : <span className="muted">{t('common.none')}</span>}</div>
         {canEdit && <><button type="button" className="btn" disabled={busy} onClick={() => file.current?.click()}>{t(profile.logoFile ? 'company.logo.replace' : 'company.logo.upload')}</button>
           {profile.logoFile && <button type="button" className="btn btn-danger" disabled={busy} onClick={async () => done(await run('/api/admin/company/logo', 'DELETE'))}>{t('company.logo.remove')}</button>}

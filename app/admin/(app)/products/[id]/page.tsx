@@ -16,7 +16,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   if (!p) notFound()
   const canEdit = hasPermission(user, 'products.manage')
   // What it costs is only for people who manage products.
-  return <ProductEditor key={p.updatedAt.toISOString()} canEdit={canEdit} seesStock={hasPermission(user, 'inventory.view')} {...await editorLists()} initial={{
+  return <ProductEditor key={p.id} canEdit={canEdit} seesStock={hasPermission(user, 'inventory.view')} {...await editorLists()} initial={{
     id: p.id, updatedAt: p.updatedAt.toISOString(), name: p.name, sku: p.sku, barcode: p.barcode ?? '', description: p.description ?? '', brand: p.brand ?? '', vendor: p.vendor ?? '', productType: p.productType ?? '',
     basePrice: p.basePrice, compareAtPrice: p.compareAtPrice, costPrice: canEdit ? p.costPrice : null, status: p.status, weight: p.weight, weightUnit: p.weightUnit ?? 'kg',
     taxable: p.taxable, trackInventory: p.trackInventory, continueSellingWhenOutOfStock: p.continueSellingWhenOutOfStock, requiresShipping: p.requiresShipping,
