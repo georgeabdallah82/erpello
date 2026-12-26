@@ -288,37 +288,105 @@ model CustomerSegmentMember {
   @@index([customerId])
 }
 
+// Who the company buys from (docs/decisions/008-buying.md). A product's supplier (Product.vendor) is one of these names.
+model Supplier {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  contact      String?
+  phone        String?
+  email        String?
+  address      String?
+  vatNumber    String?
+  // The VAT rate they usually charge, in hundredths of a percent (1100 = 11%).
+  vatBps       Int      @default(0)
+  // Days to pay, from the date of a bill.
+  paymentDays  Int      @default(0)
+  // The language orders are sent to them in: en or ar.
+  language     String   @default("en")
+  notes        String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  products     Product[]
+  purchaseOrders PurchaseOrder[]
+}
+
 model PurchaseOrder {
   id           String              @id @default(cuid())
   number       String              @unique
-  supplierName String?
+  // Both may be empty only in a draft.
+  supplierId   String?
   locationId   String?
+  // RECEIVED also when it was finished with some items never delivered.
   status       PurchaseOrderStatus @default(DRAFT)
   currency     String              @default("USD")
+  // Without VAT.
   totalCost    Int                 @default(0)
-  // The supplier's VAT rate in basis points (1100 = 11%), added to each receipt's bill to reclaim (docs/purchase-vat-2026-12.md).
+  // The supplier's VAT rate in hundredths of a percent, added to each delivery.
   vatBps       Int                 @default(0)
+  expectedOn   DateTime?           @db.Date
   orderedAt    DateTime?
   receivedAt   DateTime?
   notes        String?
+  createdById  String?
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
-  location     StoreLocation?     @relation("PurchaseLocation", fields: [locationId], references: [id])
+  supplier     Supplier?           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  location     StoreLocation?      @relation("PurchaseLocation", fields: [locationId], references: [id], onDelete: Restrict)
   items        PurchaseOrderItem[]
+  receipts     PurchaseReceipt[]
   @@index([status])
+  @@index([supplierId])
 }
 
 model PurchaseOrderItem {
-  id             String        @id @default(cuid())
-  purchaseOrderId String
-  productId      String
-  variantId      String?
-  quantityOrdered Int          @default(0)
-  quantityReceived Int         @default(0)
-  unitCost       Int           @default(0)
-  totalCost      Int           @default(0)
-  purchaseOrder  PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  id               String        @id @default(cuid())
+  purchaseOrderId  String
+  productId        String
+  variantId        String?
+  quantityOrdered  Int
+  quantityReceived Int           @default(0)
+  // Empty in a draft while nobody knows it. Zero is something free.
+  unitCost         Int?
+  totalCost        Int           @default(0)
+  purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  receiptLines     PurchaseReceiptLine[]
+  @@unique([purchaseOrderId, productId, variantId], map: "PurchaseOrderItem_once")
   @@index([purchaseOrderId])
+}
+
+// One delivery of an order. Never changed or deleted: the supplier's bill is made from it.
+model PurchaseReceipt {
+  id              String        @id @default(cuid())
+  number          String        @unique
+  purchaseOrderId String
+  receivedOn      DateTime      @db.Date
+  // The supplier's own delivery note or invoice number.
+  reference       String?
+  goodsTotal      Int
+  vatBps          Int
+  vatAmount       Int
+  createdById     String?
+  createdAt       DateTime      @default(now())
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  lines           PurchaseReceiptLine[]
+  @@index([purchaseOrderId])
+}
+
+model PurchaseReceiptLine {
+  id          String            @id @default(cuid())
+  receiptId   String
+  orderItemId String
+  productId   String
+  variantId   String?
+  quantity    Int
+  unitCost    Int
+  lot         String?
+  expiresOn   DateTime?         @db.Date
+  receipt     PurchaseReceipt   @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  orderItem   PurchaseOrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  @@index([receiptId])
+  @@index([productId, variantId])
 }
 
 model OrderEdit {

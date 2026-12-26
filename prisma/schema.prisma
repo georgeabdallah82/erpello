@@ -162,6 +162,7 @@ model Product {
   sizeGuide          String?
   shortDescription   String?
   brand              String?
+  // The supplier's name: always one in Supplier (the database adds a new one and follows a new name).
   vendor             String?
   productType        String?
   basePrice          Int
@@ -200,10 +201,12 @@ model Product {
   tags               ProductTag[]
   collections        CollectionProduct[]
   metafields         MetafieldValue[]
+  supplier           Supplier?            @relation(fields: [vendor], references: [name], onDelete: Restrict)
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
   @@index([status])
   @@index([featured])
+  @@index([vendor])
 }
 
 model ProductImage {

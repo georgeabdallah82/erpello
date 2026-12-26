@@ -6,8 +6,8 @@ import { userError } from '@/lib/user-error'
 // The places a company keeps stock: shops, warehouses, a van. One of them is the usual one, chosen first everywhere.
 // Tables that name a location without letting the database refuse its deletion; tests/db/stock.dbtest.ts fails when a
 // new table names one and is in neither list.
-export const LOCATION_HISTORY = ['Fulfillment', 'PurchaseOrder', 'StockBatch', 'StockTake', 'SupplierReturn'] as const
-export const LOCATION_LINKED = ['InventoryItem', 'InventoryTransfer'] as const
+export const LOCATION_HISTORY = ['Fulfillment', 'StockBatch', 'StockTake', 'SupplierReturn'] as const
+export const LOCATION_LINKED = ['InventoryItem', 'InventoryTransfer', 'PurchaseOrder'] as const
 
 export const locationList = () => db.storeLocation.findMany({ orderBy: [{ isDefault: 'desc' }, { status: 'asc' }, { name: 'asc' }] })
 export const openLocations = async () => (await locationList()).filter(l => l.status === 'ACTIVE').map(l => ({ id: l.id, name: l.name }))
@@ -43,6 +43,7 @@ export const updateLocation = (id: string, l: Input) => db.$transaction(async tx
     if (before.isDefault || l.isDefault) throw userError('locations.err.offUsual', 409)
     if (await tx.inventoryItem.count({ where: { locationId: id, quantity: { gt: 0 } } })) throw userError('locations.err.offStock', 409)
     const busy = await tx.inventoryTransfer.count({ where: { status: { in: ['DRAFT', 'IN_TRANSIT'] }, OR: [{ fromLocationId: id }, { toLocationId: id }] } }) + await tx.stockTake.count({ where: { locationId: id, status: 'OPEN' } })
+      + await tx.purchaseOrder.count({ where: { locationId: id, status: { in: ['DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED'] } } })
     if (busy) throw userError('locations.err.offBusy', 409)
   }
   if (l.isDefault) await tx.storeLocation.updateMany({ where: { isDefault: true, NOT: { id } }, data: { isDefault: false } })

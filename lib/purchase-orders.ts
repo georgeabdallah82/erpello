@@ -1,0 +1,106 @@
+import { addBatches, companyToday, day, readDay, readLot } from '@/lib/batches'
+import { db } from '@/lib/prisma'
+import { TIMES, moveStock, nextNumber, openLocation, readQuantity, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
+import { openSupplier, readVatPercent } from '@/lib/suppliers'
+import { userError } from '@/lib/user-error'
+
+// Buying: an order to a supplier. A draft can change; a placed order is what the supplier was told, so it can't, unless
+// it goes back to a draft before anything arrives. Each delivery is recorded by itself (PurchaseReceipt), puts the
+// goods on the shelf at the order's cost, and is what the supplier's bill is made from.
+// `seen` is when the order was last saved as the person's page showed it.
+export const MAX_LINES = 500
+export const MAX_TOTAL = 1_000_000_000 // 10,000,000.00
+export const receiptRef = (id: string) => `purchase:${id}`
+export const vatOn = (goods: number, bps: number) => Math.round(goods * bps / 10_000)
+export type Line = Unit & { quantity: number; unitCost: number | null }
+
+export function readLines(raw: unknown): Line[] {
+  if (!Array.isArray(raw)) throw userError('error.invalid')
+  if (raw.length > MAX_LINES) throw userError('purchases.err.tooMany', 400, undefined, { max: MAX_LINES })
+  const lines = raw.map(x => {
+    const unitCost = (x as { unitCost?: unknown })?.unitCost ?? null
+    if (unitCost !== null && (!Number.isInteger(unitCost) || (unitCost as number) < 0 || (unitCost as number) > MAX_TOTAL)) throw userError('purchases.err.cost')
+    return { ...readUnit(x), quantity: readQuantity((x as { quantity?: unknown })?.quantity), unitCost: unitCost as number | null }
+  })
+  if (!lines.length) throw userError('purchases.err.empty')
+  if (new Set(lines.map(unitKey)).size !== lines.length) throw userError('purchases.err.twice')
+  if (goodsTotal(lines) > MAX_TOTAL) throw userError('purchases.err.total')
+  return lines
+}
+export const lineCost = (l: { quantity: number; unitCost: number | null }) => l.quantity * (l.unitCost ?? 0)
+export const goodsTotal = (lines: { quantity: number; unitCost: number | null }[]) => lines.reduce((n, l) => n + lineCost(l), 0)
+export const addItems = (tx: Tx, purchaseOrderId: string, lines: Line[]) => tx.purchaseOrderItem.createMany({ data: lines.map(l => ({ purchaseOrderId, productId: l.productId, variantId: l.variantId, quantityOrdered: l.quantity, unitCost: l.unitCost, totalCost: lineCost(l) })) })
+
+type Status = 'DRAFT' | 'ORDERED' | 'PARTIALLY_RECEIVED'
+async function held(tx: Tx, id: string, seen: unknown, statuses: Status[]) {
+  await tx.$queryRaw`SELECT 1 AS ok FROM "PurchaseOrder" WHERE "id" = ${id} FOR UPDATE`
+  const order = await tx.purchaseOrder.findUnique({ where: { id }, include: { items: true } })
+  if (!order) throw userError('purchases.err.gone', 404)
+  if (order.updatedAt.toISOString() !== seen || !statuses.some(s => s === order.status)) throw userError('purchases.err.changed', 409)
+  return order
+}
+
+export async function saveOrder(actorId: string, id: string | null, input: { supplierId?: unknown; locationId?: unknown; vatPercent?: unknown; expectedOn?: unknown; notes?: unknown; lines?: unknown; seen?: unknown }) {
+  const lines = readLines(input.lines), vatBps = readVatPercent(input.vatPercent), expectedOn = readDay(input.expectedOn), notes = String(input.notes ?? '').trim().slice(0, 500) || null
+  return db.$transaction(async tx => {
+    if (id) await held(tx, id, input.seen, ['DRAFT'])
+    const supplier = input.supplierId ? await openSupplier(tx, input.supplierId) : null, location = await openLocation(tx, input.locationId)
+    // Says now, not on delivery day, when an item can't have stock.
+    await shelves(tx, location.id, lines)
+    const data = { supplierId: supplier?.id ?? null, locationId: location.id, vatBps, expectedOn, notes, totalCost: goodsTotal(lines) }
+    if (id) await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrderId: id } })
+    const order = id ? await tx.purchaseOrder.update({ where: { id }, data }) : await tx.purchaseOrder.create({ data: { ...data, createdById: actorId, number: await nextNumber(tx, 'purchaseOrder', 'PO') } })
+    await addItems(tx, order.id, lines)
+    return order
+  }, TIMES)
+}
+
+export const placeOrder = (id: string, seen: unknown) => db.$transaction(async tx => {
+  const order = await held(tx, id, seen, ['DRAFT'])
+  await openSupplier(tx, order.supplierId); await openLocation(tx, order.locationId)
+  const missing = order.items.filter(i => i.unitCost === null).length
+  if (missing) throw userError('purchases.err.noCost', 409, undefined, { count: missing })
+  return tx.purchaseOrder.update({ where: { id }, data: { status: 'ORDERED', orderedAt: new Date() } })
+}, TIMES)
+
+const nothingArrived = async (tx: Tx, id: string) => { if (await tx.purchaseReceipt.count({ where: { purchaseOrderId: id } })) throw userError('purchases.err.arrived', 409) }
+export const reopenOrder = (id: string, seen: unknown) => db.$transaction(async tx => { await held(tx, id, seen, ['ORDERED']); await nothingArrived(tx, id); return tx.purchaseOrder.update({ where: { id }, data: { status: 'DRAFT', orderedAt: null } }) }, TIMES)
+export const cancelOrder = (id: string, seen: unknown) => db.$transaction(async tx => { await held(tx, id, seen, ['DRAFT', 'ORDERED']); await nothingArrived(tx, id); return tx.purchaseOrder.update({ where: { id }, data: { status: 'CANCELLED' } }) }, TIMES)
+// The rest is not coming.
+export const finishOrder = (id: string, seen: unknown) => db.$transaction(async tx => {
+  const order = await held(tx, id, seen, ['PARTIALLY_RECEIVED'])
+  return { order: await tx.purchaseOrder.update({ where: { id }, data: { status: 'RECEIVED', receivedAt: new Date() } }), missing: order.items.reduce((n, i) => n + i.quantityOrdered - i.quantityReceived, 0) }
+}, TIMES)
+
+// `lines`: what arrived now, by order item, with its lot and expiry date where the box has them.
+export async function receiveOrder(actorId: string, id: string, input: { lines?: unknown; receivedOn?: unknown; reference?: unknown; seen?: unknown }) {
+  const today = await companyToday(), receivedOn = readDay(input.receivedOn) ?? readDay(today)!, reference = String(input.reference ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || null
+  if (day(receivedOn) > today) throw userError('batches.err.future')
+  if (!Array.isArray(input.lines) || input.lines.length > MAX_LINES) throw userError('error.invalid')
+  const given = (input.lines as Record<string, unknown>[]).map(l => {
+    const expiresOn = readDay(l?.expiresOn), quantity = readQuantity(l?.quantity, 0)
+    return { itemId: String(l?.id ?? ''), quantity, expiresOn, lot: quantity && (expiresOn || String(l?.lot ?? '').trim()) ? readLot(l.lot) : null }
+  }).filter(l => l.quantity > 0)
+  if (!given.length) throw userError('purchases.err.nothing')
+  if (new Set(given.map(l => l.itemId)).size !== given.length) throw userError('error.invalid')
+  return db.$transaction(async tx => {
+    const order = await held(tx, id, input.seen, ['ORDERED', 'PARTIALLY_RECEIVED']), location = await openLocation(tx, order.locationId)
+    const lines = given.map(g => {
+      const item = order.items.find(i => i.id === g.itemId)
+      if (!item) throw userError('purchases.err.changed', 409)
+      if (g.quantity > item.quantityOrdered - item.quantityReceived) throw userError('purchases.err.more')
+      return { ...g, productId: item.productId, variantId: item.variantId, unitCost: item.unitCost! }
+    })
+    const month = day(receivedOn).slice(0, 7)
+    if (await tx.accountingPeriodClose.findUnique({ where: { month } })) throw userError('purchases.err.closed', 409, undefined, { month })
+    const goods = goodsTotal(lines), receipt = await tx.purchaseReceipt.create({ data: { number: await nextNumber(tx, 'purchaseReceipt', 'GR'), purchaseOrderId: id, receivedOn, reference, goodsTotal: goods, vatBps: order.vatBps, vatAmount: vatOn(goods, order.vatBps), createdById: actorId } })
+    // The database adds each line to what the order has received, and refuses more than was ordered.
+    await tx.purchaseReceiptLine.createMany({ data: lines.map(l => ({ receiptId: receipt.id, orderItemId: l.itemId, productId: l.productId, variantId: l.variantId, quantity: l.quantity, unitCost: l.unitCost, lot: l.lot, expiresOn: l.expiresOn })) })
+    const shelf = await shelves(tx, location.id, lines), at = (l: Unit) => shelf.get(unitKey(l))!
+    await moveStock(tx, { type: 'RECEIPT', reason: null, referenceId: receiptRef(receipt.id), actorId, costed: false }, lines.map(l => ({ inventoryId: at(l), delta: l.quantity, unitCost: l.unitCost })))
+    const lots = lines.filter(l => l.lot)
+    if (lots.length) await addBatches(tx, actorId, location.id, lots.map(l => ({ productId: l.productId, variantId: l.variantId, inventoryId: at(l), batch: { id: '', lot: l.lot!, expiresOn: l.expiresOn && day(l.expiresOn), receivedOn: day(receivedOn), quantity: l.quantity } })))
+    const whole = order.items.every(i => i.quantityReceived + (lines.find(l => l.itemId === i.id)?.quantity ?? 0) === i.quantityOrdered)
+    return { receipt, order: await tx.purchaseOrder.update({ where: { id }, data: whole ? { status: 'RECEIVED', receivedAt: new Date() } : { status: 'PARTIALLY_RECEIVED' } }) }
+  }, TIMES)
+}

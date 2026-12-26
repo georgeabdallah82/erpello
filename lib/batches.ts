@@ -13,7 +13,7 @@ export const day = (d: Date) => d.toISOString().slice(0, 10)
 export const companyToday = async () => new Intl.DateTimeFormat('en-CA', { timeZone: (await getCompanyProfile()).timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 
 const text = (raw: unknown, max: number) => String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
-function readLot(raw: unknown) { const lot = text(raw, 60); if (!lot) throw userError('batches.err.lot'); return lot }
+export function readLot(raw: unknown) { const lot = text(raw, 60); if (!lot) throw userError('batches.err.lot'); return lot }
 export function readDay(raw: unknown): Date | null {
   if (raw == null || raw === '') return null
   const s = String(raw), d = /^20\d\d-\d\d-\d\d$/.test(s) ? new Date(`${s}T00:00:00Z`) : null
@@ -87,7 +87,7 @@ export function tookFrom(before: OnShelf[], after: OnShelf[]): Map<string, Taken
   return out
 }
 type Moved = Unit & { inventoryId: string; batches: Taken[] | null }
-const addBatches = (tx: Tx, actorId: string, locationId: string, rows: (Unit & { inventoryId: string; batch: Taken })[]) => tx.stockBatch.createMany({ data: rows.map(({ batch: b, ...r }) => ({
+export const addBatches = (tx: Tx, actorId: string, locationId: string, rows: (Unit & { inventoryId: string; batch: Taken })[]) => tx.stockBatch.createMany({ data: rows.map(({ batch: b, ...r }) => ({
   inventoryId: r.inventoryId, productId: r.productId, variantId: r.variantId, locationId, lot: b.lot, expiresOn: readDay(b.expiresOn), receivedOn: readDay(b.receivedOn)!, receivedQty: b.quantity, remaining: b.quantity, createdById: actorId })) })
 // If fewer arrived, the missing ones are taken to be of no batch, then of the one that expires last: a date to watch is
 // never dropped by a guess.
