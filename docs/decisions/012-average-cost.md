@@ -14,4 +14,4 @@ The idea is the source's (`docs/erp-stock-value-2026-12.md` there): a delivery m
 
 A company that already had stock: the migration changes no cost. An item with none starts at the average of its deliveries. One line for each item then brings the books to pieces x cost ("Books matched to your costs").
 
-Not here yet: the value on a past day; stock that hardly sells, and the profit on each item (with sales, because prices may include VAT); freight and customs in the cost (next); a correction after the delivery when the bill turns out higher.
+Not here yet: the value on a past day; stock that hardly sells, and the profit on each item (with sales, because prices may include VAT); a correction after the delivery when the bill turns out higher.
