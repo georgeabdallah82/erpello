@@ -101,6 +101,9 @@ td.actions { text-align: end; }
 .logo-box img { max-inline-size: 140px; max-block-size: 74px; }
 
 .num { text-align: end; }
+td.num input:not([type=checkbox]):not([type=radio]):not([type=file]) { inline-size: 110px; margin-inline-start: auto; text-align: end; }
+table td:first-child { min-inline-size: 130px; }
+.tabs > * { white-space: nowrap; }
 .nowrap { flex-wrap: nowrap; }
 .end { justify-content: end; }
 .filters { align-items: end; }
@@ -108,6 +111,8 @@ td.actions { text-align: end; }
 .bulk { padding: 10px 14px; background: var(--ice); border-radius: var(--radius); }
 .bulk select, .find { min-block-size: 34px; padding: 4px 10px; border: 1px solid var(--field); border-radius: var(--radius); background: var(--white); }
 .product-cell { display: flex; gap: 12px; align-items: center; min-inline-size: 200px; }
+.found { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.found .btn { inline-size: 100%; justify-content: space-between; flex-wrap: wrap; font-weight: 400; text-align: start; }
 .thumb { flex: none; inline-size: 44px; block-size: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--radius); color: var(--field); overflow: hidden; }
 .thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }

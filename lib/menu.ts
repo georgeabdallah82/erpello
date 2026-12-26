@@ -20,6 +20,12 @@ export const MENU: MenuArea[] = [
       { href: '/admin/products/import', label: 'page.import', permission: 'products.manage', icon: 'import' },
       { href: '/admin/custom-fields', label: 'page.fields', permission: 'metafields.view', icon: 'fields' },
     ] },
+    { label: 'group.stock', items: [
+      { href: '/admin/stock', label: 'page.stock', permission: 'inventory.view', icon: 'levels' },
+      { href: '/admin/transfers', label: 'page.transfers', permission: 'transfers.view', icon: 'transfers' },
+      { href: '/admin/stock-takes', label: 'page.takes', permission: 'inventory.view', icon: 'takes' },
+      { href: '/admin/locations', label: 'page.locations', permission: 'inventory.view', icon: 'locations' },
+    ] },
   ] },
   { id: 'settings', label: 'area.settings', icon: 'settings', groups: [
     { label: 'group.company', items: [{ href: '/admin/settings', label: 'page.company', permission: 'settings.view', icon: 'company' }] },
