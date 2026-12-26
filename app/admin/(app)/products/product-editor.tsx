@@ -12,6 +12,7 @@ import type { MessageKey } from '@/lib/i18n'
 import { useI18n } from '@/lib/i18n/client'
 import { formatMoney } from '@/lib/money'
 import { MAX_PHOTOS, MAX_VARIANTS, PRODUCT_STATUSES, WEIGHT_UNITS, type ProductStatus } from '@/lib/product-input'
+import { MAX_PACKS } from '@/lib/packs'
 import { parseOptionValues, planVariants, type Option } from '@/lib/variant-plan'
 import { shrinkPhoto } from './shrink-photo'
 
@@ -19,9 +20,9 @@ type Variant = { id: string | null; name: string; sku: string; barcode: string; 
 type Form = {
   id: string; updatedAt: string; name: string; sku: string; barcode: string; description: string; brand: string; vendor: string; productType: string; basePrice: number | null; compareAtPrice: number | null; costPrice: number | null
   status: ProductStatus; weight: number | null; weightUnit: string; taxable: boolean; trackInventory: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
-  photos: string[]; tags: string; categoryIds: string[]; fields: Record<string, string>; variants: Variant[]
+  photos: string[]; tags: string; categoryIds: string[]; fields: Record<string, string>; variants: Variant[]; packs: { name: string; size: number | null }[]
 }
-const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxable: true, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [] }
+const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxable: true, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [], packs: [] }
 const optionsOf = (variants: Variant[]) => { const names = [...new Set(variants.flatMap(v => Object.keys(v.options)))]; return names.length ? names.map(name => ({ name, values: [...new Set(variants.map(v => v.options[name]).filter(Boolean))].join(', ') })) : [{ name: '', values: '' }] }
 type Ask = { title: string; body: string; action: string; yes: () => void } | null
 
@@ -40,6 +41,7 @@ function Editor({ initial, canEdit, seesStock, categories, fields, vendors, bran
   useLeaveGuard(dirty)
   const set = (change: Partial<Form>) => { setForm(f => ({ ...f, ...change })); setDirty(true); setNote(null) }
   const setVariant = (i: number, change: Partial<Variant>) => set({ variants: form.variants.map((v, n) => n === i ? { ...v, ...change } : v) })
+  const setPack = (i: number, change: Partial<Form['packs'][number]>) => set({ packs: form.packs.map((p, n) => n === i ? { ...p, ...change } : p) })
   const bad = (text: string | undefined) => { if (text) setNote({ ok: false, text }) }
 
   const input = (key: 'name' | 'sku' | 'barcode' | 'brand' | 'vendor' | 'productType' | 'tags', label: MessageKey, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, hint?: string) =>
@@ -117,6 +119,11 @@ function Editor({ initial, canEdit, seesStock, categories, fields, vendors, bran
         {canEdit && <td><MoneyInput aria-label={`${v.name}: ${t('products.cost')}`} cents={v.costPrice} placeholder={form.costPrice === null ? '' : (form.costPrice / 100).toFixed(2)} onCents={costPrice => setVariant(i, { costPrice })} /></td>}</tr>)}</tbody></table></div>}
       {form.variants.length > 0 && <small className="muted">{t('products.variant.price.hint')}{canEdit && ` ${t('products.variant.cost.hint')}`}</small>}
     </section>
+    {(canEdit || form.packs.length > 0) && <section className="card"><h2>{t('packs.title')}</h2><p className="muted">{t('packs.intro')}</p>
+      {form.packs.map((p, i) => <div className="grid2" key={i}><div className="field"><label htmlFor={`pack-${i}`}>{t('packs.name', { n: i + 1 })}</label><input id={`pack-${i}`} dir="auto" maxLength={40} value={p.name} disabled={!canEdit} placeholder={t('packs.name.example')} onChange={e => setPack(i, { name: e.target.value })} /></div>
+        <div className="field"><label htmlFor={`pack-size-${i}`}>{t('packs.size', { n: i + 1 })}</label><div className="row nowrap"><NumInput id={`pack-size-${i}`} value={p.size} disabled={!canEdit} onValue={size => setPack(i, { size })} />{canEdit && <button type="button" className="btn btn-danger" aria-label={t('packs.remove', { n: i + 1 })} onClick={() => set({ packs: form.packs.filter((_, n) => n !== i) })}><X size={16} aria-hidden="true" /></button>}</div></div></div>)}
+      {canEdit && form.packs.length < MAX_PACKS && <div className="row"><button type="button" className="btn" onClick={() => set({ packs: [...form.packs, { name: '', size: null }] })}>{t('packs.add')}</button></div>}
+    </section>}
     <section className="card"><h2>{t('products.organise')}</h2>
       <fieldset className="stack plain"><legend className="label">{t('products.categories')}</legend>
         {categories.length > 12 && <input className="find" aria-label={t('products.categories.find')} placeholder={t('products.categories.find')} value={find} onChange={e => setFind(e.target.value)} />}

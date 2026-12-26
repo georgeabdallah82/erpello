@@ -22,9 +22,9 @@ export async function holdProducts(tx: Pick<Tx, '$queryRaw'>, ids: string[]) {
 }
 
 // Called in the delivery's own save, after its stock is on the shelf. The products are already held.
-export async function averageIn(tx: Tx, reference: string, lines: (Unit & { quantity: number; unitCost: number })[]) {
+export async function averageIn(tx: Tx, reference: string, lines: (Unit & { quantity: number; total: number })[]) {
   const units = new Map<string, Unit & { received: number; value: number }>()
-  for (const { productId, variantId, quantity, unitCost } of lines) { const u = units.get(unitKey({ productId, variantId })) ?? { productId, variantId, received: 0, value: 0 }; units.set(unitKey(u), { ...u, received: u.received + quantity, value: u.value + quantity * unitCost }) }
+  for (const { productId, variantId, quantity, total } of lines) { const u = units.get(unitKey({ productId, variantId })) ?? { productId, variantId, received: 0, value: 0 }; units.set(unitKey(u), { ...u, received: u.received + quantity, value: u.value + total }) }
   const rows = await tx.$queryRaw<{ productId: string; variantId: string | null; received: number; value: number; cost: number | null; pieces: number }[]>`SELECT w.*, ${COST} AS cost, cost_pieces(p."id", w."variantId")::float8 AS pieces
     FROM jsonb_to_recordset(${JSON.stringify([...units.values()])}::jsonb) AS w("productId" text, "variantId" text, received int, value float8) JOIN "Product" p ON p."id" = w."productId" LEFT JOIN "ProductVariant" v ON v."id" = w."variantId"`
   await writeCosts(tx, 'receipt', reference, rows.map(r => ({ ...r, next: averageCost(r.cost, r.pieces - r.received, r.received, r.value) })))

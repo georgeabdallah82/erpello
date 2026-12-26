@@ -4,6 +4,7 @@ import { holdProducts } from '@/lib/costs'
 import { cleanFieldValue } from '@/lib/custom-fields'
 import { removeFile } from '@/lib/files'
 import { db } from '@/lib/prisma'
+import type { Pack } from '@/lib/packs'
 import { readProduct, type ProductInput } from '@/lib/product-input'
 import { usedProducts, usedVariants } from '@/lib/product-usage'
 import { slugify } from '@/lib/slug'
@@ -32,16 +33,19 @@ export async function assertCodesFree(tx: Tx, codes: string[], productId?: strin
 const codesOf = (p: { sku: string; barcode: string | null; variants: { sku: string; barcode: string | null }[] }) => [p, ...p.variants].flatMap(x => [x.sku, x.barcode]).filter((c): c is string => !!c)
 
 const columns = (p: ProductInput) => {
-  const { photos: _p, tags: _t, categoryIds: _c, fields: _f, variants: _v, ...own } = p
+  const { packs: _k, photos: _p, tags: _t, categoryIds: _c, fields: _f, variants: _v, ...own } = p
   return own
 }
 const variantColumns = (v: ProductInput['variants'][number]) => ({ name: v.name, sku: v.sku, barcode: v.barcode, optionJson: JSON.stringify(v.options), price: v.price, compareAtPrice: v.compareAtPrice, costPrice: v.costPrice })
 
+const samePacks = (a: Pack[], b: Pack[]) => a.length === b.length && a.every(x => b.some(y => y.name === x.name && y.size === x.size))
 async function saveLists(tx: Tx, productId: string, p: ProductInput) {
   await tx.productImage.deleteMany({ where: { productId } })
   if (p.photos.length) await tx.productImage.createMany({ data: p.photos.map((url, sortOrder) => ({ productId, url, sortOrder })) })
   await tx.productTag.deleteMany({ where: { productId } })
   if (p.tags.length) await tx.productTag.createMany({ data: p.tags.map(value => ({ productId, value })) })
+  await tx.productPack.deleteMany({ where: { productId } })
+  if (p.packs.length) await tx.productPack.createMany({ data: p.packs.map(k => ({ productId, ...k })) })
   // A product keeps its place in the categories it stays in.
   await tx.collectionProduct.deleteMany({ where: { productId, collectionId: { notIn: p.categoryIds } } })
   await addToCategories(tx, [productId], p.categoryIds)
@@ -75,7 +79,7 @@ export const createProduct = (p: ProductInput) => db.$transaction(async tx => { 
 export async function updateProduct(id: string, p: ProductInput, seen: unknown) {
   const { product, changed, gone } = await db.$transaction(async tx => {
     await lockCodes(tx); await holdProducts(tx, [id])
-    const before = await tx.product.findUnique({ where: { id }, include: { variants: true, images: true } })
+    const before = await tx.product.findUnique({ where: { id }, include: { variants: true, images: true, packs: true } })
     if (!before) throw userError('products.err.gone', 404)
     if (before.updatedAt.toISOString() !== seen) throw userError('products.err.changed', 409)
     // Only codes this save changes are checked, so an old clash never blocks an unrelated edit.
@@ -99,7 +103,7 @@ export async function updateProduct(id: string, p: ProductInput, seen: unknown) 
       else if (Object.entries(data).some(([k, value]) => was[k as keyof typeof was] !== value)) await tx.productVariant.update({ where: { id: was.id }, data })
     }
     await saveLists(tx, id, p)
-    return { product, changed: Object.keys(own).filter(k => own[k as keyof typeof own] !== before[k as keyof typeof before]), gone: before.images.map(i => i.url).filter(url => !p.photos.includes(url)) }
+    return { product, changed: [...Object.keys(own).filter(k => own[k as keyof typeof own] !== before[k as keyof typeof before]), ...(samePacks(p.packs, before.packs) ? [] : ['packs'])], gone: before.images.map(i => i.url).filter(url => !p.photos.includes(url)) }
   }, TIMES)
   dropPhotos(gone)
   return { product, changed }
@@ -131,7 +135,7 @@ export async function deleteProducts(ids: string[]) {
 export async function duplicateProduct(id: string, nameOf: (name: string) => string) {
   return db.$transaction(async tx => {
     await lockCodes(tx)
-    const s = await tx.product.findUnique({ where: { id }, include: { variants: { orderBy: { id: 'asc' } }, images: { orderBy: { sortOrder: 'asc' } }, tags: true, collections: true, metafields: true } })
+    const s = await tx.product.findUnique({ where: { id }, include: { variants: { orderBy: { id: 'asc' } }, images: { orderBy: { sortOrder: 'asc' } }, packs: true, tags: true, collections: true, metafields: true } })
     if (!s) throw userError('products.err.gone', 404)
     const tag = `COPY-${crypto.randomUUID().slice(0, 6).toUpperCase()}`, sku = (from: string) => `${from.slice(0, 105)}-${tag}`
     return createIn(tx, readProduct({

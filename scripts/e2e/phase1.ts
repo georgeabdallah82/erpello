@@ -14,6 +14,7 @@ import { BUYING_PAGES, buyingChecks } from './buying'
 import { BOOKS_PAGES, booksChecks, nightJobChecks } from './books'
 import { BILL_PAGES, billChecks } from './bills'
 import { landedChecks } from './landed'
+import { packChecks } from './packs'
 import { VALUE_PAGES, valueChecks } from './stock-value'
 import { STOCK_PAGES, stockChecks } from './stock'
 
@@ -140,6 +141,7 @@ async function main() {
     const bills = await billChecks({ BASE, page, password: PASSWORD, order: buying.order, supplier: buying.supplier, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, bills.pages)
     await valueChecks({ BASE, page, product: products.path, order: buying.order, check, shot, sql: query => admin(query, urlOf(names[1])) })
     const landed = await landedChecks({ BASE, page, order: buying.order, check, shot, sql: query => admin(query, urlOf(names[1])) }); ONE.landedBill = landed.landedBill
+    Object.assign(ONE, await packChecks({ BASE, page, product: products.path, check, shot }))
     const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       for (const lang of ['en', 'ar']) {

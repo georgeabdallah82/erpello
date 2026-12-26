@@ -6,7 +6,7 @@ The owner's list (26 December 2026), taken from the menus of another Lebanese ER
 
 | Module | Items | Work now | Partly | Already planned | New |
 |---|---|---|---|---|---|
-| System | 19 | 4 | 3 | 5 | 7 |
+| System | 19 | 4 | 4 | 5 | 6 |
 | Accounting | 29 | 2 | 4 | 12 | 11 |
 | Supply Chain | 43 | 23 | 6 | 1 | 13 |
 | Sales & Services | 35 | 0 | 0 | 19 | 16 |
@@ -15,7 +15,7 @@ The owner's list (26 December 2026), taken from the menus of another Lebanese ER
 | Project Mgmt. | 13 | 0 | 0 | 0 | 13 |
 | POS | 29 | 0 | 0 | 22 | 7 |
 | Dashboard | 1 | 0 | 0 | 1 | 0 |
-| **Total** | 208 | 29 | 13 | 70 | 96 |
+| **Total** | 208 | 29 | 14 | 70 | 95 |
 
 Menus often list one page several times (seven stock reports, for example). Erpello will have fewer pages with filters, that answer the same questions.
 
@@ -23,7 +23,7 @@ Menus often list one page several times (seven stock reports, for example). Erpe
 
 | Phase | What | Added by this list |
 |---|---|---|
-| 2, buying | Supplier bills, payments, returns; average cost and stock value; freight and customs in the cost | Units (box, piece, kilo); several barcodes for one item; supplier types and prices |
+| 2, buying | Supplier bills, payments, returns; average cost and stock value; freight and customs in the cost; buying by the box | Goods by weight (kilo); several barcodes for one item; supplier types and prices |
 | 3, selling and POS | As planned | Salespeople and their reports; promotions and offers; serial numbers; customer addresses; loyalty points; debit notes; printed document settings |
 | 4, accounting | As planned, with simple payroll | Cost centres; cheques; fiscal years and year end; report groups; purchase requests and quotations; shipments; consignment |
 | Launch | Sign-up, plans, security review, backups (phases 5 and 6 of the plan) | |
@@ -49,7 +49,7 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 
 | Setup | Where it stands | In Erpello |
 |---|---|---|
-| UM. | **New**, phase 2 | Units: piece, box of 12, kilo |
+| UM. | Partly | Buying by the box works; kilos come next in phase 2 |
 | Cur. | Phase 3 | USD and LBP with the day's rate |
 | Taxes | Phase 3 |  |
 | Taxes group | **New**, phase 3 |  |

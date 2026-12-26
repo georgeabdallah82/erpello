@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import { companyToday, day, readDay } from '@/lib/batches'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { addLanded, holdLanded, readLanded, removeLanded } from '@/lib/landed-server'
+import { nextShare } from '@/lib/packs'
 import { MAX_AMOUNT, MAX_BILL_LINES, PAYMENT_METHODS, REFUND_METHODS, addDays, returnVat, statement, type BillStatus, type BillView, type StatementRow } from '@/lib/payables'
 import { db } from '@/lib/prisma'
 import { TIMES, lockShelves, moveStock, nextNumber, readQuantity, shelves, unitKey, type Tx } from '@/lib/stock'
@@ -79,8 +80,8 @@ export async function createBill(actorId: string, input: Record<string, unknown>
 export async function billForDelivery(tx: Tx, supplier: { id: string; paymentDays: number }, r: { id: string; purchaseOrderId: string; reference: string | null; goodsTotal: number; vatAmount: number; receivedOn: Date; createdById: string | null }, currency: string) {
   if (!r.goodsTotal) return null
   const bill = await tx.supplierBill.create({ data: { number: await nextNumber(tx, 'supplierBill', 'BILL'), supplierId: supplier.id, source: 'PURCHASE_ORDER', purchaseOrderId: r.purchaseOrderId, receiptId: r.id, reference: r.reference, currency, total: r.goodsTotal + r.vatAmount, vatAmount: r.vatAmount, issuedOn: r.receivedOn, dueOn: readDay(addDays(day(r.receivedOn), supplier.paymentDays))!, createdById: r.createdById } })
-  await tx.$executeRaw`INSERT INTO "SupplierBillLine" ("id", "billId", "description", "productId", "variantId", "quantity", "unitCost", "total")
-    SELECT gen_random_uuid()::text, ${bill.id}, p."name" || COALESCE(' (' || v."name" || ')', ''), l."productId", l."variantId", l."quantity", l."unitCost", l."quantity" * l."unitCost"
+  await tx.$executeRaw`INSERT INTO "SupplierBillLine" ("id", "billId", "description", "productId", "variantId", "quantity", "unitCost", "total", "packName", "packSize")
+    SELECT gen_random_uuid()::text, ${bill.id}, p."name" || COALESCE(' (' || v."name" || ')', ''), l."productId", l."variantId", l."quantity", l."unitCost", l."total", l."packName", l."packSize"
     FROM "PurchaseReceiptLine" l JOIN "Product" p ON p."id" = l."productId" LEFT JOIN "ProductVariant" v ON v."id" = l."variantId" WHERE l."receiptId" = ${r.id}`
   return bill
 }
@@ -168,7 +169,7 @@ export async function returnGoods(actorId: string, billId: string, input: Record
       const l = all.find(x => x.id === id)
       if (!l) throw userError('error.invalid')
       if (quantity > l.left) throw userError('bills.err.left', 409, undefined, { name: l.description, left: l.left })
-      return { billLineId: l.id, description: l.description, productId: l.productId, variantId: l.variantId, unitCost: l.unitCost, quantity, total: quantity * l.unitCost }
+      return { billLineId: l.id, description: l.description, productId: l.productId, variantId: l.variantId, unitCost: l.unitCost, quantity, total: nextShare(l.total, l.quantity - l.left, quantity, l.quantity) }
     })
     const value = lines.reduce((n, l) => n + l.total, 0)
     if (!value) throw userError('bills.err.free')

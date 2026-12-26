@@ -179,6 +179,9 @@ table td:first-child { min-inline-size: 130px; }
 .ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; max-block-size: 260px; overflow-y: auto; }
 .plain { border: 0; margin: 0; padding: 0; }
 .plain legend { padding: 0 0 10px; }
+.inputs select { inline-size: 100%; min-inline-size: 120px; min-block-size: 38px; padding: 6px 10px; border: 1px solid var(--field); border-radius: var(--radius); background-color: var(--white); }
+.pack-count { display: grid; grid-template-columns: auto minmax(0, 120px); gap: 6px 10px; align-items: center; justify-content: end; }
+.packed { white-space: nowrap; }
 .inputs input { inline-size: 100%; min-inline-size: 120px; min-block-size: 38px; padding: 6px 10px; border: 1px solid var(--field); border-radius: var(--radius); background: var(--white); }
 .inputs td, .inputs th { vertical-align: middle; }
 .save-bar { position: sticky; inset-block-end: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 14px 0; background: var(--white); border-block-start: 1px solid var(--line); }

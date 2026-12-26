@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/prisma'
+import { share, type Pack } from '@/lib/packs'
 import { MAX_TOTAL, addItems, goodsTotal, readLines, type Line } from '@/lib/purchase-orders'
 import { TIMES, UNITS, nextNumber, openLocation, readUnit, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
@@ -54,6 +55,14 @@ async function itemCosts(tx: Pick<Tx, '$queryRaw'>, units: Unit[]): Promise<Map<
 // What to suggest when an item is put on an order: the last cost paid, else the product's own, else nothing.
 export async function costOf(unit: Unit): Promise<number | null> {
   return (await lastCosts(db, [unit])).get(unitKey(unit)) ?? (await itemCosts(db, [unit])).get(unitKey(unit)) ?? null
+}
+
+// The same for the page of an order, with the item's packs. Last bought in a pack it still has: that pack, at its price then.
+export async function suggestion(unit: Unit): Promise<{ unitCost: number | null; packs: Pack[]; pack: (Pack & { cost: number }) | null }> {
+  const [unitCost, packs, [last]] = await Promise.all([costOf(unit), db.productPack.findMany({ where: { productId: unit.productId }, select: { name: true, size: true }, orderBy: { size: 'asc' } }),
+    db.purchaseReceiptLine.findMany({ where: unit, include: { orderItem: true }, orderBy: [{ receipt: { receivedOn: 'desc' } }, { receipt: { createdAt: 'desc' } }, { id: 'asc' }], take: 1 })])
+  const pack = last?.packSize ? packs.find(p => p.name === last.packName && p.size === last.packSize) : undefined
+  return { unitCost, packs, pack: pack && last.total ? { ...pack, cost: share(last.orderItem.totalCost, pack.size, last.orderItem.quantityOrdered) } : null }
 }
 
 // One draft for each supplier of the chosen items, delivered to the usual location. Each line says how many the page
