@@ -40,3 +40,14 @@ model StaffRole {
   updatedAt   DateTime @updatedAt
   users       User[]
 }
+
+// The company's own account with the card gateway (lib/gateway-server.ts): one row. password and secret are encrypted.
+model PaymentGateway {
+  id           Int      @id @default(1)
+  merchantId   String
+  merchantName String
+  password     String
+  secret       String?
+  active       Boolean  @default(false)
+  updatedAt    DateTime @default(now()) @updatedAt
+}

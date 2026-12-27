@@ -33,6 +33,10 @@ model SalesOrder {
   endReason    String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @default(now()) @updatedAt
+  // The customer's private link to a quote (lib/links-server.ts), and who answered it there.
+  linkOffAt    DateTime?
+  linkVersion  Int      @default(0)
+  answeredBy   String?
   lines        SalesOrderLine[]
   deliveries   SalesDelivery[]
 
@@ -79,6 +83,8 @@ model SalesDelivery {
   doneAt      DateTime?
   doneById    String?
   problem     String?
+  // What the driver says they took in cash; a payment only once staff receive it.
+  driverCash  Int?
   invoiceId   String?    @unique
   invoice     CustomerInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   clientRef   String     @unique

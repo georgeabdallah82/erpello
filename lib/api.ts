@@ -1,3 +1,4 @@
+import { isLocale, messagesFor, translator } from '@/lib/i18n'
 import { getI18n } from '@/lib/i18n/server'
 import { isUniqueConflict } from '@/lib/error-classify'
 import { isDatabaseTimeout } from '@/lib/db-timeout'
@@ -7,8 +8,9 @@ import { UserError, userError } from '@/lib/user-error'
 export const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } })
 
 // The answer for anything an API route throws, in the person's language.
-export async function errorReply(e: unknown): Promise<Response> {
-  const { t } = await getI18n()
+// `locale`: a private link speaks its customer's language, not the browser's.
+export async function errorReply(e: unknown, locale?: unknown): Promise<Response> {
+  const { t } = isLocale(locale) ? { t: translator(messagesFor(locale)) } : await getI18n()
   if (e instanceof UserError) return reply({ error: t(e.key, e.vars), ...(e.code ? { code: e.code } : {}) }, e.status)
   const message = e instanceof Error ? e.message : ''
   if (message === 'UNAUTHORIZED') return reply({ error: t('error.signIn'), code: 'SIGN_IN' }, 401)

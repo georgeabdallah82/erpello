@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 //
 // - DATA_ENCRYPTION_KEY: the key new values are sealed with (32 characters or more).
 // - DATA_ENCRYPTION_KEY_PREVIOUS: during a key change, the key(s) being retired, comma-separated. Still readable.
-export type SealPurpose = 'two-step' | 'company-database'
+export type SealPurpose = 'two-step' | 'company-database' | 'payment-gateway'
 type Key = { id: string; material: string }
 
 const keyId = (material: string) => createHash('sha256').update(`data-key-id:${material}`).digest('hex').slice(0, 12)

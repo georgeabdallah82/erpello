@@ -520,3 +520,21 @@ a.bar-app:hover { text-decoration: underline; }
 @media (max-width: 700px) { .steps { flex-wrap: nowrap; overflow-x: auto; max-inline-size: 100%; scrollbar-width: none; } .shortcuts { inline-size: 100%; } .shortcuts > * { flex: 1; min-inline-size: 72px; padding: 8px 10px; } .shortcuts strong { font-size: 1rem; } .shortcuts > * > span { font-size: .8rem; } }
 .progress { display: block; inline-size: 72px; block-size: 4px; margin-block-start: 5px; margin-inline-start: auto; } .progress rect { fill: var(--line); } .progress rect + rect { fill: #5b9df5; } [dir='rtl'] .progress { transform: scaleX(-1); }
 [id]:is(section) { scroll-margin-block-start: 72px; }
+
+/* The page a private link opens: the company's document, and what its reader can do with it. */
+.link-page { max-inline-size: 900px; margin-inline: auto; padding: clamp(14px, 4vw, 36px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+.link-page.narrow { max-inline-size: 560px; }
+.link-bar { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.link-bar h1 { font-size: 1.05rem; }
+.link-sum { font-size: 1.7rem; line-height: 1.25; }
+.link-page .sheet { padding: 0; }
+.link-page .paper { color: inherit; font-size: 1rem; padding: clamp(18px, 5vw, 44px); gap: 24px; }
+.link-goods { margin: 0; padding: 0; list-style: none; display: grid; }
+.link-goods li { display: flex; justify-content: space-between; gap: 16px; padding-block: 8px; border-block-start: 1px solid var(--line); }
+.link-goods strong { white-space: nowrap; }
+@media (max-width: 640px) { .link-bar { grid-template-columns: minmax(0, 1fr); } .link-bar .btn { flex: 1 1 40%; } .link-bar .btn-main { flex-basis: 100%; } .link-page .paper header { flex-wrap: wrap; } .link-page .paper header > div:last-child { justify-items: start; } .link-page .paper table { font-size: .82rem; } .link-page .paper :is(th, td) { padding: 8px 4px; } .link-page .paper th { white-space: normal; vertical-align: bottom; font-size: .74rem; } .link-page .paper td:first-child { min-inline-size: 76px; } .link-page .paper .totals { min-inline-size: 0; inline-size: 100%; } }
+@media print {
+  .paper .table-wrap { border: 0; overflow: visible; }
+  .link-page { padding: 0; max-inline-size: none; } .link-page > :not(.sheet) { display: none; } .link-page .sheet { border: 0; box-shadow: none; }
+  .link-page .paper { color: #000; font-size: 10.5pt; padding: 12mm; }
+}

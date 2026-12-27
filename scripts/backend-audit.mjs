@@ -21,6 +21,8 @@ NO_SESSION['app/api/operator/leave/route.ts'] = 'only forgets this browser'
 // The app's own schedule: no person, no company of its own; it goes through forEachCompany.
 const JOB = /^app\/api\/internal\//
 const OPERATOR = /^app\/api\/operator\//
+// Private links: the signed link is the proof, and says which company (lib/company/link.ts).
+const LINK = /^app\/api\/(?:link|pay)\//
 // Signed in is enough: a person's own account, and their own company's files.
 const OWN_ACCOUNT = ['companies', 'profile', 'password', 'backup-codes', 'reauth'].map(n => `app/api/admin/${n}/route.ts`).concat('app/api/files/[...path]/route.ts')
 
@@ -32,6 +34,9 @@ export function auditRoute(path, text) {
     const method = part.match(/^export (?:const|async function|function) (\w+)/)[1], changes = !['GET', 'HEAD'].includes(method), at = `${path} ${method}`
     if (JOB.test(path)) {
       if (!/await requireJob\(/.test(part)) found.push(`${at}: does not check the job's pass`)
+    } else if (LINK.test(path)) {
+      if (!/await throughLink\(/.test(part)) found.push(`${at}: does not go through the signed link`)
+      if (changes && !/\baudit\(|\bsettlePayment\(/.test(part)) found.push(`${at}: changes data without audit()`)
     } else if (OPERATOR.test(path) && !NO_SESSION[path]) {
       if (!/await requireOperator\(/.test(part)) found.push(`${at}: does not check for an operator`)
       if (changes && !/\boperatorLog\(/.test(part)) found.push(`${at}: changes data without operatorLog()`)
@@ -47,6 +52,7 @@ export function auditRoute(path, text) {
   // The operator's pages never open a company's records themselves (they go in, and are then under every rule of a company's page), and no company's page asks for an operator.
   if (OPERATOR.test(path) && /@\/lib\/(?:prisma|audit|auth)'/.test(text)) found.push(`${path}: opens a company's own data`)
   if (!OPERATOR.test(path) && /\b(?:requireOperator|setCompanyStatus|setCompanyModules|createCompany|ownerLink|openAsOperator)\(/.test(text)) found.push(`${path}: uses what only the operator may`)
+  if (!LINK.test(path) && /\bthroughLink\(/.test(text)) found.push(`${path}: opens a company by a link, where people are signed in`)
   if (!JOB.test(path) && /\bforEachCompany\(|\bactiveCompanies\(/.test(text)) found.push(`${path}: works through every company outside a scheduled job`)
   // The company comes from the session, never from the browser.
   if (/\b(?:body|query|params|searchParams|headers)\b[^\n]{0,40}\b(?:companyId|company_id|tenant)\b/i.test(text)) found.push(`${path}: reads a company from the request`)

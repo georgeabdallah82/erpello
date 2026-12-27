@@ -155,27 +155,35 @@ export async function holdAgain(id: string) {
   }, TIMES)
 }
 // Not going to happen, or not the rest of it. What was delivered stays delivered and owed.
-export async function endOrder(actorId: string, kind: OrderKind, id: string, raw: unknown, declined = false) {
-  const endReason = declined ? optional(raw, 200) : reasonOf(raw)
+export async function endOrder(actorId: string | null, kind: OrderKind, id: string, raw: unknown, declined = false, seen?: Seen) {
+  const endReason = declined ? optional(raw, 200) : reasonOf(raw), today = seen ? await companyToday() : ''
   return db.$transaction(async tx => {
     const { order } = await holdOrder(tx, id, kind)
     if (!['DRAFT', 'OPEN'].includes(order.status)) throw userError('orders.err.ended', 409)
+    if (seen) stillStands(order, seen, today)
     if ((await outOf(tx, id)).size) throw userError('orders.err.onTheWay', 409)
     await letGo(tx, order)
     const status = declined && kind === 'QUOTE' ? 'DECLINED' : order.lines.some(l => l.delivered > 0) ? 'CLOSED' : 'CANCELLED'
-    await tx.salesOrder.update({ where: { id }, data: { status, endedAt: new Date(), endedById: actorId, endReason, version: { increment: 1 } } })
+    await tx.salesOrder.update({ where: { id }, data: { status, endedAt: new Date(), endedById: actorId, endReason, answeredBy: seen?.by, version: { increment: 1 } } })
     return { ...order, status }
   }, TIMES)
 }
 // The customer said yes: an order at the quoted prices, as a draft to look over. The quote stays as it was sent.
-export async function acceptQuote(actorId: string, id: string) {
+// A customer's answer, from the quote's link: only to the quote they were looking at, while it holds.
+type Seen = { version: unknown; by: string }
+function stillStands(quote: { version: number; wantedOn: Date | null }, seen: Seen, today: string) {
+  if (quote.version !== seen.version) throw userError('link.err.changed', 409)
+  if (quote.wantedOn && day(quote.wantedOn) < today) throw userError('link.err.expired', 409)
+}
+export async function acceptQuote(actorId: string | null, id: string, seen?: Seen) {
   const today = readDay(await companyToday())!
   return db.$transaction(async tx => {
     const { order: quote } = await holdOrder(tx, id, 'QUOTE'), made = await tx.salesOrder.findUnique({ where: { quoteId: id } })
     if (made) return { quote, order: made, again: true }
     if (quote.status !== 'OPEN') throw userError('orders.err.ended', 409)
-    const { id: _id, kind: _kind, number: _number, lines, wantedOn: _until, createdAt: _at, updatedAt: _then, ...same } = quote
-    await tx.salesOrder.update({ where: { id }, data: { status: 'ACCEPTED', endedAt: new Date(), endedById: actorId } })
+    if (seen) stillStands(quote, seen, day(today))
+    const { id: _id, kind: _kind, number: _number, lines, wantedOn: _until, createdAt: _at, updatedAt: _then, linkOffAt: _off, linkVersion: _link, answeredBy: _by, ...same } = quote
+    await tx.salesOrder.update({ where: { id }, data: { status: 'ACCEPTED', endedAt: new Date(), endedById: actorId, answeredBy: seen?.by } })
     const order = await tx.salesOrder.create({ data: { ...same, kind: 'ORDER', status: 'DRAFT', number: await nextNumber(tx, 'salesOrder', 'SO'), quoteId: id, orderedOn: today, version: 1, clientRef: `quote:${id}`, createdById: actorId, lines: { create: lines.map(({ id: _l, orderId: _o, ...l }) => l) } } })
     return { quote, order, again: false }
   }, TIMES)
@@ -222,7 +230,7 @@ function worthOf(order: { vatIncluded: boolean }, parts: { line: Line; quantity:
   return { lines, ...addLines(lines, order.vatIncluded) }
 }
 // With the customer: the goods leave stock and the invoice is made, in one save. The order is held already.
-async function arrive(tx: Tx, actorId: string, customer: { id: string; days: number }, id: string, on: Date, paid: ReturnType<typeof readMoney> | null) {
+async function arrive(tx: Tx, actorId: string | null, customer: { id: string; days: number }, id: string, on: Date, paid: ReturnType<typeof readMoney> | null, driverCash?: number) {
   await openMonth(tx, on)
   const d = await tx.salesDelivery.findUniqueOrThrow({ where: { id }, include: { lines: { include: { orderLine: true }, orderBy: { orderLine: { position: 'asc' } } } } }), order = await fresh(tx, d.orderId)
   const { lines, total, vat } = worthOf(order, d.lines.map(l => ({ line: l.orderLine, quantity: l.quantity })))
@@ -233,7 +241,7 @@ async function arrive(tx: Tx, actorId: string, customer: { id: string; days: num
   await setAside(tx, d.lines.flatMap(l => (at.has(l.orderLineId) ? [{ line: l.orderLineId, shelf: at.get(l.orderLineId)!.id, delta: -Math.min(l.quantity, l.orderLine.reserved) }] : [])))
   for (const l of d.lines) await tx.salesOrderLine.update({ where: { id: l.orderLineId }, data: { delivered: { increment: l.quantity } } })
   const invoice = await insertInvoice(tx, actorId, customer, { currency: order.currency, vatBps: order.vatBps, vatIncluded: order.vatIncluded, total, vat, lines, goods, locationId: order.locationId, issuedOn: on, dueOn: null, lbpRate: await rateNow(tx), reference: order.reference, notes: order.notes, clientRef: `delivery:${id}`, paid })
-  await tx.salesDelivery.update({ where: { id }, data: { status: 'DELIVERED', doneAt: new Date(), doneById: actorId, invoiceId: invoice.id } })
+  await tx.salesDelivery.update({ where: { id }, data: { status: 'DELIVERED', doneAt: new Date(), doneById: actorId, invoiceId: invoice.id, driverCash } })
   if ((await fresh(tx, d.orderId)).lines.every(l => l.delivered >= l.quantity)) await tx.salesOrder.update({ where: { id: d.orderId }, data: { status: 'DONE', endedAt: new Date(), endedById: actorId } })
   return invoice
 }
@@ -246,22 +254,27 @@ async function heldDelivery(tx: Tx, id: string) {
   const held = await holdOrder(tx, found.orderId, 'ORDER')
   return { ...held, delivery: await tx.salesDelivery.findUniqueOrThrow({ where: { id } }) }
 }
-export async function deliveryArrived(actorId: string, id: string, input: Record<string, unknown>) {
+// `driver`: from a driver's own link. Only what they are carrying, and the cash they took is a note until staff receive it.
+type ByDriver = { id: string; cash: number }
+const theirs = (delivery: { driverId: string | null }, driver?: ByDriver['id']) => { if (driver && delivery.driverId !== driver) throw userError('deliveries.err.gone', 404) }
+export async function deliveryArrived(actorId: string | null, id: string, input: Record<string, unknown>, driver?: ByDriver) {
   const today = await companyToday(), on = readDay(input.on) ?? readDay(today)!, paid = input.paid ? readMoney(input.paid as Record<string, unknown>) : null
   if (day(on) > today) throw userError('bills.err.future')
   return db.$transaction(async tx => {
     const { delivery, customer } = await heldDelivery(tx, id)
+    theirs(delivery, driver?.id)
     if (delivery.status === 'DELIVERED') return { delivery, invoice: await tx.customerInvoice.findUniqueOrThrow({ where: { id: delivery.invoiceId! } }), again: true }
     if (delivery.status !== 'OUT') throw userError('deliveries.err.ended', 409)
     if (on < delivery.leftOn) throw userError('deliveries.err.early')
-    return { delivery, invoice: await arrive(tx, actorId, customer, id, on, paid), again: false }
+    return { delivery, invoice: await arrive(tx, actorId, customer, id, on, paid, driver?.cash || undefined), again: false }
   }, TIMES)
 }
 // It came back: the goods stay set aside for the order, to be sent again.
-export async function deliveryBack(actorId: string, id: string, raw: unknown) {
+export async function deliveryBack(actorId: string | null, id: string, raw: unknown, driver?: string) {
   const problem = reasonOf(raw)
   return db.$transaction(async tx => {
     const { delivery } = await heldDelivery(tx, id)
+    theirs(delivery, driver)
     if (delivery.status !== 'OUT') throw userError('deliveries.err.ended', 409)
     return tx.salesDelivery.update({ where: { id }, data: { status: 'BACK', doneAt: new Date(), doneById: actorId, problem } })
   }, TIMES)
@@ -320,6 +333,7 @@ export async function deliveryList(input: { q: string; view: DeliveryView; drive
   const rows: DeliveryRow[] = found.map(d => ({ id: d.id, number: d.number, status: d.status as DeliveryStatus, leftOn: d.leftOn, orderId: d.orderId, order: d.order.number, customer: d.order.customer.name, phone: d.order.customer.phone, address: d.address, note: d.note, driverId: d.driverId, driver: d.driver?.name ?? null, invoiceId: d.invoiceId, invoice: d.invoice?.number ?? null, total: d.invoice?.total ?? worthOf(d.order, d.lines.map(l => ({ line: l.orderLine, quantity: l.quantity }))).total }))
   return { rows, total, page, pages }
 }
+export const deliveryWorth = (order: { vatIncluded: boolean }, lines: { orderLine: Line; quantity: number }[]) => worthOf(order, lines.map(l => ({ line: l.orderLine, quantity: l.quantity }))).total
 export async function deliveryPage(id: string) {
   const d = await db.salesDelivery.findUnique({ where: { id }, include: { driver: true, invoice: { select: { id: true, number: true, total: true } }, lines: { include: { orderLine: true }, orderBy: { orderLine: { position: 'asc' } } }, order: { include: { customer: { include: { addresses: { where: { isDefault: true }, take: 1 } } }, location: { select: { name: true } } } } } })
   return d && { ...d, status: d.status as DeliveryStatus, total: d.invoice?.total ?? worthOf(d.order, d.lines.map(l => ({ line: l.orderLine, quantity: l.quantity }))).total }

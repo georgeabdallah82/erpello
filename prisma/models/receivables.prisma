@@ -86,7 +86,9 @@ model InvoicePayment {
   provider         String
   amount           Int
   currency         String
-  // pending, paid, failed, review
+  // The gateway account it was made with.
+  merchantId       String          @default("")
+  // pending, paid, failed, review, test
   status           String          @default("pending")
   sessionId        String?
   successIndicator String?

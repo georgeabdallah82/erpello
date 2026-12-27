@@ -11,3 +11,8 @@ export function clientIp(headers: HeaderReader) {
     'unknown'
   )
 }
+// The address people have open, to send them back to.
+export function originOf(req: Request) {
+  const host = req.headers.get('host') ?? new URL(req.url).host
+  return `${/^(localhost|127\.0\.0\.1)(:|$)/.test(host) ? 'http' : 'https'}://${host}`
+}

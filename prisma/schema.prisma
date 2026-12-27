@@ -730,6 +730,8 @@ model Driver {
   updatedAt DateTime @updatedAt
   orders    Order[]
   deliveries SalesDelivery[]
+  linkOffAt   DateTime?
+  linkVersion Int      @default(0)
 }
 
 // The store's own running costs for Reports > Profit (lib/expenses.ts): rent, salaries,

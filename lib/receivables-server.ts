@@ -96,7 +96,7 @@ export function readMoney(input: Record<string, unknown>) {
   if (!Number.isInteger(rate) || rate < MIN_RATE || rate > MAX_RATE) throw userError('receive.err.rate')
   return { method, amount: cents(centsOf(lbp, rate)), lbp, rate }
 }
-const writePayment = async (tx: Tx, actorId: string, p: { userId: string; invoiceId: string | null; onDay: Date; currency: string; clientRef: string; shiftId?: string | null; reference?: unknown; note?: unknown } & ReturnType<typeof readMoney>) =>
+export const writePayment = async (tx: Tx, actorId: string | null, p: { userId: string; invoiceId: string | null; onDay: Date; currency: string; clientRef: string; shiftId?: string | null; reference?: unknown; note?: unknown } & ReturnType<typeof readMoney>) =>
   tx.customerAccountEntry.create({ data: { type: 'PAYMENT', number: await nextNumber(tx, 'customerPayment', 'RCT'), userId: p.userId, invoiceId: p.invoiceId, amount: -p.amount, currency: p.currency, method: p.method, lbp: p.lbp, rate: p.rate, shiftId: p.shiftId, onDay: p.onDay, reference: optional(p.reference, 60), note: optional(p.note, 500), actorId, clientRef: p.clientRef } })
 export const invoiceRef = (id: string) => `invoice:${id}`, creditRef = (id: string) => `creditnote:${id}`
 export const together = (rows: (Unit & { measure: string; quantity: number })[]) => {
@@ -130,7 +130,7 @@ export function withinLimit(customer: { name: string; limit: number }, after: nu
 }
 // The invoice itself, the goods it takes and what the customer owes for it. The customer is held already.
 type Made = { currency: string; vatBps: number; vatIncluded: boolean; total: number; vat: number; lines: { position: number; description: string; productId: string | null; variantId: string | null; packName: string | null; packSize: number | null; measure: string; quantity: number; unitPrice: number; discountBps: number; vatBps: number; vatAmount: number; total: number }[]; goods: (Unit & { measure: string; quantity: number })[]; locationId: unknown; issuedOn: Date; dueOn: Date | null; lbpRate: number | null; reference: string | null; notes: string | null; clientRef: string; paid: ReturnType<typeof readMoney> | null }
-export async function insertInvoice(tx: Tx, actorId: string, customer: { id: string; days: number }, x: Made) {
+export async function insertInvoice(tx: Tx, actorId: string | null, customer: { id: string; days: number }, x: Made) {
   const { total, currency, issuedOn, paid } = x, id = crypto.randomUUID(), units = together(x.goods), locationId = units.length ? (await openLocation(tx, x.locationId)).id : null
   if (locationId) {
     const shelf = await shelves(tx, locationId, units)
@@ -331,6 +331,11 @@ export async function invoicePage(id: string) {
 export async function paidOf(customerId: string, ids: string[]) {
   const rows = ids.length ? await db.$queryRaw<{ id: string; paid: bigint }[]>`SELECT p."invoiceId" AS id, p.paid FROM ${PAID(customerId)} p WHERE p."invoiceId" IN (${Prisma.join(ids)})` : []
   return new Map(rows.map(r => [r.id, Number(r.paid)]))
+}
+// What is still to pay on one invoice. The customer is held already.
+export async function openOf(tx: Tx, invoice: { id: string; userId: string; total: number }) {
+  const [row] = await tx.$queryRaw<{ paid: bigint }[]>`SELECT p.paid FROM ${PAID(invoice.userId)} p WHERE p."invoiceId" = ${invoice.id}`
+  return invoice.total - Number(row?.paid ?? 0)
 }
 // Every customer who owes, or paid ahead, and how late it is.
 export type Owing = { id: string; name: string; phone: string | null; phoneKey: string | null; owed: number; notDue: number; d30: number; d60: number; d90: number; older: number; ahead: number; nextDue: Date | null }

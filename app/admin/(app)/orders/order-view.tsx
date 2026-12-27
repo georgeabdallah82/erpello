@@ -1,7 +1,10 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Denied } from '@/components/denied'
-import { Paper, sayTo } from '@/components/paper'
+import { LinkButton } from '@/components/link-button'
+import { sayTo } from '@/components/paper'
+import { OrderPaper } from '@/components/papers'
+import { linkOf } from '@/lib/links-server'
 import { PrintSheet } from '@/components/print-sheet'
 import { Progress, RecordPage } from '@/components/record'
 import { day } from '@/lib/batches'
@@ -27,8 +30,9 @@ export async function OrderView({ kind, id }: { kind: OrderKind; id: string }) {
   const say = await getI18n(), { t, locale } = say, quote = kind === 'QUOTE', x = await orderPage(kind, id)
   if (!x) notFound()
   const { order, lines, state, late, today } = x, customer = order.customer, live = ['DRAFT', 'OPEN'].includes(order.status), canEdit = hasPermission(user, 'orders.manage') && live, canSend = hasPermission(user, 'fulfillments.manage'), money = hasPermission(user, 'receivables.manage'), seesInvoices = hasPermission(user, 'receivables.view'), seesDeliveries = hasPermission(user, 'fulfillments.view')
-  const away = lines.some(l => l.away), some = lines.some(l => l.delivered), short = lines.some(l => l.short), toGo = order.status === 'OPEN' && lines.some(l => l.left > 0), vat = order.vatAmount > 0, theirs = sayTo(customer), amount = (n: number) => formatMoney(n, locale), base = quote ? '/admin/quotes' : '/admin/orders'
+  const away = lines.some(l => l.away), some = lines.some(l => l.delivered), short = lines.some(l => l.short), toGo = order.status === 'OPEN' && lines.some(l => l.left > 0), vat = order.vatAmount > 0, amount = (n: number) => formatMoney(n, locale), base = quote ? '/admin/quotes' : '/admin/orders'
   const [company, drivers, rate] = await Promise.all([getCompanyProfile(), canSend && !quote ? driverList() : [], canSend && !quote ? lastRate() : null]), count = (l: typeof lines[number], n: number) => (n ? <bdi>{l.packSize && n % l.packSize === 0 ? packText(n, l, t) : qty(t, n, l.measure)}</bdi> : '–')
+  const theirs = sayTo(customer), link = quote && hasPermission(user, 'orders.manage') && state !== 'CANCELLED' ? await linkOf('quote', id) : null
   const track = !quote && order.status !== 'DRAFT' && order.status !== 'CANCELLED'
   const invoices = order.deliveries.flatMap(d => (d.invoice && d.status === 'DELIVERED' ? [d.invoice] : [])), billed = invoices.reduce((n, i) => n + i.total, 0), paid = seesInvoices ? [...(await paidOf(customer.id, invoices.map(i => i.id))).values()].reduce((n, p) => n + p, 0) : 0
   const settled = invoices.length > 0 && paid >= billed, at = (s: OrderState) => t(`orders.state.${s}`)
@@ -39,10 +43,11 @@ export async function OrderView({ kind, id }: { kind: OrderKind; id: string }) {
   const sub = <>{hasPermission(user, 'customers.view') ? <Link href={`/admin/customers/${customer.id}`}><bdi>{customer.name}</bdi></Link> : <bdi>{customer.name}</bdi>}</>
   const actions = <>{!quote && toGo && canSend && <SendButton orderId={order.id} vatIncluded={order.vatIncluded} address={order.address ?? ''} drivers={drivers.filter(d => d.active)} today={today} rate={rate} takesMoney={money} lines={lines.map(l => ({ id: l.id, description: l.description, measure: l.measure, packName: l.packName, packSize: l.packSize, quantity: l.quantity, delivered: l.delivered, left: l.left, held: Math.min(l.held, l.left), total: l.total, vatAmount: l.vatAmount }))} />}
       {canEdit && <>{order.status === 'DRAFT' && <OrderButton id={order.id} action="confirm" overLimit={money} main />}{quote && <><OrderButton id={order.id} action="accept" main /><EndButton id={order.id} kind={kind} decline /></>}{!away && <Link className="btn" href={`${base}/${order.id}/edit`}>{t('common.edit')}</Link>}</>}
-      {state !== 'CANCELLED' && <PrintSheet><Paper company={company} customer={customer} say={theirs} title={theirs.t(quote ? 'quotes.quote' : 'orders.confirmation')} number={order.number} days={[[theirs.t(quote ? 'quotes.date' : 'orders.date'), order.orderedOn], ...(order.wantedOn ? [[theirs.t(quote ? 'quotes.until' : 'orders.wanted'), order.wantedOn] as [string, Date]] : []), ...(order.reference ? [[theirs.t('invoices.reference'), order.reference] as [string, string]] : [])]} note={company.invoiceNote}>
-        {order.address && !quote && <p>{theirs.t('orders.address')}: <bdi>{order.address}</bdi></p>}<Lines lines={order.lines} say={theirs} vat={vat} />{vat && <p>{theirs.t(order.vatIncluded ? 'invoices.withVat' : 'invoices.plusVat')}</p>}<Totals total={order.total} vat={order.vatAmount} vatBps={order.vatBps} rate={null} say={theirs} />{order.notes && <p><bdi>{order.notes}</bdi></p>}</Paper></PrintSheet>}
+      {state !== 'CANCELLED' && <PrintSheet><OrderPaper company={company} order={order} /></PrintSheet>}
+      {link && <LinkButton link={link} message={theirs.t('share.msg.quote', { name: customer.name, number: order.number, amount: formatMoney(order.total, theirs.locale), company: company.name })} whatsapp={customer.phoneKey ?? ''} />}
       {canEdit && !away && <EndButton id={order.id} kind={kind} rest={some} />}</>
   return <RecordPage title={name} sub={sub} actions={actions} steps={steps} about={about} shortcuts={[order.quote && { label: t('orders.fromQuote'), value: <span className="ltr">{order.quote.number}</span>, href: `/admin/quotes/${order.quote.id}` }, order.order && { label: t('orders.order'), value: <span className="ltr">{order.order.number}</span>, href: `/admin/orders/${order.order.id}` }, track && { label: t('page.deliveries'), value: order.deliveries.length, href: '#deliveries' }, track && seesInvoices && { label: t('page.invoices'), value: invoices.length, href: invoices.length === 1 ? `/admin/invoices/${invoices[0].id}` : '#deliveries' }, track && seesInvoices && { label: t('bills.paid'), value: amount(paid) }, { label: t('purchases.total'), value: amount(order.total) }]}>
+    {order.answeredBy && <p className="note">{t(order.status === 'DECLINED' ? 'quotes.declinedBy' : 'quotes.acceptedBy', { name: order.answeredBy })}</p>}
     {order.endReason && <p className="note">{t('orders.ended', { reason: order.endReason })}</p>}
     {state === 'EXPIRED' && <p className="note">{t('quotes.expired')}</p>}
     {quote && order.order && <p className="note">{t('quotes.accept.done')} <Link className="ltr" href={`/admin/orders/${order.order.id}`}>{order.order.number}</Link></p>}
