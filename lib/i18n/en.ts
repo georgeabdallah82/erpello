@@ -1187,6 +1187,7 @@ export const en = {
   'till.err.noSale': 'This sale can’t be found.',
   'till.err.return': 'Giving back {amount} needs a manager.',
   'till.err.route': 'Less than that was paid this way. Give it back in cash.',
+  'area.offers': 'Offers',
   'area.pos': 'Point of sale',
   'area.bills': 'Bills',
   'app.note.till': '{n} open',

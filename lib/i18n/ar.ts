@@ -1179,6 +1179,7 @@ export const ar: Record<MessageKey, string> = {
   'till.err.noSale': 'لا يمكن إيجاد عملية البيع هذه.',
   'till.err.return': 'إعادة {amount} تحتاج إلى مدير.',
   'till.err.route': 'دُفع أقل من ذلك بهذه الطريقة. أعد المبلغ نقداً.',
+  'area.offers': 'العروض والولاء',
   'area.pos': 'نقطة البيع',
   'area.bills': 'الفواتير الواردة',
   'app.note.till': 'مفتوح: {n}',
