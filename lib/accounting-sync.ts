@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { billPosting, costPosting, creditNotePosting, customerEntryPosting, delta, deliveryPosting, entryDate, invoicePosting, isBalanced, stockPosting, supplierPaymentPosting, supplierReturnPosting, type EntrySource, type Posting } from '@/lib/accounting'
+import { billPosting, costPosting, creditNotePosting, customerEntryPosting, delta, deliveryPosting, entryDate, invoicePosting, isBalanced, salePosting, saleReturnPosting, stockPosting, supplierPaymentPosting, supplierReturnPosting, tillCashPosting, tillClosePosting, type EntrySource, type Posting } from '@/lib/accounting'
 import { companyToday, day } from '@/lib/batches'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { db } from '@/lib/prisma'
@@ -77,7 +77,19 @@ const findCreditNotes: Finder = async (tx, after) => (await tx.$queryRaw<{ id: s
 const findCustomerMoney: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<{ id: string; number: string | null; customer: string; date: Date; voidedAt: Date | null; amount: number; method: string | null; type: string }[]>`
   SELECT x."id", x."number", c."name" AS customer, x."onDay" AS date, x."voidedAt", x."amount", x."method", x."type" FROM "CustomerAccountEntry" x JOIN "Customer" c ON c."id" = x."userId"
   WHERE x."type" IN ('PAYMENT', 'PAYOUT', 'WRITE_OFF') AND 'cust:' || x."id" > ${after} AND ${due(Prisma.sql`'cust:' || x."id"`)} ORDER BY 'cust:' || x."id" LIMIT ${BATCH}`).map(r => customerEntryPosting({ ...r, date: r.voidedAt ? dayIn(r.voidedAt, timeZone) : day(r.date), voided: !!r.voidedAt }))
-const FINDERS: Finder[] = [findStock, findDeliveries, findBills, findSupplierPayments, findSupplierReturns, findCostChanges, findInvoices, findCreditNotes, findCustomerMoney]
+// The till. None of these ever change, so each is posted once, on the day it happened where the company is.
+const NEW = (prefix: string, after: string) => Prisma.sql`${prefix} || x."id" > ${after} AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = ${prefix} || x."id") ORDER BY ${prefix} || x."id" LIMIT ${BATCH}`
+const MONEY = (column: Prisma.Sql) => Prisma.sql`(SELECT COALESCE(jsonb_agg(jsonb_build_object('method', t."method", 'amount', t."amount")), '[]'::jsonb) FROM "TillPayment" t WHERE t.${column} = x."id")`
+type TillRow = { id: string; number: string; at: Date; total: number; vat: number; stock: number; money: { method: string; amount: number }[] }
+const findSales: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<TillRow[]>`
+  SELECT x."id", x."orderNumber" AS number, x."createdAt" AS at, x."grandTotal" AS total, x."taxTotal" AS vat, ${MOVED(Prisma.sql`'sale:' || x."id"`)} AS stock, ${MONEY(Prisma.sql`"orderId"`)} AS money FROM "Order" x WHERE x."channel" = 'pos' AND ${NEW('sale:', after)}`).map(r => salePosting({ ...r, date: dayIn(r.at, timeZone) }))
+const findSaleReturns: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<(TillRow & { sale: string })[]>`
+  SELECT x."id", x."number", o."orderNumber" AS sale, x."createdAt" AS at, x."refundAmount" AS total, x."vatAmount" AS vat, ${MOVED(Prisma.sql`'salereturn:' || x."id"`)} AS stock, ${MONEY(Prisma.sql`"returnId"`)} AS money FROM "ReturnRequest" x JOIN "Order" o ON o."id" = x."orderId" WHERE x."posShiftId" IS NOT NULL AND ${NEW('salereturn:', after)}`).map(r => saleReturnPosting({ ...r, date: dayIn(r.at, timeZone) }))
+const findTillCash: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<{ id: string; type: string; at: Date; reason: string; value: number }[]>`
+  SELECT x."id", x."type", x."createdAt" AS at, x."reason", x."value" FROM "PosCashMovement" x WHERE x."value" <> 0 AND ${NEW('tillcash:', after)}`).map(r => tillCashPosting({ ...r, date: dayIn(r.at, timeZone) }))
+const findTillCloses: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<{ id: string; number: string; at: Date; difference: number }[]>`
+  SELECT x."id", x."number", x."closedAt" AS at, x."difference" FROM "PosShift" x WHERE x."difference" <> 0 AND ${NEW('tillclose:', after)}`).map(r => tillClosePosting({ ...r, date: dayIn(r.at, timeZone) }))
+const FINDERS: Finder[] = [findStock, findDeliveries, findBills, findSupplierPayments, findSupplierReturns, findCostChanges, findInvoices, findCreditNotes, findCustomerMoney, findSales, findSaleReturns, findTillCash, findTillCloses]
 
 // Held until the transaction ends. Closing a month takes it too.
 export async function lockLedger(tx: Tx) { await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ledger'))` }

@@ -11,7 +11,7 @@ export const ACCOUNT_KEYS = ['cash', 'bank', 'card', 'receivable', 'vat_input', 
 export type AccountKey = typeof ACCOUNT_KEYS[number]
 export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE'
 // What an entry came from. `memo` says which one; the page adds these words in the reader's language.
-export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery', 'bill', 'supplier_payment', 'supplier_return', 'cost_change', 'invoice', 'customer_payment', 'credit_note', 'payout', 'write_off'] as const
+export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery', 'bill', 'supplier_payment', 'supplier_return', 'cost_change', 'invoice', 'customer_payment', 'credit_note', 'payout', 'write_off', 'till_sale', 'till_return', 'till_cash', 'till_close'] as const
 export type EntrySource = typeof ENTRY_SOURCES[number]
 export type Line = { account: AccountKey; debit?: number; credit?: number }
 // A document's wanted lines on its own day. No lines = it should have posted nothing (a voided bill).
@@ -96,6 +96,28 @@ export function creditNotePosting(c: { id: string; number: string; customer: str
 export function customerEntryPosting(e: { id: string; type: string; number: string | null; customer: string; date: string; amount: number; method: string | null; voided: boolean }): Posting {
   const source = e.type === 'PAYMENT' ? 'customer_payment' : e.type === 'PAYOUT' ? 'payout' : 'write_off', other: AccountKey = e.type === 'WRITE_OFF' ? 'bad_debts' : e.method === 'CARD' ? 'card' : moneyAccount(e.method)
   return { documentKey: `cust:${e.id}`, source, date: e.date, memo: named(e.number, e.customer), lines: e.voided ? [] : [...signed('receivable', e.amount), ...signed(other, -e.amount)] }
+}
+
+// ---- The till ----
+// Money through a drawer. A card's is on its way to the bank; what goes on an account is owed.
+const TILL_MONEY = { CASH: 'cash', CASH_LBP: 'cash', CARD: 'card', BANK_TRANSFER: 'bank', ACCOUNT: 'receivable' } as const
+type TillMoney = { method: string; amount: number }[]
+const tillLines = (money: TillMoney) => money.flatMap(m => signed(TILL_MONEY[m.method as keyof typeof TILL_MONEY], m.amount))
+// A sale: paid, earned without its VAT, and the goods out at what they cost.
+export function salePosting(s: { id: string; number: string; date: string; total: number; vat: number; stock: number; money: TillMoney }): Posting {
+  return { documentKey: `sale:${s.id}`, source: 'till_sale', date: s.date, memo: s.number, lines: [...tillLines(s.money), ...signed('sales', s.vat - s.total), ...signed('tax', -s.vat), ...signed('stock', s.stock), ...signed('cogs', -s.stock)] }
+}
+export function saleReturnPosting(r: { id: string; number: string; sale: string; date: string; total: number; vat: number; stock: number; money: TillMoney }): Posting {
+  return { documentKey: `salereturn:${r.id}`, source: 'till_return', date: r.date, memo: named(r.number, r.sale), lines: [...signed('refunds', r.total - r.vat), ...signed('tax', r.vat), ...tillLines(r.money), ...signed('stock', r.stock), ...signed('cogs', -r.stock)] }
+}
+// Cash put in a drawer by the owner, or taken out: for an expense, for the bank, or by the owner. `value`: + in, - out.
+export function tillCashPosting(c: { id: string; type: string; date: string; reason: string; value: number }): Posting {
+  const other: AccountKey = c.type === 'PETTY_CASH' ? 'petty_cash' : c.type === 'DEPOSIT' ? 'bank' : c.type === 'WITHDRAWAL' ? 'drawings' : 'equity'
+  return { documentKey: `tillcash:${c.id}`, source: 'till_cash', date: c.date, memo: c.reason, lines: [...signed('cash', c.value), ...signed(other, -c.value)] }
+}
+// What a drawer was over or short when it was counted, dollars and pounds together.
+export function tillClosePosting(s: { id: string; number: string; date: string; difference: number }): Posting {
+  return { documentKey: `tillclose:${s.id}`, source: 'till_close', date: s.date, memo: s.number, lines: [...signed('cash', s.difference), ...signed('over_short', -s.difference)] }
 }
 
 // ---- Reading ----

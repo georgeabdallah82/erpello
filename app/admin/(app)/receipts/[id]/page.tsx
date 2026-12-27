@@ -15,7 +15,7 @@ import { VoidButton } from '../../bills/actions'
 
 export async function generateMetadata() { return { title: (await getI18n()).t('receive.receipt') } }
 export default async function ReceiptPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await pageUser('receivables.view')
+  const user = await pageUser('receivables.view') ?? await pageUser('pos.sell')
   if (!user) return <Denied />
   const say = await getI18n(), { t, locale } = say, p = await db.customerAccountEntry.findUnique({ where: { id: (await params).id }, include: { invoice: { select: { number: true } }, customer: { include: { addresses: { where: { isDefault: true }, take: 1 } } } } })
   if (!p || p.type !== 'PAYMENT') notFound()

@@ -12,6 +12,7 @@ describe('what a client has bought', () => {
     const none = pages([]); for (const p of ['/admin/stock', '/admin/transfers', '/admin/labels', '/admin/locations', '/admin/purchase-orders', '/admin/suppliers', '/admin/reorder']) assert.ok(!none.includes(p), p)
     for (const p of ['/admin', '/admin/products', '/admin/categories', '/admin/users', '/admin/settings']) assert.ok(none.includes(p), p)
     assert.ok(pages(['stock']).includes('/admin/stock')); assert.ok(!pages(['stock']).includes('/admin/suppliers'))
+    assert.ok(!pages(['stock', 'selling']).includes('/admin/till')); assert.ok(pages(['stock', 'selling', 'till']).includes('/admin/till/setup')); assert.deepEqual(toggleModule([], 'till', true), ['stock', 'selling', 'till'])
     for (const p of ['/admin/customers', '/admin/price-lists']) { assert.ok(!pages(['stock', 'buying', 'accounting']).includes(p), p); assert.ok(pages(['selling']).includes(p), p) }
   })
   it('no permission is in two modules, and people and settings are in none', () => {

@@ -40,7 +40,13 @@ export const MENU: MenuArea[] = [
     ] },
   ] },
   { id: 'sell', label: 'area.sell', icon: 'sell', groups: [
-    { items: [
+    { label: 'group.till', items: [
+      { href: '/admin/till', label: 'page.till', permission: 'pos.sell', icon: 'till' },
+      { href: '/admin/till/sales', label: 'page.tillSales', permission: 'pos.sell', icon: 'tillSales' },
+      { href: '/admin/till/shifts', label: 'page.tillShifts', permission: 'pos.sell', icon: 'tillShifts' },
+      { href: '/admin/till/setup', label: 'page.tillSetup', permission: 'pos.approve', icon: 'tillSetup' },
+    ] },
+    { label: 'group.customers', items: [
       { href: '/admin/invoices', label: 'page.invoices', permission: 'receivables.view', icon: 'invoices', also: ['/admin/credit-notes', '/admin/receipts'] },
       { href: '/admin/receivables', label: 'page.receivables', permission: 'receivables.view', icon: 'receivables' },
       { href: '/admin/customers', label: 'page.customers', permission: 'customers.view', icon: 'customers' },

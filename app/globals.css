@@ -273,7 +273,7 @@ dialog h2 { font-size: 1.4rem; }
 .label-preview .label { flex: none; border: 1px solid var(--line); }
 .label-print, .print-sheet { display: none; }
 @media print {
-  body:has(> .label-print) > :not(.label-print), body:has(> .print-sheet) > :not(.print-sheet) { display: none !important; }
+  body:has(> .label-print) > :not(.label-print), body:has(> .print-sheet) > :not(.print-sheet), body:has(> .only) > :not(.only) { display: none !important; }
   html:has(.label-print), body:has(> .label-print), html:has(.print-sheet), body:has(> .print-sheet) { margin: 0; padding: 0; background: #fff; min-block-size: 0; }
   .label-print, .print-sheet { display: block; }
   .label-page { display: grid; break-after: page; }
@@ -314,3 +314,31 @@ legend { padding: 0; margin-block-end: 8px; font-weight: 600; }
 .aging th, .aging td { padding-inline: 10px; }
 .aging td { white-space: nowrap; }
 td .ltr { white-space: nowrap; }
+
+/* The till: things to sell, and beside them the sale. */
+.till { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+.till-items, .till-cart ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.till-items { gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.till-items button { inline-size: 100%; block-size: 100%; min-block-size: 92px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; text-align: start; padding: 12px; border: 1px solid var(--line); border-radius: var(--round); background: #fff; font: inherit; color: inherit; cursor: pointer; }
+.till-items button:hover { background: var(--ice); }
+.till-items button > span { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.till-items strong { font-weight: 600; overflow-wrap: anywhere; }
+.till-cart { position: sticky; inset-block-start: 16px; display: grid; gap: 14px; }
+.till-cart li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-block: 8px; border-block-end: 1px solid var(--line); }
+.till-line { flex: 1; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; text-align: start; border: 0; background: none; padding: 4px; font: inherit; color: inherit; cursor: pointer; }
+.till-line small { grid-column: 1 / -1; }
+.till-count { display: flex; align-items: center; gap: 6px; }
+.till-count > span { min-inline-size: 28px; text-align: center; }
+.till-cart .totals { inline-size: 100%; }
+.till-pay { inline-size: 100%; font-size: 1.15rem; padding-block: 14px; }
+.till-left { font-size: 1.25rem; }
+@media (max-width: 1000px) { .till { grid-template-columns: 1fr; } .till-cart { position: static; } }
+.receipt { inline-size: 72mm; max-inline-size: 100%; margin: 0 auto; font-size: 12px; line-height: 1.4; color: #000; }
+.receipt header { display: grid; justify-items: center; text-align: center; }
+.receipt header img { max-block-size: 18mm; max-inline-size: 50mm; object-fit: contain; margin-block-end: 6px; }
+.receipt-title { margin-block-start: 8px; }
+.receipt dl, .receipt ul { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-block-start: 1px dashed #000; }
+.receipt dl > div, .receipt li > div { display: flex; justify-content: space-between; gap: 10px; }
+.receipt dd { margin: 0; text-align: end; }
+.receipt li { padding-block: 2px; }
+.receipt p { text-align: center; margin: 10px 0 0; white-space: pre-line; }

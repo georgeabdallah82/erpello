@@ -1,0 +1,75 @@
+import { nextShare, share, type Pack } from '@/lib/packs'
+import { MAX_LBP, lineAmounts } from '@/lib/receivables'
+import { userError } from '@/lib/user-error'
+import { addLines, vatOf } from '@/lib/vat'
+
+// The till's arithmetic, the same on the screen and on the server, so what the cashier sees is what is recorded. No database
+// here. Dollars are whole cents, pounds are whole pounds. See docs/decisions/021-till.md.
+export const TENDERS = ['CASH', 'CASH_LBP', 'CARD', 'BANK_TRANSFER', 'ACCOUNT'] as const
+export type Tender = typeof TENDERS[number]
+export const MOVEMENTS = ['CASH_IN', 'PETTY_CASH', 'DEPOSIT', 'WITHDRAWAL'] as const
+export type Movement = typeof MOVEMENTS[number]
+export const CHANGE = ['BOTH', 'USD', 'LBP'] as const
+export type Change = typeof CHANGE[number]
+export const MAX_SALE_LINES = 100
+
+// ---- What a sale comes to ----
+export type SaleLine = { quantity: number; unitPrice: number; listPrice: number; pack: Pack | null; measure: string; vatBps: number }
+export type Off = { percent?: number | null; amount?: number | null } | null
+// A discount on the whole sale is shared over its lines, so each line's VAT is right and a returned item is worth what was
+// paid for it. `given`: everything given away, by the discount and by prices lowered by hand; `list`: what it should have been.
+export function priceSale(lines: SaleLine[], off: Off, included: boolean) {
+  const at = (l: SaleLine, unitPrice: number) => lineAmounts({ ...l, unitPrice, discountBps: 0, vatBps: 0 }, included).total
+  const full = lines.map(l => at(l, l.unitPrice)), subtotal = full.reduce((a, b) => a + b, 0), list = lines.reduce((n, l) => n + at(l, l.listPrice), 0)
+  const discount = Math.min(subtotal, off?.percent ? share(subtotal, Math.round(off.percent * 100), 10_000) : off?.amount ?? 0)
+  let before = 0
+  const priced = lines.map((l, i) => { const cut = nextShare(discount, before, full[i], subtotal), total = full[i] - cut; before += full[i]; return { discount: cut, total, vatAmount: vatOf(total, l.vatBps, included) } })
+  return { lines: priced, subtotal, discount, list, given: list - subtotal + discount, ...addLines(priced, included) }
+}
+
+// ---- Pounds ----
+// Counted down to the cent when they come in, and down to the smallest note when they go out; a total to pay is rounded up.
+export const poundsIn = (lbp: number, rate: number) => Math.floor(lbp * 100 / rate)
+export const poundsOut = (cents: number, rate: number, step: number) => Math.floor(cents * rate / 100 / step) * step
+export const poundsDue = (cents: number, rate: number, step: number) => Math.ceil(cents * rate / 100 / step) * step
+
+export type Row = { method: Tender; amount: number; lbp: number | null }
+export type Paid = Partial<Record<Tender, number | null>>
+export type Settled = { rows: Row[]; left: number; change: { usd: number; lbp: number } | null }
+// How a sale is paid. Card, transfer and account are taken as they are. Cash in dollars and pounds may be more: the rest is the
+// change, in dollars, in pounds, or whole dollars with the cents in pounds (BOTH). Rows always add up to the total. `left`: still to pay.
+export function settle(total: number, paid: Paid, opts: { rate: number | null; step: number; change: Change }): Settled {
+  const n = (m: Tender) => { const v = paid[m] ?? 0; if (!Number.isSafeInteger(v) || v < 0 || v > (m === 'CASH_LBP' ? MAX_LBP : 100_000_000)) throw userError('bills.err.amount'); return v }
+  const usd = n('CASH'), lbp = n('CASH_LBP'), exact = (['CARD', 'BANK_TRANSFER', 'ACCOUNT'] as const).map(m => [m, n(m)] as const), rate = opts.rate
+  if (lbp && !rate) throw userError('till.err.noRate', 409)
+  const taken = exact.reduce((a, [, v]) => a + v, 0)
+  if (taken > total) throw userError('till.err.over')
+  const owed = total - taken, worth = lbp ? poundsIn(lbp, rate!) : 0
+  // Up to half a note short in pounds is let go, as a cashier would.
+  const slack = lbp ? Math.ceil(opts.step * 50 / rate!) : 0, short = owed - usd - worth, left = short > slack ? short : 0
+  const rows: Row[] = [...(usd ? [{ method: 'CASH' as const, amount: usd, lbp: null }] : []), ...(lbp ? [{ method: 'CASH_LBP' as const, amount: worth + (left ? 0 : Math.max(0, short)), lbp }] : []), ...exact.filter(([, v]) => v).map(([method, amount]) => ({ method, amount, lbp: null }))]
+  const over = left ? 0 : Math.max(0, -short)
+  if (!over) return { rows: rows.filter(r => r.amount), left, change: null }
+  const dollars = !rate || opts.change === 'USD' ? over : opts.change === 'LBP' ? 0 : Math.floor(over / 100) * 100, rest = over - dollars, pounds = rest ? poundsOut(rest, rate!, opts.step) : 0
+  if (dollars) rows.push({ method: 'CASH', amount: -dollars, lbp: null })
+  if (rest) rows.push({ method: 'CASH_LBP', amount: -rest, lbp: -pounds })
+  return { rows: rows.filter(r => r.amount), left: 0, change: { usd: dollars, lbp: pounds } }
+}
+
+// ---- Taking back ----
+// What `count` more of a line are worth after `before` of them, with their VAT. The parts always make up the line.
+export function backWorth(l: { quantity: number; totalPrice: number; vatAmount: number }, before: number, count: number) {
+  return { total: nextShare(l.totalPrice, before, count, l.quantity), vatAmount: nextShare(l.vatAmount, before, count, l.quantity) }
+}
+// How a return is given back. Money goes back only as far as money was paid; the rest goes back on the customer's account.
+// By card or transfer no more than came in that way.
+export function giveBack(value: number, method: Tender, moved: { method: string; amount: number }[], opts: { rate: number | null; step: number }): Row[] {
+  const sum = (keep: (m: string) => boolean) => moved.filter(p => keep(p.method)).reduce((n, p) => n + p.amount, 0)
+  const money = method === 'ACCOUNT' ? 0 : Math.min(value, Math.max(0, sum(m => m !== 'ACCOUNT'))), rest = value - money
+  if ((method === 'CARD' || method === 'BANK_TRANSFER') && money > sum(m => m === method)) throw userError('till.err.route', 409)
+  if (method === 'CASH_LBP' && !opts.rate) throw userError('till.err.noRate', 409)
+  return [...(money ? [{ method, amount: -money, lbp: method === 'CASH_LBP' ? -poundsOut(money, opts.rate!, opts.step) : null }] : []), ...(rest ? [{ method: 'ACCOUNT' as const, amount: -rest, lbp: null }] : [])]
+}
+
+// What the drawer was off by, in cents: dollars, and pounds at the day's rate.
+export const offBy = (usd: number, lbp: number, rate: number | null) => usd + (rate && lbp ? Math.sign(lbp) * share(Math.abs(lbp), 100, rate) : 0)

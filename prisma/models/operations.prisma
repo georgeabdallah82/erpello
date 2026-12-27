@@ -93,6 +93,9 @@ model StoreLocation {
   inventoryItems InventoryItem[]
   @@index([status])
   invoices    CustomerInvoice[]
+  registers   PosRegister[]
+  sales       Order[]
+  returns     ReturnRequest[]
   creditNotes CreditNote[]
 }
 
@@ -202,6 +205,7 @@ model FulfillmentLine {
 model ReturnRequest {
   id            String       @id @default(cuid())
   orderId       String
+  order         Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
   customerId    String?
   customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   status        ReturnStatus  @default(REQUESTED)
@@ -217,6 +221,13 @@ model ReturnRequest {
   // it, how the money went back (method, amount, pounds and rate, what left the drawer), the exchange sale it paid
   // towards, and the till's own reference so a retried return is recorded once.
   posShiftId    String?
+  posShift      PosShift?    @relation(fields: [posShiftId], references: [id], onDelete: Restrict)
+  number        String?      @unique
+  // Where what came back was put, and the VAT given back, which is part of refundAmount.
+  locationId    String?
+  location      StoreLocation? @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  vatAmount     Int          @default(0)
+  tillPayments  TillPayment[]
   cashierId     String?
   approvedById  String?
   refundJson    String?
@@ -236,7 +247,10 @@ model ReturnItem {
   variantId      String?
   quantity       Int           @default(1)
   condition      String?
+  total          Int           @default(0)
+  vatAmount      Int           @default(0)
   returnRequest  ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+  @@index([orderItemId])
   @@index([returnRequestId])
 }
 
