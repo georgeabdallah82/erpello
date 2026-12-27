@@ -257,6 +257,8 @@ dialog h2 { font-size: 1.25rem; }
 /* Figures. */
 .stats, .tiles { margin: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
 .tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+/* Six in one row, or two rows of three: never one left alone. */
+@media (min-width: 700px) and (max-width: 1360px) { .tiles:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .stats .card { gap: 4px; padding: 16px 18px; align-content: start; }
 .stats dt { font-size: .93rem; color: var(--muted); }
 .stats dd { margin: 0; display: grid; }
