@@ -30,6 +30,12 @@ describe('the backend audit catches what it is for', () => {
     for (const work of ['openAsOperator(o, id)', 'setCompanyModules(id, [])']) assert.ok(auditRoute('app/api/admin/x/route.ts', good + work).some(f => /only the operator/.test(f)), work)
     assert.ok(auditRoute(at, op + "await setTicket('op-company', o.id, id)").some(f => /opens a company as the operator/.test(f)))
   })
+  it('a private link’s route goes through the signed link, and only there', () => {
+    const at = 'app/api/link/[token]/route.ts', link = "export const POST = route(async () => {\n  await throughLink(token, ['quote'], work)\n  await audit(null, 'x')\n})\n"
+    assert.deepEqual(auditRoute(at, link), [])
+    assert.ok(auditRoute(at, link.replace('throughLink', 'readLink')).some(f => /signed link/.test(f))); assert.ok(auditRoute(at, link.replace('audit', 'log')).some(f => /audit/.test(f)))
+    assert.ok(auditRoute('app/api/admin/x/route.ts', good + "await throughLink(token, ['quote'], work)").some(f => /signed in/.test(f)))
+  })
   it('memory shared between requests, shared caches and a second database client are refused', () => {
     assert.ok(auditFile('lib/x.ts', 'const cache = new Map()').length)
     assert.ok(auditFile('lib/x.ts', 'let settings: Settings | null = null').length)

@@ -65,6 +65,7 @@ export const MENU: MenuArea[] = [
   ] }] },
   { id: 'settings', label: 'area.settings', icon: 'settings', groups: [{ items: [
     { href: '/admin/settings', label: 'page.company', permission: 'settings.view', icon: 'company' },
+    { href: '/admin/settings/online-payment', label: 'page.onlinePayment', permission: 'receivables.manage', icon: 'cards' },
     { href: '/admin/users', label: 'page.users', permission: 'users.view', icon: 'users' },
     { href: '/admin/activity', label: 'page.activity', permission: 'activity.view', icon: 'activity' },
     { href: '/admin/health', label: 'page.health', permission: 'settings.view', icon: 'health' },

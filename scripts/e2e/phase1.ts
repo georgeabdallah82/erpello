@@ -20,6 +20,8 @@ import { packChecks } from './packs'
 import { priceChecks } from './supplier-prices'
 import { CUSTOMER_PAGES, customerChecks } from './customers'
 import { INVOICE_PAGES, invoiceChecks } from './invoices'
+import { fakeGateway } from '../lib/fake-gateway'
+import { LINK_PAGES, linkChecks } from './links'
 import { ORDER_PAGES, orderChecks } from './orders'
 import { TILL_PAGES, tillChecks } from './till'
 import { VALUE_PAGES, valueChecks } from './stock-value'
@@ -74,7 +76,8 @@ class Person {
 async function main() {
   for (const name of names) await admin(`CREATE DATABASE ${name}`)
   const joinA = addCompany(A, names[1]), joinB = addCompany(B, names[2])
-  const vars = ['CONTROL_DATABASE_URL', 'DATA_ENCRYPTION_KEY', 'AUTH_SECRET'].flatMap(k => ['--var', `${k}:${process.env[k]}`])
+  const bank = await fakeGateway({ SHOP1: 'gateway-password' }); process.env.AREEBA_URL = bank.url
+  const vars = ['CONTROL_DATABASE_URL', 'DATA_ENCRYPTION_KEY', 'AUTH_SECRET', 'AREEBA_URL'].flatMap(k => ['--var', `${k}:${process.env[k]}`])
   const worker = spawn('npx', ['wrangler', 'dev', '--port', String(PORT), '--ip', 'localhost', '--persist-to', `.wrangler/e2e-${stamp}`, '--show-interactive-dev-session=false', '--test-scheduled', '--var', 'BUILD_COMMIT:e2etest00', ...vars], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
   let log = ''; worker.stdout.on('data', d => { log += d }); worker.stderr.on('data', d => { log += d })
   const browser = await chromium.launch()
@@ -157,8 +160,9 @@ async function main() {
     const customers = await customerChecks({ BASE, page, product: products.path, check, shot }); Object.assign(ONE, customers.pages)
     const invoices = await invoiceChecks({ BASE, page, password: PASSWORD, customer: customers.customer, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, invoices.pages)
     const orders = await orderChecks({ BASE, page, customer: customers.customer, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, orders.pages)
+    const linked = await linkChecks({ BASE, page, browser, bank, password: PASSWORD, customer: customers.customer, driver: orders.driver, check, shot, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }) }, sql: query => admin(query, urlOf(names[1])) })
     const till = await tillChecks({ BASE, page, password: PASSWORD, customer: customers.customer, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, till.pages)
-    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, ...ORDER_PAGES, ...TILL_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
+    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, ...ORDER_PAGES, ...LINK_PAGES, ...TILL_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       const wide: string[] = []
       for (const lang of ['en', 'ar']) {
@@ -181,7 +185,7 @@ async function main() {
     await check('no error in the browser on any page', async () => {
       // Refused on purpose (409): a name and a code already taken, an import after someone else's change, more sent than there is, a count of what changed meanwhile, a batch bigger than the shelf, paying more than is owed, a customer whose phone another one has, and an invoice, an order, a delivery and another order over the customer's limit. Exactly those.
       const taken = problems.filter(p => /status of 409/.test(p))
-      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import', 'transfers', 'stock', 'batches', 'payables', 'customers', 'invoices', 'orders', 'orders', 'orders']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
+      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import', 'transfers', 'stock', 'batches', 'payables', 'customers', 'invoices', 'orders', 'orders', 'orders', 'settings']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
     })
 
     // ---- One company against the other ----
@@ -209,6 +213,8 @@ async function main() {
       assert.deepEqual((await omar.ok(`/api/admin/stock/find?q=koura&location=${stock.location}`)).data.items, []); assert.deepEqual((await omar.ok(`/api/admin/labels?product=${products.id}`)).data.items, []); assert.deepEqual((await omar.ok(`/api/admin/labels?location=${stock.location}`)).data.items, []); assert.equal((await omar.send(`/api/admin/stock-takes/${takeId}/sheet`)).status, 404)
       assert.deepEqual((await omar.ok('/api/admin/receivables?q=nazih')).data.customers, []); assert.deepEqual((await omar.ok(`/api/admin/invoices?customer=${customers.customer}&item=${products.id}:`)).data.items, [])
       assert.deepEqual((await omar.ok('/api/admin/orders?q=nazih')).data.customers, []); assert.deepEqual((await omar.ok(`/api/admin/orders?customer=${customers.customer}&item=${products.id}:`)).data.items, [])
+      for (const [kind, id] of [['invoice', linked.invoice], ['quote', linked.quote], ['driver', orders.driver]]) assert.equal((await omar.send('/api/admin/links', 'PATCH', { kind, id, action: 'off' })).status, 404, `link of ${kind}`)
+      assert.equal((await omar.send(`/api/admin/invoices/${linked.invoice}`, 'PATCH', { action: 'checkPayment', ref: [...bank.orders.keys()].at(-1) })).status, 404); assert.ok(!(await omar.send('/admin/settings/online-payment')).text.includes('SHOP1'))
       for (const [kind, id] of [['orders', orders.order], ['quotes', orders.quote], ['orders', `${orders.order}/edit`], ['deliveries', orders.delivery]]) assert.equal((await omar.send(`/admin/${kind}/${id}`)).status, 404, `${kind}/${id}`)
       assert.deepEqual((await omar.ok('/api/admin/till/customers?q=nazih')).data.customers, []); assert.deepEqual((await omar.ok(`/api/admin/till/customers?id=${customers.customer}`)).data, { owed: 0, ahead: 0 }); assert.deepEqual((await omar.ok(`/api/admin/till/items?customer=${customers.customer}&item=${products.id}:`)).data.items, [])
       const whole = { name: 'X', sku: 'X', basePrice: 1, status: 'ACTIVE' }
@@ -308,6 +314,6 @@ async function main() {
     })
     console.log(`\nPassed: ${passed} checks.`)
   } catch (e) { await new Promise(r => setTimeout(r, 1500)); console.error(log.split('\n').filter(l => l.trim() && !/wrangler:info|socket has been closed|^\s+at /.test(l)).slice(-40).join('\n')); throw e }
-  finally { await browser.close(); try { process.kill(-worker.pid!, 'SIGTERM') } catch {} }
+  finally { await browser.close(); await bank.close(); try { process.kill(-worker.pid!, 'SIGTERM') } catch {} }
 }
 main().catch(e => { console.error(e); process.exitCode = 1 }).finally(async () => { await closeControl(); for (const name of names) await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); process.exit() })

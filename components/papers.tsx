@@ -1,0 +1,20 @@
+import { Lines, Totals } from '@/app/admin/(app)/invoices/parts'
+import { Paper, sayTo } from '@/components/paper'
+import type { getCompanyProfile } from '@/lib/company/profile'
+import { formatMoney } from '@/lib/money'
+import type { orderPage } from '@/lib/orders-server'
+import type { invoicePage } from '@/lib/receivables-server'
+
+// The documents a customer gets, the same on staff's printer and on the customer's own link. In the customer's language.
+type Company = Awaited<ReturnType<typeof getCompanyProfile>>
+export function InvoicePaper({ company, x, logo }: { company: Company; x: NonNullable<Awaited<ReturnType<typeof invoicePage>>>; logo?: string }) {
+  const { invoice, customer } = x, say = sayTo(customer), { t, locale } = say, vat = invoice.vatAmount > 0, credited = invoice.creditNotes.reduce((n, c) => n + c.total, 0), left = invoice.voidedAt ? 0 : invoice.total - x.paid
+  return <Paper company={company} logo={logo} customer={customer} say={say} title={t(vat ? 'invoices.taxInvoice' : 'invoices.invoice')} number={invoice.number} days={[[t('invoices.issued'), invoice.issuedOn], [t('bills.due'), invoice.dueOn]]} note={company.invoiceNote}>
+    <div className="table-wrap"><Lines lines={invoice.lines} say={say} vat={vat} /></div>{vat && <p>{t(invoice.vatIncluded ? 'invoices.withVat' : 'invoices.plusVat')}</p>}
+    <Totals total={invoice.total} vat={invoice.vatAmount} vatBps={invoice.vatBps} rate={invoice.lbpRate} say={say}>{x.paid > 0 && <>{credited > 0 && <div><dt>{t('credits.title')}</dt><dd>{formatMoney(credited, locale)}</dd></div>}{x.paid > credited && <div><dt>{t('invoices.paid')}</dt><dd>{formatMoney(x.paid - credited, locale)}</dd></div>}<div><dt>{t('invoices.left')}</dt><dd>{formatMoney(left, locale)}</dd></div></>}</Totals>{invoice.notes && <p><bdi>{invoice.notes}</bdi></p>}</Paper>
+}
+export function OrderPaper({ company, order, logo }: { company: Company; order: NonNullable<Awaited<ReturnType<typeof orderPage>>>['order']; logo?: string }) {
+  const say = sayTo(order.customer), { t } = say, vat = order.vatAmount > 0, quote = order.kind === 'QUOTE'
+  return <Paper company={company} logo={logo} customer={order.customer} say={say} title={t(quote ? 'quotes.quote' : 'orders.confirmation')} number={order.number} days={[[t(quote ? 'quotes.date' : 'orders.date'), order.orderedOn], ...(order.wantedOn ? [[t(quote ? 'quotes.until' : 'orders.wanted'), order.wantedOn] as [string, Date]] : []), ...(order.reference ? [[t('invoices.reference'), order.reference] as [string, string]] : [])]} note={company.invoiceNote}>
+    {order.address && !quote && <p>{t('orders.address')}: <bdi>{order.address}</bdi></p>}<div className="table-wrap"><Lines lines={order.lines} say={say} vat={vat} /></div>{vat && <p>{t(order.vatIncluded ? 'invoices.withVat' : 'invoices.plusVat')}</p>}<Totals total={order.total} vat={order.vatAmount} vatBps={order.vatBps} rate={null} say={say} />{order.notes && <p><bdi>{order.notes}</bdi></p>}</Paper>
+}
