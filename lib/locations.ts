@@ -7,7 +7,7 @@ import { userError } from '@/lib/user-error'
 // Tables that name a location without letting the database refuse its deletion; tests/db/stock.dbtest.ts fails when a
 // new table names one and is in neither list.
 export const LOCATION_HISTORY = ['CreditNote', 'CustomerInvoice', 'Fulfillment', 'Order', 'ReturnRequest', 'StockBatch', 'StockTake', 'SupplierReturn'] as const
-export const LOCATION_LINKED = ['InventoryItem', 'InventoryTransfer', 'PosRegister', 'PurchaseOrder'] as const
+export const LOCATION_LINKED = ['InventoryItem', 'InventoryTransfer', 'PosRegister', 'PurchaseOrder', 'SalesOrder'] as const
 
 export const locationList = () => db.storeLocation.findMany({ orderBy: [{ isDefault: 'desc' }, { status: 'asc' }, { name: 'asc' }] })
 export const openLocations = async () => (await locationList()).filter(l => l.status === 'ACTIVE').map(l => ({ id: l.id, name: l.name }))
@@ -43,7 +43,7 @@ export const updateLocation = (id: string, l: Input) => db.$transaction(async tx
     if (before.isDefault || l.isDefault) throw userError('locations.err.offUsual', 409)
     if (await tx.inventoryItem.count({ where: { locationId: id, quantity: { gt: 0 } } })) throw userError('locations.err.offStock', 409)
     const busy = await tx.inventoryTransfer.count({ where: { status: { in: ['DRAFT', 'IN_TRANSIT'] }, OR: [{ fromLocationId: id }, { toLocationId: id }] } }) + await tx.stockTake.count({ where: { locationId: id, status: 'OPEN' } })
-      + await tx.purchaseOrder.count({ where: { locationId: id, status: { in: ['DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED'] } } })
+      + await tx.purchaseOrder.count({ where: { locationId: id, status: { in: ['DRAFT', 'ORDERED', 'PARTIALLY_RECEIVED'] } } }) + await tx.salesOrder.count({ where: { locationId: id, kind: 'ORDER', status: { in: ['DRAFT', 'OPEN'] } } })
     if (busy) throw userError('locations.err.offBusy', 409)
   }
   if (l.isDefault) await tx.storeLocation.updateMany({ where: { isDefault: true, NOT: { id } }, data: { isDefault: false } })
@@ -58,7 +58,7 @@ export const deleteLocation = (id: string) => db.$transaction(async tx => {
   if (before.isDefault && await tx.storeLocation.count() > 1) throw userError('locations.err.offUsual', 409)
   const where = { locationId: id }
   const used = await tx.inventoryTransfer.count({ where: { OR: [{ fromLocationId: id }, { toLocationId: id }] } }) + await tx.inventoryItem.count({ where: { ...where, OR: [{ quantity: { not: 0 } }, { movements: { some: {} } }] } })
-    + await tx.fulfillment.count({ where }) + await tx.purchaseOrder.count({ where }) + await tx.stockBatch.count({ where }) + await tx.stockTake.count({ where }) + await tx.supplierReturn.count({ where })
+    + await tx.fulfillment.count({ where }) + await tx.purchaseOrder.count({ where }) + await tx.salesOrder.count({ where }) + await tx.stockBatch.count({ where }) + await tx.stockTake.count({ where }) + await tx.supplierReturn.count({ where })
   if (used) throw userError('locations.err.used', 409)
   await tx.inventoryItem.deleteMany({ where: { locationId: id } })
   await tx.storeLocation.delete({ where: { id } })

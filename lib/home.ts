@@ -14,7 +14,7 @@ type Person = Parameters<typeof hasPermission>[0]
 export async function homeFigures(user: Person) {
   const can = (p: Permission) => hasPermission(user, p), today = await companyToday(), only = <T,>(p: Permission, read: () => Promise<T>) => (can(p) ? read() : Promise.resolve(null))
   const { timeZone } = await getCompanyProfile()
-  const [value, levels, expiring, owed, orders, owing, sold] = await Promise.all([
+  const [value, levels, expiring, owed, orders, owing, sold, toDeliver] = await Promise.all([
     only('stockValue.view', async () => (await stockValue({ q: '', at: '', noCost: false }, 1, 1)).totals),
     only('inventory.view', async () => (await stockLevels({ q: '', locationId: '', page: 1, size: 1 })).counts),
     only('inventory.view', async () => (await batchList({ q: '', locationId: '', view: 'soon', today, page: 1, size: 1 })).buckets),
@@ -25,6 +25,7 @@ export async function homeFigures(user: Person) {
     }),
     only('receivables.view', async () => (await owingList(today)).reduce((n, r) => ({ total: n.total + r.owed, late: n.late + r.owed - r.notDue, lateCustomers: n.lateCustomers + (r.owed > r.notDue ? 1 : 0) }), { total: 0, late: 0, lateCustomers: 0 })),
     only('pos.approve', () => soldToday(timeZone)),
+    only('orders.view', async () => { const open = await db.salesOrder.findMany({ where: { kind: 'ORDER', status: 'OPEN' }, select: { wantedOn: true } }); return { open: open.length, late: open.filter(o => o.wantedOn && o.wantedOn.toISOString().slice(0, 10) < today).length } }),
   ])
-  return { value, levels, expiring, owed, orders, owing, sold }
+  return { value, levels, expiring, owed, orders, owing, sold, toDeliver }
 }

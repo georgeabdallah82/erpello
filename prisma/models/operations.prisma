@@ -93,6 +93,7 @@ model StoreLocation {
   inventoryItems InventoryItem[]
   @@index([status])
   invoices    CustomerInvoice[]
+  salesOrders SalesOrder[]
   registers   PosRegister[]
   sales       Order[]
   returns     ReturnRequest[]

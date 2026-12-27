@@ -177,7 +177,7 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 
 | Transactions | Where it stands | In Erpello |
 |---|---|---|
-| Sales Order | Phase 3 |  |
+| Sales Order | Works | Orders, with goods set aside and delivered in parts |
 | Customer Consignment | **New**, phase 4 |  |
 
 | Reports | Where it stands | In Erpello |
@@ -201,7 +201,7 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 | Customers Aging by Invoice | Partly | The invoices page lists late ones first |
 | Unallocated Customer Transactions | **New**, phase 3 |  |
 | Sales by Price List | **New**, phase 3 |  |
-| Incomplete Sales Orders | Phase 3 |  |
+| Incomplete Sales Orders | Works | Orders: To deliver, Late, Waiting for stock |
 | Customer Details | Phase 3 |  |
 
 ### Manufacturing
@@ -308,7 +308,7 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 | Current Returns | Works | On the sale and the shift |
 | Loyalty Program | **New**, phase 3 |  |
 | POS Receipts | Works |  |
-| New Order | Phase 3 |  |
+| New Order | Works |  |
 | New Visit | **New**, after launch: making, projects, visits |  |
 | Daily Route | **New**, after launch: making, projects, visits |  |
 

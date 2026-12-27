@@ -35,7 +35,7 @@ describe('The home page', () => {
     assert.deepEqual(f.owed, { total: 5000, late: 5000, lateSuppliers: 1 }); assert.deepEqual(f.orders, { open: 1, late: 1 })
   }))
   it('shows a person only the figures of pages they may open', () => runAsCompany(world.a, async () => {
-    assert.deepEqual(await homeFigures(person()), { value: null, levels: null, expiring: null, owed: null, orders: null, owing: null, sold: null })
+    assert.deepEqual(await homeFigures(person()), { value: null, levels: null, expiring: null, owed: null, orders: null, owing: null, sold: null, toDeliver: null })
     const keeper = await homeFigures(person('inventory.view'))
     assert.ok(keeper.levels); assert.equal(keeper.value, null, 'what the stock costs has its own permission'); assert.equal(keeper.owed, null)
   }))

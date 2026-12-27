@@ -15,7 +15,7 @@ import { db } from '@/lib/prisma'
 
 export default async function Home() {
   const user = await pageStaff(), { t, locale } = await getI18n(), can = (p: Permission) => hasPermission(user, p), setUp = can('settings.manage')
-  const [{ value, levels, expiring, owed, orders, owing, sold }, profile, people, recent, sales, products] = await Promise.all([homeFigures(user), getCompanyProfile(), setUp ? db.user.count({ where: ITS_PEOPLE }) : 0, can('activity.view') ? activity({ page: 1, size: 7 }) : null, homeSales(user), setUp && can('products.manage') ? db.product.count() : null])
+  const [{ value, levels, expiring, owed, orders, owing, sold, toDeliver }, profile, people, recent, sales, products] = await Promise.all([homeFigures(user), getCompanyProfile(), setUp ? db.user.count({ where: ITS_PEOPLE }) : 0, can('activity.view') ? activity({ page: 1, size: 7 }) : null, homeSales(user), setUp && can('products.manage') ? db.product.count() : null])
   const money = (n: number) => formatMoney(n, locale, profile.currency)
   // Expired stock in pieces, kilos and so on, and nothing at zero.
   const expired = (bucket: string) => { const b: Sums | undefined = expiring?.find(x => x.bucket === bucket); return b ? { n: b.pieces + b.KG + b.L + b.M, text: sumText(t, b) } : { n: 0 } }
@@ -24,7 +24,7 @@ export default async function Home() {
   const waiting = ([
     { n: levels?.out ?? 0, label: 'home.wait.out', href: '/admin/stock?state=out', bad: true }, { n: levels?.low ?? 0, label: 'home.wait.low', href: '/admin/stock?state=low' },
     { ...expired('expired'), label: 'home.wait.expired', href: '/admin/batches?view=expired', bad: true }, { ...expired('d30'), label: 'home.wait.soon', href: '/admin/batches' },
-    { n: owing?.lateCustomers ?? 0, label: 'home.wait.owing', href: '/admin/invoices?view=overdue', bad: true },
+    { n: toDeliver?.late ?? 0, label: 'home.wait.toDeliver', href: '/admin/orders?view=late', bad: true }, { n: owing?.lateCustomers ?? 0, label: 'home.wait.owing', href: '/admin/invoices?view=overdue', bad: true },
     { n: owed?.lateSuppliers ?? 0, label: 'home.wait.bills', href: '/admin/bills?view=overdue', bad: true }, { n: orders?.late ?? 0, label: 'home.wait.orders', href: '/admin/purchase-orders', bad: true },
     { n: value?.noCost ?? 0, label: 'home.wait.noCost', href: '/admin/stock-value?nocost=1' },
   ] as { n: number; text?: string; label: MessageKey; href: string; bad?: true }[]).filter(w => w.n > 0)
@@ -33,12 +33,13 @@ export default async function Home() {
   return <>
     <div className="page-head"><div><h1>{t('home.hello', { name: user.name })}</h1><p>{new Intl.DateTimeFormat(locale === 'ar' ? 'ar-LB-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: profile.timeZone }).format(new Date())}</p></div></div>
     {steps.length > 0 && <section className="card"><h2>{t('home.setup')}</h2><ul className="todo">{steps.map(s => <li key={s.href}><div><h3>{t(s.name)}</h3><p className="muted">{t(s.body)}</p></div><Link className="btn btn-small" href={s.href} aria-label={`${t('home.setup.do')}: ${t(s.name)}`}>{t('home.setup.do')}</Link></li>)}</ul></section>}
-    {(value || levels || owed || orders || owing || sold) && <div className="tiles">
+    {(value || levels || owed || orders || owing || sold || toDeliver) && <div className="tiles">
       {sold && tile('/admin/till/sales', 'tillSales', 'home.sold', money(sold.total), t('home.sold.note', { n: sold.count.toLocaleString('en-US'), open: sold.open }))}
       {owing && tile('/admin/receivables', 'receivables', 'home.owing', money(owing.total), owing.late ? t('home.owed.late', { amount: money(owing.late) }) : t('home.owed.none'), owing.late > 0)}
       {owed && tile('/admin/payables', 'owed', 'home.owed', money(owed.total), owed.late ? t('home.owed.late', { amount: money(owed.late) }) : t('home.owed.none'), owed.late > 0)}
+      {toDeliver && tile('/admin/orders', 'orders', 'home.toDeliver', toDeliver.open.toLocaleString('en-US'), toDeliver.late ? t('home.toDeliver.late', { n: toDeliver.late }) : t('home.toDeliver.fine'), toDeliver.late > 0)}
       {value && tile('/admin/stock-value', 'stockValue', 'home.value', money(value.value), t('home.value.note', { amount: sumText(t, value, true) }))}
-      {levels && tile('/admin/stock', 'levels', 'home.items', (levels.ok + levels.low + levels.out).toLocaleString('en-US'), t('home.items.note', { n: levels.ok.toLocaleString('en-US') }))}
+      {levels && !toDeliver && tile('/admin/stock', 'levels', 'home.items', (levels.ok + levels.low + levels.out).toLocaleString('en-US'), t('home.items.note', { n: levels.ok.toLocaleString('en-US') }))}
       {orders && tile('/admin/purchase-orders', 'purchases', 'home.orders', orders.open.toLocaleString('en-US'), t('home.orders.note'))}
     </div>}
     <div className="home">
@@ -46,7 +47,7 @@ export default async function Home() {
       {sales && <SalesChart days={sales.days} series={series} currency={profile.currency} total={money(sales.total)} note={change === null ? t('home.sales.days') : `${t(change > 0 ? 'home.sales.up' : change < 0 ? 'home.sales.down' : 'home.sales.same', { percent: Math.abs(change) })} \u00b7 ${t('home.sales.days')}`} />}
       {recent && <section className="card later"><div className="row spread"><h2>{t('home.recent')}</h2>{recent.rows.length > 0 && <Link href="/admin/activity">{t('home.recent.all')}</Link>}</div>{recent.rows.length ? <ul className="lines">{recent.rows.map(r => { const key = `action.${r.action}`; return <li key={r.id}><div><div>{hasMessage(key) ? t(key) : r.action}</div><small className="muted"><bdi>{r.actor?.name ?? t('common.system')}</bdi></small></div><small className="muted">{formatDateTime(r.createdAt, locale, profile.timeZone)}</small></li> })}</ul> : <p className="muted">{t('activity.empty')}</p>}</section>}
       </div><div>
-      {(value || levels || owed || orders || owing || sold) && <section className="card"><h2>{t('home.wait')}</h2>{waiting.length ? <ul className="lines">{waiting.map(w => <li key={w.href}><Link href={w.href}><span className={w.bad ? 'count count-bad' : 'count'}>{w.text ?? w.n.toLocaleString('en-US')}</span><span>{t(w.label)}</span></Link></li>)}</ul> : <p className="muted">{t('home.wait.none')}</p>}</section>}
+      {(value || levels || owed || orders || owing || sold || toDeliver) && <section className="card"><h2>{t('home.wait')}</h2>{waiting.length ? <ul className="lines">{waiting.map(w => <li key={w.href}><Link href={w.href}><span className={w.bad ? 'count count-bad' : 'count'}>{w.text ?? w.n.toLocaleString('en-US')}</span><span>{t(w.label)}</span></Link></li>)}</ul> : <p className="muted">{t('home.wait.none')}</p>}</section>}
       {sales && <section className="card"><div><h2>{t('home.best')}</h2><p className="muted">{t('home.best.days')}</p></div>{sales.best.length ? <ul className="best">{sales.best.map(b => <li key={b.id}><span>{seesProducts ? <Link href={`/admin/products/${b.id}`}><bdi>{b.name}</bdi></Link> : <bdi>{b.name}</bdi>}<strong>{money(b.total)}</strong></span><div className="meter"><i style={{ inlineSize: `${b.total / sales.best[0].total * 100}%` }} /></div></li>)}</ul> : <p className="muted">{t('home.best.empty')}</p>}</section>}
       </div>
     </div>
