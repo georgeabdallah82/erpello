@@ -10,6 +10,7 @@ import { pricesFor } from '@/lib/price-lists'
 import { db } from '@/lib/prisma'
 import { GIVE_BACK_METHODS, MAX_LBP, MAX_LINES, MAX_RATE, MIN_RATE, RECEIVE_METHODS, centsOf, lineAmounts, runAccount } from '@/lib/receivables'
 import { TIMES, moveStock, nextNumber, openLocation, readItem, readQuantity, shelves, sizeName, unitKey, type Tx, type Unit } from '@/lib/stock'
+import { creditSale, sellerOf } from '@/lib/salespeople-server'
 import { userError } from '@/lib/user-error'
 import { addLines } from '@/lib/vat'
 
@@ -67,11 +68,12 @@ export async function linePrices(customerId: string, units: Unit[]): Promise<Lin
     return [{ ...u, taxable: p.taxable, packs: p.packs, prices: [null, ...p.packs].map(k => ({ size: k?.size ?? null, price: listPrice(list, item, k).price })) }]
   })
 }
-export type FoundCustomer = { id: string; name: string; code: string; phone: string | null; days: number; owed: number; address?: string }
+// `salespersonId`: who usually sells to them.
+export type FoundCustomer = { salespersonId?: string | null; id: string; name: string; code: string; phone: string | null; days: number; owed: number; address?: string }
 export async function findCustomers(raw: unknown, id = ''): Promise<FoundCustomer[]> {
   const q = String(raw ?? '').trim().slice(0, 120), digits = q.replace(/\D/g, '').replace(/^0+/, '')
   if (!id && q.length < 2) return []
-  const rows = await db.$queryRaw<(Omit<FoundCustomer, 'owed'> & { owed: bigint })[]>`SELECT c."id", c."name", c."code", c."phone", COALESCE(a."termsDays", 0) AS days, COALESCE((SELECT sum(e."amount") FROM "CustomerAccountEntry" e WHERE e."userId" = c."id" AND e."voidedAt" IS NULL), 0)::bigint AS owed
+  const rows = await db.$queryRaw<(Omit<FoundCustomer, 'owed'> & { owed: bigint })[]>`SELECT c."id", c."name", c."code", c."phone", c."salespersonId", COALESCE(a."termsDays", 0) AS days, COALESCE((SELECT sum(e."amount") FROM "CustomerAccountEntry" e WHERE e."userId" = c."id" AND e."voidedAt" IS NULL), 0)::bigint AS owed
     FROM "Customer" c LEFT JOIN "CustomerAccount" a ON a."userId" = c."id" WHERE c."active" AND CASE WHEN ${id} <> '' THEN c."id" = ${id} ELSE strpos(lower(c."name"), lower(${q})) > 0 OR lower(c."code") = lower(${q}) OR (length(${digits}) >= 4 AND strpos(COALESCE(c."phoneKey", ''), ${digits}) > 0) END
     ORDER BY lower(c."name"), c."id" LIMIT 25`
   return rows.map(r => ({ ...r, owed: Number(r.owed) }))
@@ -129,7 +131,7 @@ export function withinLimit(customer: { name: string; limit: number }, after: nu
   if (customer.limit && after > customer.limit && anyway !== true) throw userError('invoices.err.limit', 409, 'OVER_LIMIT', { name: customer.name, limit: formatMoney(customer.limit, 'en'), owed: formatMoney(after, 'en') })
 }
 // The invoice itself, the goods it takes and what the customer owes for it. The customer is held already.
-type Made = { currency: string; vatBps: number; vatIncluded: boolean; total: number; vat: number; lines: { position: number; description: string; productId: string | null; variantId: string | null; packName: string | null; packSize: number | null; measure: string; quantity: number; unitPrice: number; discountBps: number; vatBps: number; vatAmount: number; total: number }[]; goods: (Unit & { measure: string; quantity: number })[]; locationId: unknown; issuedOn: Date; dueOn: Date | null; lbpRate: number | null; reference: string | null; notes: string | null; clientRef: string; paid: ReturnType<typeof readMoney> | null }
+type Made = { currency: string; vatBps: number; vatIncluded: boolean; total: number; vat: number; lines: { position: number; description: string; productId: string | null; variantId: string | null; packName: string | null; packSize: number | null; measure: string; quantity: number; unitPrice: number; discountBps: number; vatBps: number; vatAmount: number; total: number }[]; goods: (Unit & { measure: string; quantity: number })[]; locationId: unknown; issuedOn: Date; dueOn: Date | null; lbpRate: number | null; reference: string | null; notes: string | null; clientRef: string; paid: ReturnType<typeof readMoney> | null; seller: { id: string; commissionBps: number } | null }
 export async function insertInvoice(tx: Tx, actorId: string | null, customer: { id: string; days: number }, x: Made) {
   const { total, currency, issuedOn, paid } = x, id = crypto.randomUUID(), units = together(x.goods), locationId = units.length ? (await openLocation(tx, x.locationId)).id : null
   if (locationId) {
@@ -139,6 +141,7 @@ export async function insertInvoice(tx: Tx, actorId: string | null, customer: { 
   const number = await nextNumber(tx, 'customerInvoice', 'INV')
   const invoice = await tx.customerInvoice.create({ data: { id, number, userId: customer.id, currency, total, vatAmount: x.vat, vatBps: x.vatBps, vatIncluded: x.vatIncluded, lbpRate: x.lbpRate, locationId, issuedOn, dueOn: x.dueOn ?? readDay(addDays(day(issuedOn), customer.days))!, reference: x.reference, notes: x.notes, createdById: actorId, clientRef: x.clientRef, lines: { create: x.lines } } })
   await tx.customerAccountEntry.create({ data: { type: 'CHARGE', userId: customer.id, invoiceId: id, amount: total, currency, onDay: issuedOn, actorId, clientRef: `inv:${id}` } })
+  await creditSale(tx, x.seller, { invoiceId: id })
   if (paid) await writePayment(tx, actorId, { ...paid, userId: customer.id, invoiceId: id, onDay: issuedOn, currency, clientRef: `invpaid:${id}` })
   return invoice
 }
@@ -163,7 +166,8 @@ export async function createInvoice(actorId: string, input: Record<string, unkno
     if (paid && paid.amount > total) throw userError('invoices.err.paid')
     const { owed, ahead } = await owedBy(tx, customer.id)
     withinLimit(customer, owed - ahead + total - (paid?.amount ?? 0), input.anyway)
-    const invoice = await insertInvoice(tx, actorId, customer, { currency, vatBps, vatIncluded, total, vat, lines, goods, locationId: input.locationId, issuedOn, dueOn: due, lbpRate: rate, reference: optional(input.reference, 60), notes: optional(input.notes, 500), clientRef, paid })
+    const seller = await sellerOf(tx, input.salespersonId, (await tx.customer.findUniqueOrThrow({ where: { id: customer.id }, select: { salespersonId: true } })).salespersonId)
+    const invoice = await insertInvoice(tx, actorId, customer, { seller, currency, vatBps, vatIncluded, total, vat, lines, goods, locationId: input.locationId, issuedOn, dueOn: due, lbpRate: rate, reference: optional(input.reference, 60), notes: optional(input.notes, 500), clientRef, paid })
     return { again: false, invoice }
   }, TIMES)
 }

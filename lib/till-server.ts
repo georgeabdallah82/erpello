@@ -7,6 +7,10 @@ import { giftCardFor, sellCard } from '@/lib/gift-cards-server'
 import { inUnits } from '@/lib/measures'
 import { listPrice } from '@/lib/list-price'
 import { MAX_CENTS, formatMoney } from '@/lib/money'
+import { earns, pointsOf } from '@/lib/points-server'
+import { clockIn, promote, type Cut } from '@/lib/promotions'
+import { promosNow } from '@/lib/promotions-server'
+import { creditSale, sellerOf } from '@/lib/salespeople-server'
 import { MAX_AMOUNT } from '@/lib/payables'
 import { hashPassword, verifyPassword } from '@/lib/password'
 import { ITS_PEOPLE, cleanPermissions, hasPermission, permissionsFor } from '@/lib/permissions'
@@ -15,6 +19,7 @@ import { db } from '@/lib/prisma'
 import { MAX_LBP, MAX_RATE, MIN_RATE } from '@/lib/receivables'
 import { holdCustomer, linePrices, owedBy, receivePayment, type LinePrices } from '@/lib/receivables-server'
 import { findItems, type Found } from '@/lib/stock-list'
+import { nextShare } from '@/lib/packs'
 import { TIMES, lockShelves, moveStock, nextNumber, openLocation, readItem, readQuantity, shelves, sizeName, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { CHANGE, MAX_SALE_LINES, MOVEMENTS, TENDERS, backWorth, giveBack, offBy, poundsIn, priceSale, settle, type Off, type Row, type Tender } from '@/lib/till'
 import { LATE_METHODS, lateNumber, type Check, type KeptItem } from '@/lib/till-offline'
@@ -203,11 +208,11 @@ export async function tillList(locationId: string): Promise<KeptItem[]> {
   for (const c of [...own.map(o => ({ ...o, pack: null })), ...more]) { const k = unitKey(c), list = codes.get(k) ?? []; list.push({ code: c.code, pack: c.pack }); codes.set(k, list) }
   return items.map(i => ({ ...i, codes: codes.get(unitKey(i)) ?? [] }))
 }
-type Asked = { unit: ReturnType<typeof readItem>; quantity: number; unitPrice: number; packName: string | null; packSize: unknown; lowered: boolean }
+type Asked = { unit: ReturnType<typeof readItem>; quantity: number; unitPrice: number; packName: string | null; packSize: unknown; lowered: boolean; promo: { id: string; cut: number } | null }
 function readSale(raw: unknown): Asked[] {
   if (!Array.isArray(raw) || !raw.length) throw userError('till.err.empty')
   if (raw.length > MAX_SALE_LINES) throw userError('invoices.err.tooMany', 400, undefined, { max: MAX_SALE_LINES })
-  return (raw as Record<string, unknown>[]).map(l => { const unit = readItem(l); return { unit, quantity: readQuantity(l?.quantity, 1, unit.measure), unitPrice: whole(l?.unitPrice, 0, MAX_CENTS), packName: l?.pack ? String((l.pack as { name?: unknown }).name ?? '') : null, packSize: (l?.pack as { size?: unknown } | null)?.size, lowered: l?.lowered === true } })
+  return (raw as Record<string, unknown>[]).map(l => { const unit = readItem(l), promo = l?.promo as { id?: unknown; cut?: unknown } | null; return { unit, quantity: readQuantity(l?.quantity, 1, unit.measure), unitPrice: whole(l?.unitPrice, 0, MAX_CENTS), packName: l?.pack ? String((l.pack as { name?: unknown }).name ?? '') : null, packSize: (l?.pack as { size?: unknown } | null)?.size, lowered: l?.lowered === true, promo: promo?.id ? { id: String(promo.id), cut: whole(promo.cut, 1, MAX_AMOUNT) } : null } })
 }
 function readOff(raw: unknown): Off {
   const x = (raw ?? {}) as { percent?: unknown; amount?: unknown }
@@ -215,7 +220,7 @@ function readOff(raw: unknown): Off {
   return x.amount ? { amount: whole(x.amount, 1, MAX_CENTS) } : null
 }
 export const saleRef = (id: string) => `sale:${id}`, returnRef = (id: string) => `salereturn:${id}`
-const pay = (tx: Tx, shiftId: string, of: { orderId: string } | { returnId: string }, rows: Row[], giftCardId: string | null) => tx.tillPayment.createMany({ data: rows.map(r => ({ shiftId, ...of, ...r, giftCardId: r.method === 'GIFT_CARD' ? giftCardId : null })) })
+const pay = (tx: Tx, shiftId: string, of: { orderId: string } | { returnId: string }, rows: Row[], giftCardId: string | null, customerId: string | null) => tx.tillPayment.createMany({ data: rows.map(r => ({ shiftId, ...of, ...r, giftCardId: r.method === 'GIFT_CARD' ? giftCardId : null, pointsOfId: r.method === 'POINTS' ? customerId : null })) })
 const cashOut = (rows: Row[]) => ({ usd: -rows.filter(r => r.method === 'CASH').reduce((n, r) => n + r.amount, 0), lbp: -rows.reduce((n, r) => n + (r.lbp ?? 0), 0) })
 
 // A sale made while the internet was down, sent when it was back. The customer paid and left, so it is recorded as it happened, at the
@@ -232,7 +237,7 @@ function readLate(input: Record<string, unknown>): Late | null {
 // `total`, `rate`: what the page showed. A price lowered by hand (`lowered`) and a discount count together: more than the cashier may
 // give needs a manager; a discount code needs nobody. Goods leave the register's location.
 export async function createSale(actor: Actor, input: Record<string, unknown>) {
-  const clientRef = refOf(input.clientRef), asked = readSale(input.lines), late = readLate(input), byHand = readOff(input.discount), change = CHANGE.find(c => c === input.change) ?? 'BOTH', yes = await approval(actor, input.approval), checks: Check[] = [], onDay = await companyToday()
+  const clientRef = refOf(input.clientRef), asked = readSale(input.lines), late = readLate(input), byHand = readOff(input.discount), change = CHANGE.find(c => c === input.change) ?? 'BOTH', yes = await approval(actor, input.approval), checks: Check[] = [], onDay = await companyToday(), clock = clockIn((await getCompanyProfile()).timeZone, late?.madeAt ?? new Date())
   if (byHand && input.coupon) throw userError('coupons.err.both')
   const check = (what: Check['what'], vars: Check['vars'] = {}) => { checks.push({ what, vars }) }, usd = (n: number) => formatMoney(n, 'en')
   return db.$transaction(async tx => {
@@ -252,7 +257,7 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     const vatBps = late?.vatBps ?? rules.vatBps, vatIncluded = late?.included ?? rules.pricesWithVat
     if (vatBps !== rules.vatBps || vatIncluded !== rules.pricesWithVat) check('vat', { percent: String(vatBps / 100) })
     const coupon = input.coupon ? await couponFor(input.coupon, customer?.id ?? null, onDay, tx) : null, off = coupon?.off ?? byHand, ids = [...new Set(asked.map(l => l.unit.productId))]
-    const products = new Map((await tx.product.findMany({ where: { id: { in: ids } }, include: { packs: true, variants: true } })).map(p => [p.id, p])), list = await pricesFor(customer?.id ?? null, ids, tx)
+    const products = new Map((await tx.product.findMany({ where: { id: { in: ids } }, include: { packs: true, variants: true, collections: { where: { collection: { isActive: true } }, select: { collectionId: true } } } })).map(p => [p.id, p])), list = await pricesFor(customer?.id ?? null, ids, tx)
     const goods = new Map<string, Unit & { measure: 'PIECE' | 'KG' | 'L' | 'M'; quantity: number; name: string }>()
     const items = asked.map(l => {
       const p = products.get(l.unit.productId), size = p?.variants.find(v => v.id === l.unit.variantId) ?? null
@@ -272,7 +277,18 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
       if (p.trackInventory) { const key = unitKey(l.unit), g = goods.get(key); if (g) g.quantity += l.quantity; else goods.set(key, { ...l.unit, quantity: l.quantity, name }) }
       return { productId: p.id, variantId: l.unit.variantId, name, sku: size?.sku ?? p.sku, measure: p.measure, pack, quantity: l.quantity, unitPrice: l.unitPrice, listPrice: normal, vatBps: p.taxable ? vatBps : 0 }
     })
-    const sums = priceSale(items, off, vatIncluded)
+    // A promotion that began or ended since the page showed it changes the total, and the cashier looks again. Offline, what the till took off stands.
+    const cuts: (Cut | null)[] = promote(items.map((i, n) => ({ ...i, categories: products.get(i.productId)!.collections.map(c => c.collectionId), lowered: asked[n].lowered })), await promosNow(tx), clock)
+    if (late) {
+      const known = new Map((await tx.promotion.findMany({ where: { id: { in: asked.flatMap(l => l.promo?.id ?? []) } }, select: { id: true, name: true } })).map(p => [p.id, p.name]))
+      asked.forEach(({ promo }, n) => {
+        if (promo?.id === cuts[n]?.id && promo?.cut === cuts[n]?.cut) return
+        if (promo && !known.has(promo.id)) throw userError('error.invalid')
+        check('promo', { name: items[n].name, was: usd(promo?.cut ?? 0), now: usd(cuts[n]?.cut ?? 0) }); cuts[n] = promo && { ...promo, name: known.get(promo.id)! }
+      })
+    }
+    const seller = await sellerOf(tx, input.salespersonId, customer ? (await tx.customer.findUniqueOrThrow({ where: { id: customer.id }, select: { salespersonId: true } })).salespersonId : null, !!late)
+    const sums = priceSale(items.map((i, n) => ({ ...i, cut: cuts[n]?.cut })), off, vatIncluded)
     if (coupon && sums.subtotal < (coupon.off.min ?? 0)) throw userError('coupons.err.min', 409, undefined, { code: coupon.code, amount: usd(coupon.off.min!) })
     if (sums.total < 1 || sums.total > MAX_AMOUNT) throw userError('bills.err.total')
     if (sums.total !== input.total) throw userError('invoices.err.changed', 409, 'CHANGED')
@@ -285,6 +301,14 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     if (left) throw userError('till.err.left', 409, undefined, { amount: usd(left) })
     const byCard = rows.find(r => r.method === 'GIFT_CARD')?.amount ?? 0, gift = byCard ? await giftCardFor(input.giftCard, onDay, tx) : null
     if (gift && gift.left < byCard) throw userError('gifts.err.left', 409, 'CARD', { amount: usd(gift.left) })
+    const byPoints = rows.find(r => r.method === 'POINTS')?.amount ?? 0
+    if (byPoints) {
+      if (!rules.tillPoints) throw userError('points.err.off', 409)
+      if (!customer) throw userError('points.err.who')
+      if (byPoints < rules.pointsLeast) throw userError('points.err.fewest', 409, undefined, { least: rules.pointsLeast })
+      const left = await pointsOf(tx, customer.id)
+      if (left < byPoints) throw userError('points.err.few', 409, 'CHANGED', { left })
+    }
     const later = rows.find(r => r.method === 'ACCOUNT')?.amount ?? 0
     if (later) {
       if (!customer) throw userError('till.err.who')
@@ -309,9 +333,12 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     const orderNumber = await nextNumber(tx, 'tillSale', 'S'), most = [...rows].sort((a, b) => b.amount - a.amount)[0].method
     const sale = await tx.order.create({ data: { id, orderNumber, channel: 'pos', userId: customer?.id ?? null, cashierId: actor.id, posShiftId: shift.id, locationId, clientRef, approvedById, currency: rules.currency, lbpRate: rate, vatBps, vatIncluded, subtotal: sums.subtotal, discountTotal: sums.discount, taxTotal: sums.vat, grandTotal: sums.total, notes: optional(input.note, 300),
       couponId: coupon?.id ?? null, couponCode: coupon?.code ?? null, createdAt: at, ...(late ? { sentAt: today, ...(checks.length ? { toCheck: checks } : {}) } : {}),
-      status: 'DELIVERED', fulfillmentStatus: 'FULFILLED', paymentStatus: 'PAID', paymentMethod: most === 'CASH_LBP' ? 'CASH' : most === 'ACCOUNT' || most === 'GIFT_CARD' ? 'WALLET' : most,
-      items: { create: items.map(({ pack, ...i }, n) => ({ ...i, position: n, packName: pack?.name ?? null, packSize: pack?.size ?? null, discount: sums.lines[n].discount, totalPrice: sums.lines[n].total, vatAmount: sums.lines[n].vatAmount })) } } })
-    await pay(tx, shift.id, { orderId: id }, rows, gift?.id ?? null)
+      status: 'DELIVERED', fulfillmentStatus: 'FULFILLED', paymentStatus: 'PAID', paymentMethod: most === 'CASH_LBP' ? 'CASH' : most === 'ACCOUNT' || most === 'GIFT_CARD' || most === 'POINTS' ? 'WALLET' : most,
+      items: { create: items.map(({ pack, ...i }, n) => ({ ...i, position: n, packName: pack?.name ?? null, packSize: pack?.size ?? null, discount: sums.lines[n].discount, totalPrice: sums.lines[n].total, vatAmount: sums.lines[n].vatAmount, promotionId: cuts[n]?.id ?? null, promoName: cuts[n]?.name ?? null, promoOff: cuts[n]?.cut ?? 0 })) } } })
+    await pay(tx, shift.id, { orderId: id }, rows, gift?.id ?? null, customer?.id ?? null)
+    await creditSale(tx, seller, { orderId: id })
+    const points = customer && rules.tillPoints ? earns(sums.total - byPoints, rules.pointsPerDollar) : 0
+    if (points) await tx.pointEntry.create({ data: { customerId: customer!.id, type: 'EARNED', points, orderId: id, actorId: actor.id } })
     if (later) await tx.customerAccountEntry.create({ data: { type: 'CHARGE', userId: customer!.id, orderId: id, shiftId: shift.id, amount: later, currency: rules.currency, onDay: readDay(onDay)!, reference: orderNumber, actorId: actor.id, approvedById, clientRef: `sale:${id}` } })
     return { again: false, sale, checks }
   }, TIMES)
@@ -362,7 +389,10 @@ export async function createReturn(actor: Actor, saleId: string, input: Record<s
     if (put.length) await moveStock(tx, { type: 'RETURN', reason, referenceId: returnRef(id), actorId: actor.id, costed: true }, put)
     const back = await tx.returnRequest.create({ data: { id, number, orderId: saleId, customerId: sale.userId, status: 'REFUNDED', reason, refundAmount: value, vatAmount: sums.vat, restock: put.length > 0, locationId: put.length ? sale.locationId : null, receivedAt: new Date(), refundedAt: new Date(), posShiftId: shift.id, cashierId: actor.id, approvedById, clientRef,
       items: { create: items.map(i => ({ orderItemId: i.id, productId: i.line.productId, variantId: i.line.variantId, quantity: i.quantity, condition: i.goods ? 'SELLABLE' : 'DAMAGED', total: i.total, vatAmount: i.vatAmount })) } } })
-    await pay(tx, shift.id, { returnId: id }, rows, giftCardId)
+    await pay(tx, shift.id, { returnId: id }, rows, giftCardId, sale.userId)
+    // What it had earned goes with it, as far as the customer still has it.
+    const earned = await tx.pointEntry.findUnique({ where: { orderId: saleId } }), taken = earned ? Math.min(nextShare(earned.points, sale.grandTotal - found.left, value, sale.grandTotal), await pointsOf(tx, earned.customerId)) : 0
+    if (taken > 0) await tx.pointEntry.create({ data: { customerId: earned!.customerId, type: 'BACK', points: -taken, returnId: id, actorId: actor.id } })
     if (onAccount) await tx.customerAccountEntry.create({ data: { type: 'REFUND', userId: customer!.id, orderId: saleId, returnId: id, shiftId: shift.id, amount: -onAccount, currency: sale.currency, onDay: readDay(await companyToday())!, reference: number, note: reason, actorId: actor.id, approvedById, clientRef: `return:${id}` } })
     await tx.order.update({ where: { id: saleId }, data: { paymentStatus: value === found.left ? 'REFUNDED' : 'PARTIALLY_REFUNDED' } })
     return { again: false, back }
@@ -370,7 +400,7 @@ export async function createReturn(actor: Actor, saleId: string, input: Record<s
 }
 // A sale with what of it can still come back. `moved`: how it was paid, less what was given back already.
 export async function returnable(id: string, tx: Tx | typeof db = db) {
-  const sale = await tx.order.findFirst({ where: { id, channel: 'pos' }, include: { items: { orderBy: [{ position: 'asc' }, { id: 'asc' }] }, tillPayments: { orderBy: [{ createdAt: 'asc' }, { amount: 'desc' }] } } })
+  const sale = await tx.order.findFirst({ where: { id, channel: 'pos' }, include: { items: { orderBy: [{ position: 'asc' }, { id: 'asc' }] }, tillPayments: { orderBy: [{ createdAt: 'asc' }, { amount: 'desc' }] }, points: { select: { points: true } }, credit: { select: { salesperson: { select: { id: true, name: true } } } } } })
   if (!sale) return null
   const returns = await tx.returnRequest.findMany({ where: { orderId: id }, orderBy: { createdAt: 'asc' }, include: { items: true, tillPayments: true } }), gone = new Map<string, number>()
   for (const r of returns) for (const i of r.items) gone.set(i.orderItemId, (gone.get(i.orderItemId) ?? 0) + i.quantity)
@@ -379,7 +409,7 @@ export async function returnable(id: string, tx: Tx | typeof db = db) {
 
 // A customer pays what they owe, or a deposit, into this drawer.
 export async function payAtTill(actor: Actor, input: Record<string, unknown>) {
-  if (!TENDERS.some(m => m === input.method && m !== 'ACCOUNT' && m !== 'GIFT_CARD')) throw userError('bills.err.method')
+  if (!TENDERS.some(m => m === input.method && m !== 'ACCOUNT' && m !== 'GIFT_CARD' && m !== 'POINTS')) throw userError('bills.err.method')
   return receivePayment(actor.id, { ...input, invoiceId: null, paidOn: await companyToday() }, async tx => {
     const shift = await myShift(tx, actor.id)
     if (input.method === 'CASH_LBP' && await currentRate(tx) !== input.rate) throw userError('till.err.rate', 409, 'CHANGED')
@@ -440,6 +470,6 @@ export async function receiptOf(id: string, screen: Say, returnId?: string): Pro
   if (!found || (returnId && !back)) return null
   const { sale, customer, shift, who } = found, say = customer ? sayTo(customer) : screen, { t } = say, late = !back && sale.sentAt && sale.clientRef ? lateNumber(sale.clientRef) : ''
   return writeSlip(say, slipCompany(await getCompanyProfile()), { back: !!back, number: back?.number ?? sale.orderNumber, at: back?.createdAt ?? sale.createdAt, discount: sale.discountTotal, code: sale.couponCode, total: back ? back.refundAmount : sale.grandTotal, vat: back ? back.vatAmount : sale.taxTotal, vatBps: sale.vatBps, rate: sale.lbpRate, paid: back ? back.tillPayments : sale.tillPayments,
-    facts: [[t('till.cashier'), who.get((back ?? sale).cashierId ?? '') ?? ''], back ? [t('till.sale'), sale.orderNumber] : [t('till.register'), shift.register.name], ...(late ? [[t('till.late.number'), late] as [string, string]] : []), ...(customer ? [[t('invoices.customer'), customer.name] as [string, string]] : [])],
+    facts: [[t('till.cashier'), who.get((back ?? sale).cashierId ?? '') ?? ''], back ? [t('till.sale'), sale.orderNumber] : [t('till.register'), shift.register.name], ...(late ? [[t('till.late.number'), late] as [string, string]] : []), ...(customer ? [[t('invoices.customer'), customer.name] as [string, string]] : [])], points: back ? 0 : sale.points?.points ?? 0,
     lines: back ? back.items.map(i => ({ ...sale.items.find(l => l.id === i.orderItemId)!, quantity: i.quantity, totalPrice: i.total, discount: 0 })) : sale.items })
 }

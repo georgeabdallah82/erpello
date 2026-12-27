@@ -4,7 +4,7 @@
 - A code takes a percentage or an amount off a whole sale at the till, from a smallest sale up, between two days, so many times in all, or once for each customer. Off until the company turns codes on.
 - A sale takes a code **or** a discount given by hand, never both. A code needs no manager: whoever may make codes already decided. A price lowered by hand beside a code still counts against the cashier's limit.
 - How often a code was used is counted from the sales with the code held, so its last use goes to one sale. There is no counter that could drift. A return doesn't give a use back.
-- Codes don't choose products. Promotions, which do, come later. They work at the till only, not on invoices.
+- Codes don't choose products. Promotions do (027). They work at the till only, not on invoices.
 
 ## Gift cards (`lib/gift-cards-server.ts`)
 - Selling one is no sale. The money goes into the drawer and is owed (2200) until someone buys with the card; VAT is on what they buy. A card given for nothing is a discount. What is left on a card that is closed is income (4910, a new account). The accountant should confirm both.

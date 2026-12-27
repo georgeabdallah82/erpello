@@ -40,6 +40,9 @@ model SalesOrder {
   lines        SalesOrderLine[]
   deliveries   SalesDelivery[]
 
+  salespersonId String?
+  salesperson Salesperson? @relation(fields: [salespersonId], references: [id], onDelete: Restrict)
+  @@index([salespersonId])
   @@index([kind, status])
   @@index([userId])
 }

@@ -25,6 +25,7 @@ import { LINK_PAGES, linkChecks } from './links'
 import { ORDER_PAGES, orderChecks } from './orders'
 import { TILL_PAGES, tillChecks } from './till'
 import { CODE_PAGES, tillCodeChecks } from './till-codes'
+import { MORE_PAGES, tillMoreChecks } from './till-more'
 import { VALUE_PAGES, valueChecks } from './stock-value'
 import { STOCK_PAGES, stockChecks } from './stock'
 
@@ -164,7 +165,8 @@ async function main() {
     const linked = await linkChecks({ BASE, page, browser, bank, password: PASSWORD, customer: customers.customer, driver: orders.driver, check, shot, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }) }, sql: query => admin(query, urlOf(names[1])) })
     const till = await tillChecks({ BASE, page, password: PASSWORD, customer: customers.customer, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, till.pages)
     Object.assign(ONE, await tillCodeChecks({ BASE, page, browser, check, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }) }, sql: query => admin(query, urlOf(names[1])) }))
-    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, ...ORDER_PAGES, ...LINK_PAGES, ...TILL_PAGES, ...CODE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
+    Object.assign(ONE, await tillMoreChecks({ BASE, page, browser, check, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }) }, sql: query => admin(query, urlOf(names[1])) }))
+    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, ...ORDER_PAGES, ...LINK_PAGES, ...TILL_PAGES, ...CODE_PAGES, ...MORE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       const wide: string[] = []
       for (const lang of ['en', 'ar']) {
@@ -211,6 +213,9 @@ async function main() {
       assert.equal((await omar.send(products.path)).status, 404); assert.ok(!(await omar.send(products.path)).text.includes('Koura'))
       for (const path of Object.values(ONE)) assert.equal((await omar.send(path)).status, 404, path)
       assert.equal((await omar.send(`/api/files/${products.photo}`)).status, 404)
+      // Salespeople, promotions and points: nothing of A's can be changed, credited or handed over.
+      const [[aSeller], [aPromo], [aSale]] = await Promise.all(['SELECT id FROM "Salesperson" LIMIT 1', 'SELECT id FROM "Promotion" LIMIT 1', `SELECT id FROM "Order" WHERE channel = 'pos' LIMIT 1`].map(q => admin(q, urlOf(names[1]))))
+      for (const [path, method, body] of [['salespeople', 'PATCH', { id: aSeller.id, name: 'Taken' }], ['salespeople/credit', 'PATCH', { orderId: aSale.id, salespersonId: null }], ['salespeople/handover', 'POST', { from: aSeller.id, to: 'another' }], ['promotions', 'PATCH', { id: aPromo.id, name: 'Taken', kind: 'PERCENT', percent: 5, everything: true }], ['promotions', 'POST', { name: 'Theirs', kind: 'PERCENT', percent: 5, products: [products.id] }], ['points', 'POST', { customerId: ONE.pointsCustomer.split('/').at(-1), clientRef: 'from-another', points: 5, reason: 'not theirs' }]] as const) assert.equal((await omar.send(`/api/admin/${path}`, method, body)).status, 404, path)
       const [transferId, takeId] = [stock.transfer, stock.take].map(p => p.split('/').at(-1)), item = { productId: products.id, locationId: stock.location }
       assert.deepEqual((await omar.ok(`/api/admin/stock/find?q=koura&location=${stock.location}`)).data.items, []); assert.deepEqual((await omar.ok(`/api/admin/labels?product=${products.id}`)).data.items, []); assert.deepEqual((await omar.ok(`/api/admin/labels?location=${stock.location}`)).data.items, []); assert.equal((await omar.send(`/api/admin/stock-takes/${takeId}/sheet`)).status, 404)
       assert.deepEqual((await omar.ok('/api/admin/receivables?q=nazih')).data.customers, []); assert.deepEqual((await omar.ok(`/api/admin/invoices?customer=${customers.customer}&item=${products.id}:`)).data.items, [])
@@ -218,7 +223,7 @@ async function main() {
       for (const [kind, id] of [['invoice', linked.invoice], ['quote', linked.quote], ['driver', orders.driver]]) assert.equal((await omar.send('/api/admin/links', 'PATCH', { kind, id, action: 'off' })).status, 404, `link of ${kind}`)
       assert.equal((await omar.send(`/api/admin/invoices/${linked.invoice}`, 'PATCH', { action: 'checkPayment', ref: [...bank.orders.keys()].at(-1) })).status, 404); assert.ok(!(await omar.send('/admin/settings/online-payment')).text.includes('SHOP1'))
       for (const [kind, id] of [['orders', orders.order], ['quotes', orders.quote], ['orders', `${orders.order}/edit`], ['deliveries', orders.delivery]]) assert.equal((await omar.send(`/admin/${kind}/${id}`)).status, 404, `${kind}/${id}`)
-      assert.deepEqual((await omar.ok('/api/admin/till/customers?q=nazih')).data.customers, []); assert.deepEqual((await omar.ok(`/api/admin/till/customers?id=${customers.customer}`)).data, { owed: 0, ahead: 0 }); assert.deepEqual((await omar.ok(`/api/admin/till/items?customer=${customers.customer}&item=${products.id}:`)).data.items, [])
+      assert.deepEqual((await omar.ok('/api/admin/till/customers?q=nazih')).data.customers, []); assert.deepEqual((await omar.ok(`/api/admin/till/customers?id=${customers.customer}`)).data, { owed: 0, ahead: 0, points: 0 }); assert.deepEqual((await omar.ok(`/api/admin/till/items?customer=${customers.customer}&item=${products.id}:`)).data.items, [])
       const whole = { name: 'X', sku: 'X', basePrice: 1, status: 'ACTIVE' }
       for (const [path, method, body, status] of [
         [`/api/admin/products/${products.id}`, 'PATCH', { ...whole, updatedAt: '' }, 404], [`/api/admin/products/${products.id}`, 'DELETE', undefined, 404], [`/api/admin/products/${products.id}/duplicate`, 'POST', undefined, 404],

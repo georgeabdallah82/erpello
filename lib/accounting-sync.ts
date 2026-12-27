@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { billPosting, costPosting, creditNotePosting, customerEntryPosting, delta, deliveryPosting, entryDate, invoicePosting, giftCardPosting, isBalanced, salePosting, saleReturnPosting, stockPosting, supplierPaymentPosting, supplierReturnPosting, tillCashPosting, tillClosePosting, type EntrySource, type Posting } from '@/lib/accounting'
+import { billPosting, costPosting, creditNotePosting, customerEntryPosting, delta, deliveryPosting, entryDate, invoicePosting, giftCardPosting, isBalanced, pointsPosting, salePosting, saleReturnPosting, stockPosting, supplierPaymentPosting, supplierReturnPosting, tillCashPosting, tillClosePosting, type EntrySource, type Posting } from '@/lib/accounting'
 import { companyToday, day } from '@/lib/batches'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { db } from '@/lib/prisma'
@@ -91,7 +91,9 @@ const findTillCloses: Finder = async (tx, after, { timeZone }) => (await tx.$que
   SELECT x."id", x."number", x."closedAt" AS at, x."difference" FROM "PosShift" x WHERE x."difference" <> 0 AND ${NEW('tillclose:', after)}`).map(r => tillClosePosting({ ...r, date: dayIn(r.at, timeZone) }))
 const findGiftCards: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<{ id: string; type: string; last4: string; at: Date; amount: number; method: string | null }[]>`
   SELECT x."id", x."type", g."last4", x."createdAt" AS at, x."amount", x."method" FROM "GiftCardEntry" x JOIN "GiftCard" g ON g."id" = x."cardId" WHERE x."amount" <> 0 AND ${NEW('gift:', after)}`).map(r => giftCardPosting({ ...r, date: dayIn(r.at, timeZone) }))
-const FINDERS: Finder[] = [findStock, findDeliveries, findBills, findSupplierPayments, findSupplierReturns, findCostChanges, findInvoices, findCreditNotes, findCustomerMoney, findSales, findSaleReturns, findTillCash, findTillCloses, findGiftCards]
+const findPoints: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<{ id: string; customer: string; at: Date; points: number }[]>`
+  SELECT x."id", c."name" AS customer, x."createdAt" AS at, x."points" FROM "PointEntry" x JOIN "Customer" c ON c."id" = x."customerId" WHERE ${NEW('points:', after)}`).map(r => pointsPosting({ ...r, date: dayIn(r.at, timeZone) }))
+const FINDERS: Finder[] = [findStock, findDeliveries, findBills, findSupplierPayments, findSupplierReturns, findCostChanges, findInvoices, findCreditNotes, findCustomerMoney, findSales, findSaleReturns, findTillCash, findTillCloses, findGiftCards, findPoints]
 
 // Held until the transaction ends. Closing a month takes it too.
 export async function lockLedger(tx: Tx) { await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ledger'))` }

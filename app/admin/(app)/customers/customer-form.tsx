@@ -2,13 +2,14 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Dialog } from '@/components/dialog'
+import { SellerField } from '@/components/seller'
 import { useSend } from '@/components/use-send'
 import { LANGUAGE_NAMES, LOCALES, type Locale, type MessageKey } from '@/lib/i18n'
 import { useI18n } from '@/lib/i18n/client'
 
-export type CustomerFields = { id: string; code: string; name: string; contact: string; phone: string; email: string; vatNumber: string; language: Locale; notes: string; active: boolean; priceListId: string; groups: string[] }
-export type Choices = { groups: string[]; lists: { id: string; name: string }[]; canGroup: boolean; canList: boolean }
-export const newCustomer = (language: Locale): CustomerFields => ({ id: '', code: '', name: '', contact: '', phone: '', email: '', vatNumber: '', language, notes: '', active: true, priceListId: '', groups: [] })
+export type CustomerFields = { id: string; code: string; name: string; contact: string; phone: string; email: string; vatNumber: string; language: Locale; notes: string; active: boolean; priceListId: string; salespersonId: string; groups: string[] }
+export type Choices = { groups: string[]; lists: { id: string; name: string }[]; people: { id: string; name: string }[]; canGroup: boolean; canList: boolean }
+export const newCustomer = (language: Locale): CustomerFields => ({ id: '', code: '', name: '', contact: '', phone: '', email: '', vatNumber: '', language, notes: '', active: true, priceListId: '', salespersonId: '', groups: [] })
 export function CustomerForm({ start, choices, onClose }: { start: CustomerFields; choices: Choices; onClose: () => void }) {
   const { t } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), [form, setForm] = useState(start), [fresh, setFresh] = useState(''), [error, setError] = useState(''), [twin, setTwin] = useState(false)
   const set = (more: Partial<CustomerFields>) => setForm({ ...form, ...more }), known = [...new Set([...choices.groups, ...form.groups])]
@@ -24,6 +25,7 @@ export function CustomerForm({ start, choices, onClose }: { start: CustomerField
     <div className="grid2">{field('phone', 'common.phone', 40, { type: 'tel', dir: 'ltr' }, 'suppliers.phone.hint')}{field('contact', 'customers.contact', 120)}{field('email', 'common.email', 200, { type: 'email', dir: 'ltr' })}{field('vatNumber', 'company.vatNumber', 60, { dir: 'ltr' })}
       {field('code', 'customers.code', 30, { dir: 'ltr' }, 'customers.code.hint')}<div className="field"><label htmlFor="customer-language">{t('customers.language')}</label><select id="customer-language" value={form.language} onChange={e => set({ language: e.target.value as Locale })}>{LOCALES.map(l => <option key={l} value={l}>{LANGUAGE_NAMES[l]}</option>)}</select><small>{t('customers.language.hint')}</small></div></div>
     {choices.canList && choices.lists.length > 0 && <div className="field"><label htmlFor="customer-list">{t('customers.list')}</label><select id="customer-list" value={form.priceListId} onChange={e => set({ priceListId: e.target.value })}><option value="">{t('customers.list.none')}</option>{choices.lists.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>}
+    <SellerField id="customer-seller" people={choices.people} value={form.salespersonId} onPick={salespersonId => set({ salespersonId })} />
     {choices.canGroup && <fieldset className="stack"><legend>{t('customers.groups')}</legend>{known.length > 0 && <div className="row">{known.map(g => <label key={g} className="tick"><input type="checkbox" checked={form.groups.includes(g)} onChange={e => set({ groups: e.target.checked ? [...form.groups, g] : form.groups.filter(x => x !== g) })} /><span><bdi>{g}</bdi></span></label>)}</div>}
       <div className="field"><label htmlFor="customer-group">{t('customers.group.new')}</label><input id="customer-group" dir="auto" maxLength={200} value={fresh} onChange={e => setFresh(e.target.value)} /><small>{t('customers.group.hint')}</small></div></fieldset>}
     <div className="field"><label htmlFor="customer-notes">{t('suppliers.notes')}</label><textarea id="customer-notes" dir="auto" rows={2} maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })} /></div>

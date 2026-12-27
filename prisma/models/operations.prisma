@@ -229,6 +229,7 @@ model ReturnRequest {
   exchangeOrderId String?
   clientRef     String?      @unique
   items         ReturnItem[]
+  points PointEntry?
   @@index([orderId])
   @@index([status])
   @@index([posShiftId])
@@ -529,4 +530,92 @@ model EmailOptOut {
   email     String   @unique
   source    String   @default("cart_reminder")
   createdAt DateTime @default(now())
+}
+
+// ---- Salespeople, promotions, points (docs/decisions/027-salespeople-promotions-points.md) ----
+model Salesperson {
+  id            String        @id @default(cuid())
+  // Unique whatever the capitals (an index in the migration).
+  name          String
+  phone         String?
+  // Their own sign-in, if they have one.
+  userId        String?       @unique
+  user          User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  // Their part of what they sell without VAT, in hundredths of a percent.
+  commissionBps Int           @default(0)
+  active        Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @default(now()) @updatedAt
+  credits       SalesCredit[]
+  customers     Customer[]
+  salesOrders   SalesOrder[]
+}
+
+// Who made a till sale or an invoice, with their commission at that moment.
+model SalesCredit {
+  id            String           @id @default(cuid())
+  salespersonId String
+  salesperson   Salesperson      @relation(fields: [salespersonId], references: [id], onDelete: Restrict)
+  orderId       String?          @unique
+  order         Order?           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  invoiceId     String?          @unique
+  invoice       CustomerInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  commissionBps Int
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @default(now()) @updatedAt
+  @@index([salespersonId])
+}
+
+model Promotion {
+  id         String          @id @default(cuid())
+  name       String
+  // PERCENT or BUY_GET (lib/promotions.ts).
+  kind       String
+  percentBps Int
+  buyCount   Int?
+  getCount   Int?
+  everything Boolean         @default(false)
+  startsOn   DateTime?       @db.Date
+  endsOn     DateTime?       @db.Date
+  // A bit for each weekday, Sunday first; minutes since midnight where the company is.
+  days       Int             @default(127)
+  fromMinute Int             @default(0)
+  toMinute   Int             @default(1440)
+  active     Boolean         @default(true)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @default(now()) @updatedAt
+  items      PromotionItem[]
+  sold       OrderItem[]
+}
+
+model PromotionItem {
+  id           String      @id @default(cuid())
+  promotionId  String
+  promotion    Promotion   @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  productId    String?
+  product      Product?    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  collectionId String?
+  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  @@unique([promotionId, productId], map: "PromotionItem_product_key")
+  @@unique([promotionId, collectionId], map: "PromotionItem_collection_key")
+  @@index([productId])
+  @@index([collectionId])
+}
+
+// EARNED, BACK, GIVEN or TAKEN. Points spent are TillPayments. One point is one cent.
+model PointEntry {
+  id         String         @id @default(cuid())
+  customerId String
+  customer   Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  type       String
+  points     Int
+  orderId    String?        @unique
+  order      Order?         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  returnId   String?        @unique
+  return     ReturnRequest? @relation(fields: [returnId], references: [id], onDelete: Restrict)
+  reason     String?
+  actorId    String
+  clientRef  String?        @unique
+  createdAt  DateTime       @default(now())
+  @@index([customerId])
 }

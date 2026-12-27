@@ -32,6 +32,10 @@ export type Permission =
   | 'collections.view' | 'collections.manage'
   | 'coupons.view' | 'coupons.manage'
   | 'giftCards.view' | 'giftCards.manage'
+  // Promotions and loyalty points at the till; salespeople and what they sold.
+  | 'promotions.view' | 'promotions.manage'
+  | 'loyalty.view' | 'loyalty.manage'
+  | 'salespeople.view' | 'salespeople.manage'
   | 'users.view' | 'users.manage'
   | 'activity.view'
   | 'shipping.view' | 'shipping.manage'
@@ -73,6 +77,9 @@ export const ALL_PERMISSIONS: Permission[] = [
   'collections.view', 'collections.manage',
   'coupons.view', 'coupons.manage',
   'giftCards.view', 'giftCards.manage',
+  'promotions.view', 'promotions.manage',
+  'loyalty.view', 'loyalty.manage',
+  'salespeople.view', 'salespeople.manage',
   'users.view', 'users.manage',
   'activity.view',
   'shipping.view', 'shipping.manage',

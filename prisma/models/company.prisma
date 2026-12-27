@@ -31,6 +31,10 @@ model CompanyProfile {
   tillCodes      Boolean @default(false)
   tillGiftCards  Boolean @default(false)
   updatedAt DateTime @default(now()) @updatedAt
+  // Loyalty points at the till: on or off, points for each dollar, and the fewest that can be used at once.
+  tillPoints Boolean @default(false)
+  pointsPerDollar Int @default(1)
+  pointsLeast Int @default(100)
 }
 
 // Roles a company makes for itself, next to the built-in ones (lib/permissions.ts).
