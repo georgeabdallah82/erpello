@@ -31,7 +31,7 @@ export async function stockChecks({ BASE, page, password, product, check, shot, 
     await page.getByRole('row').filter({ hasText: 'OIL-1' }).getByText('+24').waitFor(); assert.deepEqual(await shelf(), { 'Hamra shop OIL-1': 0, 'Hamra shop OIL-2': 0 }, 'counting changes nothing'); await shot('16-stock-take')
     await page.getByRole('button', { name: 'Post', exact: true }).click(); await inDialog('Post')
     // Asked for the password unless it was given in the last few minutes.
-    const ask = page.getByLabel('Password or code'), done = page.getByText(/^Posted .+\d/); await ask.or(done).first().waitFor()
+    const ask = page.getByLabel('Password or code'), done = page.locator('.note').getByText(/^Posted .+\d/); await ask.or(done).first().waitFor()
     if (await ask.isVisible()) { await ask.fill(password); await page.getByRole('button', { name: 'Continue' }).click() }
     await done.waitFor(); assert.deepEqual(await shelf(), { 'Hamra shop OIL-1': 24, 'Hamra shop OIL-2': 10 }); assert.equal(await page.getByRole('button', { name: 'Post', exact: true }).count(), 0)
   })
@@ -41,9 +41,9 @@ export async function stockChecks({ BASE, page, password, product, check, shot, 
     await page.getByLabel(/^Quantity: /).fill('50'); await page.getByRole('button', { name: 'Save draft' }).click(); await page.waitForURL(/transfers\/(?!new)[\w-]+$/); transfer = new URL(page.url()).pathname
     // More than there is: said by name, and nothing moves. Then the right number, saved and sent in one go.
     await page.getByRole('button', { name: 'Send', exact: true }).click(); await inDialog('Send'); await page.getByRole('alert').filter({ hasText: 'Not enough of Koura olive oil' }).waitFor()
-    await page.getByLabel(/^Quantity: /).fill('5'); await page.getByRole('button', { name: 'Send', exact: true }).click(); await inDialog('Send'); await page.getByText('On its way').waitFor(); assert.equal((await shelf())['Hamra shop OIL-2'], 5)
+    await page.getByLabel(/^Quantity: /).fill('5'); await page.getByRole('button', { name: 'Send', exact: true }).click(); await inDialog('Send'); await page.locator('.title').getByText('On its way').waitFor(); assert.equal((await shelf())['Hamra shop OIL-2'], 5)
     await page.getByLabel(/^Arrived: /).fill('4'); await page.getByText('Pieces that didn’t arrive: 1').waitFor(); await shot('17-transfer'); await page.getByRole('button', { name: 'Receive' }).click(); await inDialog('Receive')
-    await page.getByText('Received', { exact: true }).waitFor(); assert.deepEqual(await shelf(), { 'Hamra shop OIL-1': 24, 'Hamra shop OIL-2': 5, 'Dora warehouse OIL-2': 4 })
+    await page.locator('.title').getByText('Received', { exact: true }).waitFor(); assert.deepEqual(await shelf(), { 'Hamra shop OIL-1': 24, 'Hamra shop OIL-2': 5, 'Dora warehouse OIL-2': 4 })
   })
   await check('stock is corrected by hand on what is there now, and the item shows everything that happened', async () => {
     await page.goto(`${BASE}/admin/stock`); await page.getByRole('row').filter({ hasText: 'OIL-2' }).getByRole('link').click(); await page.getByRole('heading', { name: 'Koura olive oil' }).waitFor()

@@ -31,7 +31,7 @@ export function PlacedOrder({ id, updatedAt, lines: ordered, today, place }: { i
   }
   const coming = addUp(lines.map(l => ({ n: l.now ?? 0, measure: l.measure }))), value = lines.reduce((n, l) => n + nextShare(l.total, l.received, Math.min(l.now ?? 0, l.ordered - l.received), l.ordered), 0), missing = addUp(ordered.map(l => ({ n: l.ordered - l.received, measure: l.measure })))
   const TEXT: Record<Ask, { title: string; body: string }> = { receive: { title: t('transfers.receive'), body: t('purchases.receive.body', { count: sumText(t, coming, true), value: formatMoney(value, locale), place }) }, finish: { title: t('purchases.finish'), body: t('purchases.finish.body', { count: sumText(t, missing, true) }) }, reopen: { title: t('purchases.reopen'), body: t('purchases.reopen.body') }, cancel: { title: t('purchases.cancel'), body: t('purchases.cancel.body') } }
-  return <section className="card"><h2>{t('purchases.receive')}</h2><p>{t('purchases.receive.how')}</p>
+  return <section className="card" id="receive"><h2>{t('purchases.receive')}</h2><p>{t('purchases.receive.how')}</p>
     <div className="grid2"><div className="field"><label htmlFor="received-on">{t('batches.receivedOn')}</label><input id="received-on" type="date" max={today} value={receivedOn} onChange={e => setReceivedOn(e.target.value)} /></div><div className="field"><label htmlFor="reference">{t('purchases.reference')}</label><input id="reference" dir="auto" maxLength={60} value={reference} onChange={e => { setDirty(true); setReference(e.target.value) }} /></div></div>
     <label className="tick"><input type="checkbox" checked={lots} onChange={e => setLots(e.target.checked)} /><span>{t('purchases.lots')}<small>{t('purchases.lots.hint')}</small></span></label>
     <div className="table-wrap inputs"><table><thead><tr><th>{t('products.product')}</th><th className="num">{t('purchases.toCome')}</th><th className="num">{t('purchases.now')}</th>{lots && <><th>{t('batches.lot')}</th><th>{t('batches.expires')}</th></>}</tr></thead><tbody>{lines.map(l => { const name = [l.name, l.size].filter(Boolean).join(', '); return <tr key={l.id}>
@@ -55,7 +55,7 @@ export function SendOrder({ message, whatsapp, email, subject, children }: { mes
   const { t } = useI18n(), [ready, setReady] = useState(false)
   useEffect(() => setReady(true), [])
   const text = encodeURIComponent(message)
-  return <section className="card"><h2>{t('purchases.send')}</h2><p>{t('purchases.send.how')}</p><div className="row"><button type="button" className="btn" onClick={() => window.print()}>{t('purchases.print')}</button>
-    {whatsapp && <a className="btn" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${whatsapp}?text=${text}`}>{'WhatsApp'}</a>}{email && <a className="btn" target="_blank" rel="noopener noreferrer" href={`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${text}`}>{t('common.email')}</a>}<CopyButton text={message} /></div>
-    {!whatsapp && <p className="muted">{t('purchases.noPhone')}</p>}{ready && createPortal(<div className="print-sheet">{children}</div>, document.body)}</section>
+  return <><button type="button" className="btn" onClick={() => window.print()}>{t('purchases.print')}</button>
+    {whatsapp && <a className="btn" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${whatsapp}?text=${text}`}>{'WhatsApp'}</a>}{email && <a className="btn" target="_blank" rel="noopener noreferrer" href={`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${text}`}>{t('common.email')}</a>}<CopyButton text={message} />{!whatsapp && <span className="muted">{t('purchases.noPhone')}</span>}
+    {ready && createPortal(<div className="print-sheet">{children}</div>, document.body)}</>
 }

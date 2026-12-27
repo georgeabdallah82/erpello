@@ -14,6 +14,8 @@ import { notCounted, takeLines, takeTotals, takeWeighed } from '@/lib/stock-take
 import { TAKE_PILL } from '../pill'
 import { CountPanel } from './count-panel'
 import { RemoveCount } from './remove-count'
+import { RecordPage } from '@/components/record'
+import { stepsOf } from '@/lib/steps'
 
 const SIZE = 100
 export async function generateMetadata() { return { title: (await getI18n()).t('takes.take') } }
@@ -29,7 +31,7 @@ export default async function StockTakePage({ params, searchParams }: { params: 
   const lines = await takeLines(take.id, only, page, SIZE), link = (show: boolean, p = 1) => `/admin/stock-takes/${take.id}${show || p > 1 ? `?${new URLSearchParams({ ...(show ? { show: 'changed' } : {}), ...(p > 1 ? { page: String(p) } : {}) })}` : ''}`
   // What stock is worth is only for people who see costs.
   const costs = hasPermission(user, 'products.manage'), money = (cents: number) => <span className="ltr">{formatMoney(cents, locale)}</span>
-  return <><div className="page-head"><div><h1>{t('takes.take')} <span className="ltr">{take.number}</span></h1><p><bdi>{location?.name}</bdi>{` · ${formatDateTime(take.createdAt, locale, timeZone)}`}{take.note && <> · <bdi>{take.note}</bdi></>}</p></div><div className="row">{take.opening && <span className="pill">{t('takes.opening')}</span>}<span className={TAKE_PILL[take.status]}>{t(`takes.status.${take.status as 'OPEN'}`)}</span></div></div>
+  return <RecordPage title={<><h1>{t('takes.take')} <span className="ltr">{take.number}</span></h1>{take.opening && <span className="pill">{t('takes.opening')}</span>}<span className={TAKE_PILL[take.status]}>{t(`takes.status.${take.status as 'OPEN'}`)}</span></>} sub={<><bdi>{location?.name}</bdi>{` · ${formatDateTime(take.createdAt, locale, timeZone)}`}{take.note && <> · <bdi>{take.note}</bdi></>}</>} about={[{ entity: 'StockTake', id: take.id }]} steps={stepsOf([{ at: 'OPEN', label: t('takes.status.OPEN') }, { at: 'POSTED', label: t('takes.status.POSTED') }], take.status, take.status === 'CANCELLED' ? { label: t('takes.status.CANCELLED') } : undefined)}>
     {take.postedAt && <p className="note note-ok">{t('takes.postedOn', { when: formatDateTime(take.postedAt, locale, timeZone) })}</p>}
     {canEdit && <CountPanel id={take.id} locationId={take.locationId} counted={totals.lines} changed={totals.changed} />}
     <section className="card"><h2>{t('takes.result')}</h2><ul className="plain-list">
@@ -41,5 +43,5 @@ export default async function StockTakePage({ params, searchParams }: { params: 
     {lines.length ? <div className="table-wrap"><table><thead><tr><th>{t('products.product')}</th><th className="num">{t('takes.expected')}</th><th className="num">{t('takes.counted')}</th><th className="num">{t('takes.difference')}</th><th>{t('activity.who')}</th>{canEdit && <th aria-label={t('takes.remove')} />}</tr></thead><tbody>{lines.map(l => { const d = l.counted - l.expected; return <tr key={l.id}>
       <td><Link href={`/admin/stock/${l.productId}`}><bdi>{l.name}</bdi></Link>{l.size && <span className="muted"> · <bdi>{l.size}</bdi></span>}<div className="muted"><span className="ltr">{l.sku}</span></div></td><td className="num">{qty(t, l.expected, l.measure)}</td><td className="num"><strong>{qty(t, l.counted, l.measure)}</strong></td><td className="num"><span className={d < 0 ? 'problem' : undefined}><Delta t={t} n={d} measure={l.measure} /></span></td><td>{l.by}<div className="muted">{formatDateTime(l.countedAt, locale, timeZone)}</div></td>{canEdit && <td className="actions"><RemoveCount takeId={take.id} lineId={l.id} name={l.size ? `${l.name}, ${l.size}` : l.name} /></td>}</tr> })}</tbody></table></div> : <p className="card">{t(only ? 'takes.noDifferences' : 'takes.noneCounted')}</p>}
     {pages > 1 && <nav className="pager" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link(only, page - 1)}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link(only, page + 1)}>{t('common.next')}</Link>}</nav>}
-  </>
+  </RecordPage>
 }

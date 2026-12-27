@@ -13,6 +13,7 @@ import { pageUser } from '@/lib/page'
 import { hasPermission } from '@/lib/permissions'
 import { db } from '@/lib/prisma'
 import { StockItem } from './stock-item'
+import { RecordPage } from '@/components/record'
 
 const HISTORY = 100
 export async function generateMetadata() { return { title: (await getI18n()).t('page.stock') } }
@@ -39,7 +40,8 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
   if (p.variants.length && shelf.some(s => !s.variantId && s.quantity)) units.unshift({ variantId: null, size: t('stock.noSize'), sku: p.sku })
   const rows = units.flatMap(u => locations.map(l => { const s = shelf.find(x => x.variantId === u.variantId && x.locationId === l.id); return { ...u, productId: p.id, locationId: l.id, location: l.name, onHand: s?.quantity ?? 0, reserved: s?.reserved ?? 0, low: s?.lowStockThreshold ?? null } }))
   const sizeOf = new Map(shelf.map(s => [s.id, { size: p.variants.find(v => v.id === s.variantId)?.name ?? null, location: s.location.name }])), who = new Map(people.map(x => [x.id, x.name]))
-  return <><div className="page-head"><div><h1><bdi>{p.name}</bdi></h1><p><span className="ltr">{p.sku}</span></p></div>{hasPermission(user, 'products.view') && <Link className="btn" href={`/admin/products/${p.id}`}>{t('stock.toProduct')}</Link>}</div>
+  const sum = (pick: (r: typeof rows[number]) => number) => qty(t, rows.reduce((n, r) => n + pick(r), 0), p.measure)
+  return <RecordPage title={<h1><bdi>{p.name}</bdi></h1>} sub={<span className="ltr">{p.sku}</span>} actions={hasPermission(user, 'products.view') && <Link className="btn" href={`/admin/products/${p.id}`}>{t('stock.toProduct')}</Link>} shortcuts={p.trackInventory ? [{ label: t('stock.onHand'), value: sum(r => r.onHand) }, { label: t('stock.reserved'), value: sum(r => r.reserved) }, { label: t('stock.free'), value: sum(r => r.onHand - r.reserved) }] : []}>
     {!p.trackInventory && <p className="note">{t('stock.untracked')}</p>}
     {!locations.length ? <NoLocation /> : (p.trackInventory || rows.some(r => r.onHand)) && <StockItem measure={p.measure} rows={rows} canEdit={hasPermission(user, 'inventory.manage')} sizes={p.variants.length > 0} />}
     {holding.length > 0 && <section className="card"><h2>{t('orders.holding')}</h2><div className="table-wrap"><table><thead><tr><th>{t('orders.order')}</th><th>{t('invoices.customer')}</th>{p.variants.length > 0 && <th>{t('stock.size')}</th>}<th>{t('orders.wanted')}</th><th className="num">{t('orders.held')}</th><th className="num">{t('orders.waitingFor')}</th></tr></thead><tbody>{holding.map(h => <tr key={`${h.id}:${h.size}`}><td><Link className="ltr" href={`/admin/orders/${h.id}`}>{h.number}</Link></td><td><bdi>{h.customer}</bdi></td>{p.variants.length > 0 && <td><bdi>{h.size}</bdi></td>}<td>{h.wantedOn ? formatDay(h.wantedOn, locale) : '–'}</td><td className="num">{qty(t, h.reserved, p.measure)}</td><td className="num">{h.waiting ? <strong className="bad">{qty(t, h.waiting, p.measure)}</strong> : '–'}</td></tr>)}</tbody></table></div></section>}
@@ -50,5 +52,5 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
         return <tr key={m.id}><td>{formatDateTime(m.createdAt, locale, timeZone)}</td>{p.variants.length > 0 && <td><bdi>{at?.size}</bdi></td>}<td><bdi>{at?.location}</bdi></td><td>{t(what)}{source && <> <Link href={source.href} className="ltr">{source.label}</Link></>}{m.reason && <div className="muted"><bdi>{m.reason}</bdi></div>}</td><td className="num"><Delta t={t} n={m.quantity} measure={p.measure} /></td><td>{m.actorId ? who.get(m.actorId) : t('common.system')}</td></tr>
       })}</tbody></table></div> : <p className="card">{t('stock.history.empty')}</p>}
       {moves.length === HISTORY && <p className="muted">{t('stock.history.more', { count: HISTORY })}</p>}
-    </section></>
+    </section></RecordPage>
 }

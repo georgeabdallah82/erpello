@@ -22,7 +22,7 @@ export async function buyingChecks({ BASE, page, check, shot, sql }: Kit) {
   })
   await check('the order is priced and placed, and reads in the supplier’s language on paper and in the message', async () => {
     await page.goto(BASE + order); await page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'Bekaa Mills' }); assert.equal(await page.getByLabel('Supplier’s VAT (%)').inputValue(), '11')
-    await page.getByLabel(/^Cost each: /).fill('7.50'); await page.getByText('$99.90').waitFor(); await shot('24-order-draft')
+    await page.getByLabel(/^Cost each: /).fill('7.50'); await page.locator('.totals').getByText('$99.90').waitFor(); await shot('24-order-draft')
     await page.getByRole('button', { name: 'Place the order' }).click(); await inDialog('Place the order'); await page.getByText('Ordered', { exact: true }).first().waitFor()
     const chat = new URL(await page.getByRole('link', { name: 'WhatsApp' }).getAttribute('href')); assert.equal(chat.pathname, '/96170123456'); assert.match(chat.searchParams.get('text')!, /\u0645\u0631\u062d\u0628\u0627[^]*- 12 x Koura olive oil \(500 ml\) \[OIL-1\][^]*Hamra shop/); assert.doesNotMatch(chat.searchParams.get('text')!, /7\.50/)
     assert.match(await page.locator('.paper').textContent(), /\u0623\u0645\u0631 \u0634\u0631\u0627\u0621.*Bekaa Mills.*\$99\.90/); if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/order.pdf`, await page.pdf({ format: 'A4', printBackground: true }))
@@ -31,7 +31,7 @@ export async function buyingChecks({ BASE, page, check, shot, sql }: Kit) {
   await check('a delivery comes in part, with its lot; the rest is not coming; the item shows where it came from', async () => {
     await page.getByRole('checkbox', { name: /^Record lots/ }).check(); await page.getByLabel(/^Arrived now: /).fill('8'); await page.getByLabel(/^Lot: /).fill('LOT-C'); await page.getByLabel(/^Expires: /).fill('2030-01-31'); await page.getByLabel('Supplier’s invoice or delivery number').fill('INV-77'); await shot('25-receive')
     await page.getByRole('button', { name: 'Receive', exact: true }).click(); await page.getByRole('dialog').getByText('8 pieces worth $60.00').waitFor(); await inDialog('Receive'); await page.getByText('Goods $60.00, VAT $6.60, total $66.60.').waitFor(); assert.equal(await shelf(), 22); assert.equal(await page.getByLabel(/^Arrived now: /).inputValue(), '4')
-    await page.getByRole('button', { name: 'The rest isn’t coming' }).click(); await inDialog('The rest isn’t coming'); await page.getByText('Received', { exact: true }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Receive', exact: true }).count(), 0); await shot('26-order')
+    await page.getByRole('button', { name: 'The rest isn’t coming' }).click(); await inDialog('The rest isn’t coming'); await page.locator('.title').getByText('Received', { exact: true }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Receive', exact: true }).count(), 0); await shot('26-order')
     await page.getByRole('link', { name: 'LOT-C' }).click(); await page.getByRole('heading', { name: 'Batches and expiry' }).waitFor(); await page.getByRole('row').filter({ hasText: 'LOT-C' }).getByRole('link').click(); await page.getByRole('cell').filter({ hasText: 'Delivery' }).getByRole('link', { name: 'PO-00001' }).click(); await page.getByRole('heading', { name: 'PO-00001' }).waitFor()
   })
   // One more, left open, for the page checks and for company B to reach for.
