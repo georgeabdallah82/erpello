@@ -5,6 +5,8 @@ import { scaleOf, type Measure } from '@/lib/measures'
 import { nextShare, share, worth, type Pack } from '@/lib/packs'
 import { billForDelivery, holdSupplier } from '@/lib/payables-server'
 import { db } from '@/lib/prisma'
+import { readSerials } from '@/lib/serials'
+import { putSerials } from '@/lib/serials-server'
 import { TIMES, moveStock, nextNumber, openLocation, readItem, readQuantity, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { openSupplier, readVatPercent } from '@/lib/suppliers'
 import { userError } from '@/lib/user-error'
@@ -96,7 +98,7 @@ export async function receiveOrder(actorId: string, id: string, input: { lines?:
   if (!Array.isArray(input.lines) || input.lines.length > MAX_LINES) throw userError('error.invalid')
   const given = (input.lines as Record<string, unknown>[]).map(l => {
     const expiresOn = readDay(l?.expiresOn), quantity = readQuantity(l?.quantity, 0, 'KG')
-    return { itemId: String(l?.id ?? ''), quantity, expiresOn, lot: quantity && (expiresOn || String(l?.lot ?? '').trim()) ? readLot(l.lot) : null }
+    return { itemId: String(l?.id ?? ''), quantity, expiresOn, serials: readSerials(l?.serials), lot: quantity && (expiresOn || String(l?.lot ?? '').trim()) ? readLot(l.lot) : null }
   }).filter(l => l.quantity > 0)
   if (!given.length) throw userError('purchases.err.nothing')
   if (new Set(given.map(l => l.itemId)).size !== given.length) throw userError('error.invalid')
@@ -116,6 +118,8 @@ export async function receiveOrder(actorId: string, id: string, input: { lines?:
     await tx.purchaseReceiptLine.createMany({ data: lines.map(l => ({ receiptId: receipt.id, orderItemId: l.itemId, productId: l.productId, variantId: l.variantId, quantity: l.quantity, unitCost: l.unitCost, total: l.total, lot: l.lot, expiresOn: l.expiresOn })) })
     const shelf = await shelves(tx, location.id, lines), at = (l: Unit) => shelf.get(unitKey(l))!
     await moveStock(tx, { type: 'RECEIPT', reason: null, referenceId: receiptRef(receipt.id), actorId, costed: false }, lines.map(l => ({ inventoryId: at(l), delta: l.quantity, unitCost: l.unitCost, value: l.total })))
+    const names = new Map((await tx.product.findMany({ where: { id: { in: lines.map(l => l.productId) } }, select: { id: true, name: true } })).map(p => [p.id, p.name]))
+    await putSerials(tx, { ref: receiptRef(receipt.id), kind: 'RECEIVED', actorId, note: supplier.name }, lines.map(l => ({ productId: l.productId, variantId: l.variantId, quantity: l.quantity, codes: l.serials, name: names.get(l.productId)!, inventoryId: at(l) })))
     await averageIn(tx, receipt.number, lines)
     const lots = lines.filter(l => l.lot)
     if (lots.length) await addBatches(tx, actorId, location.id, lots.map(l => ({ productId: l.productId, variantId: l.variantId, inventoryId: at(l), batch: { id: '', lot: l.lot!, expiresOn: l.expiresOn && day(l.expiresOn), receivedOn: day(receivedOn), quantity: l.quantity } })))

@@ -126,6 +126,8 @@ model SupplierReturn {
   bill         SupplierBill         @relation(fields: [billId], references: [id], onDelete: Restrict)
   payment      SupplierPayment?     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   lines        SupplierReturnLine[]
+  // GOODS sent back, or an AMOUNT off the bill with none.
+  kind String @default("GOODS")
   @@index([billId])
   @@index([supplierId, issuedOn])
 }

@@ -7,7 +7,7 @@ export const LATE_METHODS = ['CASH', 'CASH_LBP'] as const
 export type KeptItem = TillItem & { codes: { code: string; pack: Pack | null }[] }
 export type KeptList = { at: string; items: KeptItem[] }
 // What no longer matched when a sale made offline reached Erpello. Shown with the text `till.check.<what>`.
-export const CHECKS = ['price', 'promo', 'notOnSale', 'pack', 'discount', 'rate', 'vat', 'stock', 'clock', 'shift'] as const
+export const CHECKS = ['price', 'promo', 'notOnSale', 'pack', 'discount', 'rate', 'vat', 'stock', 'serial', 'clock', 'shift'] as const
 export type Check = { what: typeof CHECKS[number]; vars: Record<string, string> }
 export const readChecks = (raw: unknown): Check[] => Array.isArray(raw) ? raw.filter((c): c is Check => CHECKS.includes(c?.what) && typeof c?.vars === 'object') : []
 

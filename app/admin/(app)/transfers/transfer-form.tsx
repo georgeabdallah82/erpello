@@ -2,8 +2,10 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Confirm } from '@/components/confirm'
+import { Dialog } from '@/components/dialog'
 import { ItemPicker } from '@/components/item-picker'
 import { QtyInput } from '@/components/num-input'
+import { Serials } from '@/components/serials'
 import { useLeaveGuard } from '@/components/use-leave-guard'
 import { useSend } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
@@ -11,7 +13,7 @@ import { addUp, anySum, qty, scaleOf, sumText, type Measure } from '@/lib/measur
 import type { Found } from '@/lib/stock-list'
 import { TRANSFER_PILL } from './pill'
 
-type Line = { measure: Measure; id: string; productId: string; variantId: string | null; name: string; size: string | null; sku: string; quantity: number | null; received: number | null; free: number | null }
+type Line = { measure: Measure; id: string; productId: string; variantId: string | null; name: string; size: string | null; sku: string; quantity: number | null; received: number | null; free: number | null; numbered?: boolean; away?: string[] }
 type Transfer = { id: string; reference: string; status: keyof typeof TRANSFER_PILL; updatedAt: string; fromId: string; toId: string; notes: string; lines: Line[] }
 export function TransferForm({ transfer, locations, canEdit }: { transfer: Transfer | null; locations: { id: string; name: string }[]; canEdit: boolean }) {
   const { t } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend()
@@ -19,14 +21,14 @@ export function TransferForm({ transfer, locations, canEdit }: { transfer: Trans
   const onWay = transfer?.status === 'IN_TRANSIT', draft = !transfer || transfer.status === 'DRAFT', edit = draft && canEdit
   // What arrived starts as everything that was sent.
   const [lines, setLines] = useState<Line[]>(() => (transfer?.lines ?? []).map(l => (onWay ? { ...l, received: l.quantity } : l)))
-  const [dirty, setDirty] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState<'send' | 'cancel' | 'receive' | null>(null), [seen, setSeen] = useState(transfer?.updatedAt)
+  const [dirty, setDirty] = useState(false), [error, setError] = useState(''), [ask, setAsk] = useState<'send' | 'cancel' | 'receive' | null>(null), [codes, setCodes] = useState<Record<string, string[]>>({}), [seen, setSeen] = useState(transfer?.updatedAt)
   useLeaveGuard(dirty)
   const touch = () => { setDirty(true); setError('') }, set = (l: Line, next: Partial<Line>) => { touch(); setLines(all => all.map(x => (x === l ? { ...x, ...next } : x))) }
   // A scanned box adds what is in it.
   const add = (i: Found) => {
     const more = i.pack?.size ?? scaleOf(i.measure)
     touch()
-    setLines(all => all.some(l => l.productId === i.productId && l.variantId === i.variantId) ? all.map(l => (l.productId === i.productId && l.variantId === i.variantId ? { ...l, quantity: (l.quantity ?? 0) + more } : l)) : [...all, { id: `${i.productId}:${i.variantId ?? ''}`, productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, measure: i.measure, quantity: more, received: 0, free: i.free }])
+    setLines(all => all.some(l => l.productId === i.productId && l.variantId === i.variantId) ? all.map(l => (l.productId === i.productId && l.variantId === i.variantId ? { ...l, quantity: (l.quantity ?? 0) + more } : l)) : [...all, { id: `${i.productId}:${i.variantId ?? ''}`, productId: i.productId, variantId: i.variantId, name: i.name, size: i.size, sku: i.sku, measure: i.measure, quantity: more, received: 0, free: i.free, numbered: i.serials }])
   }
   // Another shelf has other stock: what is free there is shown again once saved.
   const moveFrom = (id: string) => { touch(); if (id === toId) setTo(fromId); setFrom(id); setLines(all => all.map(l => ({ ...l, free: null }))) }
@@ -43,14 +45,18 @@ export function TransferForm({ transfer, locations, canEdit }: { transfer: Trans
     let now = seen
     // Saved first. If it then can't be sent (not enough stock, for one), the page goes on from what was saved.
     if (dirty) { const saved = await saveNow(); if (!saved.ok) return; now = saved.data.updatedAt; setSeen(now); setDirty(false) }
-    if ((await call('send', { seen: now })).ok) router.refresh()
+    if ((await call('send', { seen: now, serials: codes })).ok) router.refresh()
   }
   const act = async (action: 'receive' | 'cancel') => {
     setAsk(null)
-    const res = await call(action, action === 'receive' ? { received: Object.fromEntries(lines.map(l => [l.id, l.received])) } : {})
+    const res = await call(action, action === 'receive' ? { received: Object.fromEntries(lines.map(l => [l.id, l.received])), lost: codes } : {})
     if (res.ok) { setDirty(false); router.refresh() }
   }
   const lost = addUp(onWay ? lines.map(l => ({ n: (l.quantity ?? 0) - (l.received ?? 0), measure: l.measure })) : []), missing = anySum(lost), shown = draft || onWay || transfer!.status === 'RECEIVED'
+  // Which pieces go, or which did not come, of goods with a number on each.
+  const unit = (l: Line) => `${l.productId}:${l.variantId ?? ''}`, going = lines.filter(l => l.numbered && l.quantity), gone = lines.filter(l => l.away?.length && (l.received ?? 0) < (l.quantity ?? 0))
+  const numbers = (of: Line[], box: (l: Line) => React.ReactNode) => <>{of.map(l => <div key={l.id} className="stack"><strong><bdi>{[l.name, l.size].filter(Boolean).join(', ')}</bdi></strong>{box(l)}</div>)}</>, chosen = (l: Line) => ({ name: [l.name, l.size].filter(Boolean).join(', '), value: codes[unit(l)] ?? [], onChange: (next: string[]) => setCodes({ ...codes, [unit(l)]: next }) })
+  const asking = (title: string, body: string, yes: () => void, inside: React.ReactNode) => <Dialog title={title} onClose={() => setAsk(null)}><p>{body}</p>{inside}<div className="row"><button type="button" className="btn btn-main" disabled={busy} onClick={yes}>{title}</button><button type="button" className="btn" onClick={() => setAsk(null)}>{t('common.cancel')}</button></div></Dialog>
   const place = (id: string, label: 'transfers.from' | 'transfers.to', value: string, on: (v: string) => void) => <div className="field"><label htmlFor={id}>{t(label)}</label><select id={id} required disabled={!edit} value={value} onChange={e => on(e.target.value)}><option value="" disabled>{t('transfers.choose')}</option>{locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
   return <>{!transfer && <div className="page-head"><h1>{t('transfers.add')}</h1></div>}
     <section className="card"><div className="grid2">{place('from', 'transfers.from', fromId, moveFrom)}{place('to', 'transfers.to', toId, v => { touch(); if (v === fromId) setFrom(toId); setTo(v) })}</div>
@@ -73,8 +79,10 @@ export function TransferForm({ transfer, locations, canEdit }: { transfer: Trans
       {onWay && <button type="button" className="btn btn-main" disabled={busy} onClick={() => (missing ? setAsk('receive') : void act('receive'))}>{t('transfers.receive')}</button>}
       {transfer && <button type="button" className="btn btn-danger" disabled={busy} onClick={() => setAsk('cancel')}>{t(onWay ? 'transfers.sendBack' : 'transfers.cancel')}</button>}
     </div>}
-    {ask === 'send' && <Confirm title={t('transfers.send')} body={t('transfers.send.body')} action={t('transfers.send')} busy={busy} onYes={send} onClose={() => setAsk(null)} />}
-    {ask === 'receive' && <Confirm title={t('transfers.receive')} body={t('transfers.missing', { count: sumText(t, lost) })} action={t('transfers.receive')} busy={busy} onYes={() => act('receive')} onClose={() => setAsk(null)} />}
+    {ask === 'send' && going.length > 0 && asking(t('transfers.send'), t('serials.send.body'), () => void send(), numbers(going, l => <Serials {...chosen(l)} need={l.quantity ?? 0} shelf={{ productId: l.productId, variantId: l.variantId, locationId: fromId }} />))}
+    {ask === 'receive' && gone.length > 0 && asking(t('transfers.receive'), t('serials.lost.body'), () => void act('receive'), numbers(gone, l => <Serials {...chosen(l)} most={(l.quantity ?? 0) - (l.received ?? 0)} among={l.away} />))}
+    {ask === 'send' && !going.length && <Confirm title={t('transfers.send')} body={t('transfers.send.body')} action={t('transfers.send')} busy={busy} onYes={send} onClose={() => setAsk(null)} />}
+    {ask === 'receive' && !gone.length && <Confirm title={t('transfers.receive')} body={t('transfers.missing', { count: sumText(t, lost) })} action={t('transfers.receive')} busy={busy} onYes={() => act('receive')} onClose={() => setAsk(null)} />}
     {ask === 'cancel' && <Confirm title={t(onWay ? 'transfers.sendBack' : 'transfers.cancel')} body={t(onWay ? 'transfers.sendBack.body' : 'transfers.cancel.body')} action={t(onWay ? 'transfers.sendBack' : 'transfers.cancel')} busy={busy} onYes={() => act('cancel')} onClose={() => setAsk(null)} />}
     {confirm}</>
 }

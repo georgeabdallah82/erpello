@@ -35,6 +35,7 @@ model Customer {
   salesperson Salesperson? @relation(fields: [salespersonId], references: [id], onDelete: Restrict)
   points PointEntry[]
   pointsUsed TillPayment[]
+  serialEvents SerialEvent[]
   @@index([salespersonId])
   @@index([phoneKey])
   @@index([priceListId])

@@ -95,6 +95,7 @@ model SalesDelivery {
   createdAt   DateTime   @default(now())
   lines       SalesDeliveryLine[]
 
+  held SerialNumber[]
   @@index([orderId])
   @@index([status, leftOn])
 }
@@ -107,6 +108,7 @@ model SalesDeliveryLine {
   orderLine   SalesOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
   quantity    Int
 
+  serials String[] @default([])
   @@unique([deliveryId, orderLineId], map: "SalesDeliveryLine_once")
   @@index([orderLineId])
 }

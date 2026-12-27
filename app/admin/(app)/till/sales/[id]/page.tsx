@@ -17,6 +17,7 @@ import { approvers, currentRate, receiptOf, salePage, tillNow } from '@/lib/till
 import { Lines, Totals } from '../../../invoices/parts'
 import { SellerButton } from '@/components/seller'
 import { creditOf, sellers } from '@/lib/salespeople-server'
+import { unitKey } from '@/lib/stock'
 import { ReturnButton } from './return'
 import { RecordPage } from '@/components/record'
 
@@ -31,7 +32,7 @@ export default async function SalePage({ params }: { params: Promise<{ id: strin
   const sellsBy = hasPermission(user, 'salespeople.manage'), [credit, people] = await Promise.all([creditOf({ orderId: id }), sellsBy ? sellers() : []])
   const slips = await Promise.all(x.returns.map(r => receiptOf(id, say, r.id)))
   const actions = <><PrintSheet label={t('till.print')}><Receipt slip={slip} /></PrintSheet>
-      {sells && left && shift && <ReturnButton sale={{ id, vatIncluded: sale.vatIncluded, account: !!customer }} managers={managers} rate={rate} paid={[...new Set(x.moved.filter(p => p.amount > 0).map(p => p.method))]} lines={x.lines.filter(l => l.left > 0).map(l => ({ id: l.id, name: l.name, quantity: l.quantity, totalPrice: l.totalPrice, vatAmount: l.vatAmount, measure: l.measure, left: l.left }))} />}</>
+      {sells && left && shift && <ReturnButton sale={{ id, vatIncluded: sale.vatIncluded, account: !!customer }} managers={managers} rate={rate} paid={[...new Set(x.moved.filter(p => p.amount > 0).map(p => p.method))]} lines={x.lines.filter(l => l.left > 0).map(l => ({ id: l.id, name: l.name, quantity: l.quantity, totalPrice: l.totalPrice, vatAmount: l.vatAmount, measure: l.measure, left: l.left, out: x.out.get(unitKey(l)) ?? [] }))} />}</>
   return <RecordPage title={<h1>{t('till.sale')} <span className="ltr">{sale.orderNumber}</span></h1>} sub={<>{when(sale.createdAt)}{customer && <> · {hasPermission(user, 'receivables.view') ? <Link href={`/admin/receivables/${customer.id}`}><bdi>{customer.name}</bdi></Link> : <bdi>{customer.name}</bdi>}</>}</>} actions={actions} about={[{ entity: 'Order', id }, ...x.returns.map(r => ({ entity: 'ReturnRequest', id: r.id }))]} shortcuts={[sells && { label: t('till.shift'), value: <span className="ltr">{x.shift.number}</span>, href: `/admin/till/shifts/${x.shift.id}` }, x.returns.length > 0 && { label: t('till.returns'), value: x.returns.length }, { label: t('purchases.total'), value: money(sale.grandTotal) }]}>
     {sells && left && !shift && <p className="note">{t('till.return.open')}</p>}
     {sale.sentAt && <p className="note">{t('till.late.sent', { time: when(sale.sentAt) })} <span className="ltr">{lateNumber(sale.clientRef!)}</span></p>}{checks.length > 0 && <section className="card"><h2>{t('till.late.check')}</h2><ul className="plain-list">{checks.map((c, i) => <li key={i}>{t(`till.check.${c.what}`, c.vars)}</li>)}</ul></section>}

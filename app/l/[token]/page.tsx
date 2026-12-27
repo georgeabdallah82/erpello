@@ -33,11 +33,11 @@ export default async function LinkPage(props: Props) {
   if (page.kind === 'invoice') {
     const { invoice, paid } = page.x, left = invoice.voidedAt ? 0 : invoice.total - paid, tried = page.tried
     return frame(<>
-      <section className="card link-bar"><div><h1>{t('invoices.invoice')} <span className="ltr">{invoice.number}</span></h1><p className="muted">{invoice.voidedAt ? t('bills.status.VOID') : left > 0 ? t('link.toPay', { day: formatDay(invoice.dueOn, locale) }) : t('link.settled')}</p>{!invoice.voidedAt && <strong className="link-sum">{money(left > 0 ? left : invoice.total)}</strong>}</div>
+      <section className="card link-bar"><div><h1>{t(invoice.kind === 'DEBIT_NOTE' ? 'debits.note' : 'invoices.invoice')} <span className="ltr">{invoice.number}</span></h1><p className="muted">{invoice.voidedAt ? t('bills.status.VOID') : left > 0 ? t('link.toPay', { day: formatDay(invoice.dueOn, locale) }) : t('link.settled')}</p>{!invoice.voidedAt && <strong className="link-sum">{money(left > 0 ? left : invoice.total)}</strong>}</div>
         <div className="row">{left > 0 && page.cards && <PayButton token={token} amount={money(left)} />}<PrintButton /></div></section>
       {tried && <p className={tried.status === 'paid' ? 'note note-ok' : tried.status === 'failed' ? 'note note-bad' : 'note'} role="status">{t(`link.paid.${tried.status as 'paid'}`, { amount: money(tried.amount) })}</p>}
       {left > 0 && page.cards?.test && <p className="note">{t('link.test')}</p>}
-      {invoice.voidedAt ? <p className="note note-bad">{t('link.voided')}</p> : <div className="card sheet"><InvoicePaper company={company} x={page.x} logo={logo} /></div>}</>)
+      {invoice.voidedAt ? <p className="note note-bad">{t('link.voided')}</p> : <div className="card sheet"><InvoicePaper company={company} x={page.x} logo={logo} own={page.own} /></div>}</>)
   }
   if (page.kind === 'quote') {
     const { order } = page.x, state = page.x.state as QuoteState, open = state === 'OPEN'
@@ -45,7 +45,7 @@ export default async function LinkPage(props: Props) {
       <section className="card link-bar"><div><h1>{t('quotes.quote')} <span className="ltr">{order.number}</span></h1><p className="muted">{t(`quotes.state.${state}`)}{open && order.wantedOn && <> · {t('link.until', { day: formatDay(order.wantedOn, locale) })}</>}</p><strong className="link-sum">{money(order.total)}</strong></div>
         <div className="row">{open && <QuoteAnswer token={token} version={order.version} />}<PrintButton /></div></section>
       {state === 'ACCEPTED' && <p className="note note-ok">{t('link.accepted')}</p>}{state === 'DECLINED' && <p className="note">{t('link.declined')}</p>}{state === 'EXPIRED' && <p className="note">{t('link.err.expired')}</p>}{state === 'CANCELLED' && <p className="note">{t('link.withdrawn')}</p>}
-      <div className="card sheet"><OrderPaper company={company} order={order} logo={logo} /></div></>)
+      <div className="card sheet"><OrderPaper company={company} order={order} logo={logo} own={page.own} /></div></>)
   }
   return frame(<>
     <div><p className="muted"><bdi>{nameOf(company, locale === 'ar')}</bdi></p><h1>{t('link.driver', { name: page.driver.name })}</h1><p>{t('link.driver.count', { count: page.rows.length })}</p></div>

@@ -1,0 +1,34 @@
+'use client'
+import { useRouter } from 'next/navigation'
+import { useState } from 'react'
+import { Dialog } from '@/components/dialog'
+import { NumInput } from '@/components/num-input'
+import { useSend } from '@/components/use-send'
+import { useI18n } from '@/lib/i18n/client'
+import { PAPERS, PAPER_SIZES, cleanPrefix, numberOf, readsWell } from '@/lib/papers'
+import type { PaperRow } from '@/lib/papers-server'
+
+const URL = '/api/admin/company/papers', COLORS = ['#000000', '#1f5fbf', '#b83c08', '#1b6b3a', '#7a1f3d']
+type Look = { paperSize: string; paperLogo: boolean; paperColor: string }
+// How every printed document looks.
+export function PaperLook({ start, hasLogo, canEdit }: { start: Look; hasLogo: boolean; canEdit: boolean }) {
+  const { t } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), [form, setForm] = useState(start), [note, setNote] = useState<{ ok: boolean; text: string } | null>(null), well = readsWell(form.paperColor), set = (next: Partial<Look>) => { setNote(null); setForm({ ...form, ...next }) }
+  return <form className="card stack" onSubmit={async e => { e.preventDefault(); const res = await run(URL, 'PATCH', form); if (res.ok) router.refresh(); setNote(res.ok ? { ok: true, text: t('common.saved') } : { ok: false, text: res.error ?? '' }) }}><h2>{t('papers.look')}</h2>
+    <div className="grid2"><div className="field"><label htmlFor="paper-size">{t('papers.size')}</label><select id="paper-size" value={form.paperSize} disabled={!canEdit} onChange={e => set({ paperSize: e.target.value })}>{PAPER_SIZES.map(s => <option key={s} value={s}>{t(`papers.size.${s}`)}</option>)}</select></div>
+      <div className="field"><label htmlFor="paper-color">{t('papers.color')}</label><div className="row"><input id="paper-color" type="color" value={form.paperColor} disabled={!canEdit} onChange={e => set({ paperColor: e.target.value.toLowerCase() })} />{COLORS.map(c => <button key={c} type="button" className="swatch" style={{ background: c }} aria-label={c} aria-pressed={form.paperColor === c} disabled={!canEdit} onClick={() => set({ paperColor: c })} />)}<strong style={{ color: well ? form.paperColor : undefined }}>{t('invoices.invoice')}</strong></div><small className={well ? undefined : 'problem'}>{t(well ? 'papers.color.hint' : 'papers.err.color')}</small></div></div>
+    <label className="tick"><input type="checkbox" checked={form.paperLogo} disabled={!canEdit} onChange={e => set({ paperLogo: e.target.checked })} /><span>{t('papers.logo')}{!hasLogo && <small>{t('papers.logo.none')}</small>}</span></label>
+    {note && <p className={note.ok ? 'note note-ok' : 'note note-bad'} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}{canEdit && <div className="row"><button className="btn btn-main" disabled={busy || !well}>{t('common.save')}</button></div>}{confirm}</form>
+}
+// What each kind of document is called, how its numbers go on, and what stands at its foot.
+export function PaperKinds({ rows, canEdit }: { rows: PaperRow[]; canEdit: boolean }) {
+  const { t } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), [form, setForm] = useState<(Omit<PaperRow, 'next'> & { next: number | null }) | null>(null), [error, setError] = useState(''), name = (kind: string) => t(PAPERS.find(p => p.kind === kind)!.name), set = (next: object) => { setError(''); setForm(f => f && { ...f, ...next }) }
+  const save = async (e: React.FormEvent) => { e.preventDefault(); const res = await run(URL, 'PATCH', form!); if (res.ok) { setForm(null); router.refresh() } else setError(res.error ?? '') }
+  return <section className="card"><h2>{t('papers.kinds')}</h2><p className="muted">{t('papers.kinds.intro')}</p><div className="table-wrap"><table><thead><tr><th>{t('papers.document')}</th><th>{t('papers.next')}</th><th>{t('papers.title')}</th><th>{t('papers.note')}</th>{canEdit && <th aria-label={t('common.edit')} />}</tr></thead><tbody>{rows.map(r => <tr key={r.kind}><td><strong>{name(r.kind)}</strong></td><td><span className="ltr">{numberOf(r.prefix, r.next)}</span></td><td>{r.title || r.titleAr ? <><bdi>{r.title}</bdi>{r.title && r.titleAr && ' · '}<bdi>{r.titleAr}</bdi></> : <span className="muted">{t('papers.usual')}</span>}</td><td>{r.note || r.noteAr ? <bdi className="clip">{r.note ?? r.noteAr}</bdi> : <span className="muted">{'–'}</span>}{r.signatures && <div className="muted">{t('papers.signs')}</div>}</td>
+      {canEdit && <td className="actions"><button type="button" className="btn btn-small" aria-label={`${t('common.edit')}: ${name(r.kind)}`} onClick={() => { setError(''); setForm(r) }}>{t('common.edit')}</button></td>}</tr>)}</tbody></table></div>
+    {form && <Dialog title={name(form.kind)} onClose={() => setForm(null)}><form className="stack" onSubmit={save}>
+      <div className="grid2"><div className="field"><label htmlFor="paper-prefix">{t('papers.prefix')}</label><input id="paper-prefix" className="ltr" required maxLength={12} value={form.prefix} onChange={e => set({ prefix: e.target.value.toUpperCase() })} /></div><div className="field"><label htmlFor="paper-next">{t('papers.next')}</label><NumInput id="paper-next" required value={form.next} onValue={next => set({ next })} /><small>{t('papers.next.hint', { number: numberOf(cleanPrefix(form.prefix), form.next ?? 0) })}</small></div>
+        <div className="field"><label htmlFor="paper-title">{t('papers.title.en')}</label><input id="paper-title" dir="ltr" maxLength={60} placeholder={t('papers.usual')} value={form.title ?? ''} onChange={e => set({ title: e.target.value })} /></div><div className="field"><label htmlFor="paper-title-ar">{t('papers.title.ar')}</label><input id="paper-title-ar" dir="rtl" lang="ar" maxLength={60} placeholder={t('papers.usual')} value={form.titleAr ?? ''} onChange={e => set({ titleAr: e.target.value })} /></div>
+        <div className="field"><label htmlFor="paper-note">{t('papers.note.en')}</label><textarea id="paper-note" dir="ltr" maxLength={600} value={form.note ?? ''} onChange={e => set({ note: e.target.value })} /></div><div className="field"><label htmlFor="paper-note-ar">{t('papers.note.ar')}</label><textarea id="paper-note-ar" dir="rtl" lang="ar" maxLength={600} value={form.noteAr ?? ''} onChange={e => set({ noteAr: e.target.value })} /></div></div>
+      <label className="tick"><input type="checkbox" checked={form.signatures} onChange={e => set({ signatures: e.target.checked })} /><span>{t('papers.signs')}<small>{t('papers.signs.hint')}</small></span></label>
+      {error && <p className="note note-bad" role="alert">{error}</p>}<div className="row"><button className="btn btn-main" disabled={busy || !form.next}>{t('common.save')}</button><button type="button" className="btn" onClick={() => setForm(null)}>{t('common.cancel')}</button></div></form></Dialog>}{confirm}</section>
+}

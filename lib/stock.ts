@@ -39,7 +39,7 @@ export async function openLocation(tx: Tx, id: unknown) {
 
 // Every item stock can be kept of: a product without sizes, or each size. Used inside other queries as "u".
 export const UNITS = Prisma.sql`(SELECT p."id" AS "productId", v."id" AS "variantId", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, CASE WHEN v."id" IS NULL THEN p."barcode" ELSE v."barcode" END AS barcode,
-  p."trackInventory" AS tracked, p."status"::text AS status, COALESCE(v."costPrice", p."costPrice") AS cost, p."measure" FROM "Product" p LEFT JOIN "ProductVariant" v ON v."productId" = p."id")`
+  p."trackInventory" AS tracked, p."serials", p."status"::text AS status, COALESCE(v."costPrice", p."costPrice") AS cost, p."measure" FROM "Product" p LEFT JOIN "ProductVariant" v ON v."productId" = p."id")`
 
 // Whether one of an item's other barcodes, on the piece or on a pack, is this one.
 export const carries = (code: string, productId: Prisma.Sql, variantId: Prisma.Sql) => Prisma.sql`EXISTS (SELECT 1 FROM "ProductBarcode" c WHERE c."code" = ${code} AND c."productId" = ${productId} AND c."variantId" IS NOT DISTINCT FROM ${variantId})`
@@ -111,12 +111,23 @@ export async function moveStock(tx: Tx, move: Move, lines: { inventoryId: string
   await tx.$executeRaw`UPDATE "InventoryItem" i SET "quantity" = i."quantity" + w.delta FROM jsonb_to_recordset(${JSON.stringify(work)}::jsonb) AS w("inventoryId" text, delta int) WHERE i."id" = w."inventoryId"`
   const { costed, ...own } = move
   await tx.inventoryMovement.createMany({ data: work.map((l, n) => ({ ...own, value: values[n], inventoryId: l.inventoryId, quantity: l.delta, unitCost: l.unitCost ?? (costed ? shelf.get(l.inventoryId)!.cost : null) })) })
+  // Numbered pieces say which they are before they leave (lib/serials-server.ts).
+  const left = work.filter(l => l.delta < 0).map(l => l.inventoryId)
+  if (left.length) await fitsSerials(tx, left, 'serials.err.which')
 }
 
+// Never more numbers than pieces. The database checks it too; here the person reads what to do.
+export async function fitsSerials(tx: Tx, inventoryIds: string[], key: 'serials.err.room' | 'serials.err.which') {
+  const [bad] = await tx.$queryRaw<{ name: string; size: string | null; quantity: number }[]>`SELECT p."name", v."name" AS size, i."quantity" FROM "InventoryItem" i JOIN "Product" p ON p."id" = i."productId" LEFT JOIN "ProductVariant" v ON v."id" = i."variantId"
+    WHERE i."id" IN (${Prisma.join(inventoryIds)}) AND (SELECT count(*) FROM "SerialNumber" s WHERE s."inventoryId" = i."id") > i."quantity" LIMIT 1`
+  if (bad) throw userError(key, 409, 'SERIALS', { name: sizeName(bad.name, bad.size), count: bad.quantity })
+}
+
+// `prefix`: what the company has not changed (lib/papers.ts).
 export async function nextNumber(tx: Tx, counter: string, prefix: string) {
-  const [row] = await tx.$queryRaw<{ value: number }[]>`INSERT INTO "Counter" ("name", "value", "updatedAt") VALUES (${counter}, 1, now())
-    ON CONFLICT ("name") DO UPDATE SET "value" = "Counter"."value" + 1, "updatedAt" = now() RETURNING "value"`
-  return `${prefix}-${String(row.value).padStart(5, '0')}`
+  const [row] = await tx.$queryRaw<{ value: number; own: string | null }[]>`INSERT INTO "Counter" ("name", "value", "updatedAt") VALUES (${counter}, 1, now())
+    ON CONFLICT ("name") DO UPDATE SET "value" = "Counter"."value" + 1, "updatedAt" = now() RETURNING "value", (SELECT p."prefix" FROM "PaperSetting" p WHERE p."kind" = ${counter}) AS own`
+  return `${row.own ?? prefix}-${String(row.value).padStart(5, '0')}`
 }
 
 // ---- One item, by hand ----
