@@ -12,7 +12,7 @@ import type { Found } from '@/lib/stock-list'
 import { TRANSFER_PILL } from './pill'
 
 type Line = { measure: Measure; id: string; productId: string; variantId: string | null; name: string; size: string | null; sku: string; quantity: number | null; received: number | null; free: number | null }
-type Transfer = { id: string; reference: string; status: keyof typeof TRANSFER_PILL; updatedAt: string; fromId: string; toId: string; notes: string; lines: Line[]; created: string; sent: string | null; received: string | null }
+type Transfer = { id: string; reference: string; status: keyof typeof TRANSFER_PILL; updatedAt: string; fromId: string; toId: string; notes: string; lines: Line[] }
 export function TransferForm({ transfer, locations, canEdit }: { transfer: Transfer | null; locations: { id: string; name: string }[]; canEdit: boolean }) {
   const { t } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend()
   const [fromId, setFrom] = useState(transfer?.fromId ?? locations[0]?.id ?? ''), [toId, setTo] = useState(transfer?.toId ?? (locations.length === 2 ? locations[1].id : '')), [notes, setNotes] = useState(transfer?.notes ?? '')
@@ -52,7 +52,7 @@ export function TransferForm({ transfer, locations, canEdit }: { transfer: Trans
   }
   const lost = addUp(onWay ? lines.map(l => ({ n: (l.quantity ?? 0) - (l.received ?? 0), measure: l.measure })) : []), missing = anySum(lost), shown = draft || onWay || transfer!.status === 'RECEIVED'
   const place = (id: string, label: 'transfers.from' | 'transfers.to', value: string, on: (v: string) => void) => <div className="field"><label htmlFor={id}>{t(label)}</label><select id={id} required disabled={!edit} value={value} onChange={e => on(e.target.value)}><option value="" disabled>{t('transfers.choose')}</option>{locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
-  return <><div className="page-head"><div><h1>{transfer ? <>{t('transfers.transfer')} <span className="ltr">{transfer.reference}</span></> : t('transfers.add')}</h1>{transfer && <p>{t('transfers.created', { when: transfer.created })}{transfer.sent && ` ${t('transfers.sentOn', { when: transfer.sent })}`}{transfer.received && ` ${t('transfers.receivedOn', { when: transfer.received })}`}</p>}</div>{transfer && <span className={TRANSFER_PILL[transfer.status]}>{t(`transfers.status.${transfer.status}`)}</span>}</div>
+  return <>{!transfer && <div className="page-head"><h1>{t('transfers.add')}</h1></div>}
     <section className="card"><div className="grid2">{place('from', 'transfers.from', fromId, moveFrom)}{place('to', 'transfers.to', toId, v => { touch(); if (v === fromId) setFrom(toId); setTo(v) })}</div>
       <div className="field"><label htmlFor="notes">{t('transfers.notes')}</label><input id="notes" dir="auto" maxLength={500} disabled={!edit} value={notes} onChange={e => { touch(); setNotes(e.target.value) }} /></div></section>
     <section className="card"><h2>{t('transfers.items')}</h2>

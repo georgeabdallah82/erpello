@@ -327,6 +327,11 @@ export async function invoicePage(id: string) {
   ])
   return { ...found, customer, location: location?.name ?? null, payments, balance, paid: Number(state.paid ?? 0), status: state.status }
 }
+// What is paid of some of one customer's invoices.
+export async function paidOf(customerId: string, ids: string[]) {
+  const rows = ids.length ? await db.$queryRaw<{ id: string; paid: bigint }[]>`SELECT p."invoiceId" AS id, p.paid FROM ${PAID(customerId)} p WHERE p."invoiceId" IN (${Prisma.join(ids)})` : []
+  return new Map(rows.map(r => [r.id, Number(r.paid)]))
+}
 // Every customer who owes, or paid ahead, and how late it is.
 export type Owing = { id: string; name: string; phone: string | null; phoneKey: string | null; owed: number; notDue: number; d30: number; d60: number; d90: number; older: number; ahead: number; nextDue: Date | null }
 export async function owingList(today: string): Promise<Owing[]> {

@@ -38,7 +38,7 @@ export function PriceList({ supplierId, locationId, rows, canEdit, searched }: {
     close(); router.refresh()
   }
   const remove = async () => { setError(''); const res = await run(url, 'DELETE', { id: removing!.id }); if (!res.ok) return setError(res.error ?? ''); close(); router.refresh() }
-  return <>{canEdit && <div className="row"><button type="button" className="btn btn-main" onClick={() => { setError(''); setAdding(true) }}>{t('asks.add')}</button></div>}
+  return <>{canEdit && <div className="row"><button type="button" className="btn" onClick={() => { setError(''); setAdding(true) }}>{t('asks.add')}</button></div>}
     <section className="list">{(rows.length > 0 || searched) && <Filters action={`/admin/suppliers/${supplierId}`}><div className="field"><label htmlFor="q">{t('common.search')}</label><input id="q" name="q" type="search" dir="auto" defaultValue={searched} placeholder={t('asks.search.hint')} /></div><button className="btn">{t('common.search')}</button></Filters>}
     {rows.length ? <div className="table-wrap"><table><thead><tr><th>{t('products.product')}</th><th>{t('asks.code')}</th><th>{t('packs.unit')}</th><th className="num">{t('asks.price')}</th><th className="num">{t('asks.lastPaid')}</th><th>{t('asks.since')}</th>{canEdit && <th aria-label={t('common.edit')} />}</tr></thead><tbody>{rows.map(r => <tr key={r.id}>
       <td><bdi>{r.name}</bdi>{r.size && <span className="muted"> · <bdi>{r.size}</bdi></span>}{r.sizes && <span className="muted"> · {t('asks.everySize')}</span>}<div className="muted"><span className="ltr">{r.sku}</span></div></td><td>{r.supplierCode && <span className="ltr">{r.supplierCode}</span>}</td>

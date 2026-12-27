@@ -7,14 +7,14 @@ export async function billChecks({ BASE, page, password, order, supplier, check,
   const dialog = page.getByRole('dialog'), press = (name: string) => dialog.getByRole('button', { name, exact: true }).click(), gone = () => dialog.waitFor({ state: 'detached' })
   let bill = '', service = ''
   await check('a delivery has its bill, and part of it is paid', async () => {
-    await page.goto(BASE + order); await page.getByRole('link', { name: 'BILL-00001' }).click(); await page.getByRole('heading', { name: 'BILL-00001' }).waitFor(); bill = new URL(page.url()).pathname; await page.getByText('INV-77').waitFor()
+    await page.goto(BASE + order); await page.locator('.record-main').getByRole('link', { name: 'BILL-00001' }).click(); await page.getByRole('heading', { name: 'BILL-00001' }).waitFor(); bill = new URL(page.url()).pathname; await page.getByText('INV-77').waitFor()
     await page.getByRole('button', { name: 'Record a payment' }).click(); assert.equal(await page.getByLabel('Amount', { exact: true }).inputValue(), '66.60'); await page.getByLabel('Amount', { exact: true }).fill('20'); await page.getByLabel('How', { exact: true }).selectOption({ label: 'Cheque' }); await page.getByLabel('Receipt or cheque number').fill('CHQ-9'); await shot('32-pay'); await press('Save the payment'); await gone()
-    await page.getByText('Partly paid').waitFor(); await page.getByText('$46.60').waitFor(); await page.getByText('CHQ-9').waitFor()
+    await page.locator('.title').getByText('Partly paid').waitFor(); await page.locator('.totals').getByText('$46.60').waitFor(); await page.getByText('CHQ-9').waitFor()
   })
   await check('goods go back: off the shelf, out of their lot, and off what is owed', async () => {
     const lot = () => sql(`SELECT i.quantity::int AS shelf, b.remaining::int AS lot FROM "StockBatch" b JOIN "InventoryItem" i ON i.id = b."inventoryId" WHERE b.lot = 'LOT-C'`), [before] = await lot()
     await page.getByRole('button', { name: 'Return goods' }).click(); await page.getByLabel(/^Going back: Koura olive oil/).fill('2'); await page.getByLabel('Reason').fill('Leaking bottles'); await dialog.getByText('Goods $15.00, VAT $1.65, total $16.65.').waitFor(); await shot('33-return'); await press('Return goods'); await gone()
-    await page.getByRole('cell', { name: 'RET-00001', exact: true }).waitFor(); await page.getByText('$29.95').waitFor(); assert.deepEqual((await lot())[0], { shelf: before.shelf - 2, lot: before.lot - 2 }); assert.equal(await page.getByRole('button', { name: /^Void: BILL/ }).count(), 0); await shot('34-bill')
+    await page.getByRole('cell', { name: 'RET-00001', exact: true }).waitFor(); await page.locator('.totals').getByText('$29.95').waitFor(); assert.deepEqual((await lot())[0], { shelf: before.shelf - 2, lot: before.lot - 2 }); assert.equal(await page.getByRole('button', { name: /^Void: BILL/ }).count(), 0); await shot('34-bill')
   })
   await check('a bill by hand follows the supplier’s VAT and days to pay; a mistake is voided after confirming who it is', async () => {
     await page.goto(`${BASE}/admin/bills`); await page.getByRole('link', { name: 'New bill' }).click(); await page.getByRole('heading', { name: 'New bill' }).waitFor(); await page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'Bekaa Mills' }); await page.getByLabel('Description 1').fill('Transport to Hamra'); await page.getByLabel('Price each 1').fill('50'); assert.equal(await page.getByLabel('VAT on the bill').inputValue(), '5.50')

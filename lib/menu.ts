@@ -1,7 +1,8 @@
 import type { MessageKey } from '@/lib/i18n'
 import type { Permission } from '@/lib/permissions'
 
-// The menu. Every page is listed once here, so the areas, their pages, the search and the page title agree. An item
+// The menu: the apps on the home page, and the pages of each. Every page is listed once here, so the apps, the bar, the search
+// and the page title agree. An item
 // shows when the person has its permission ('staff' = everyone; `own` = their own account, so not whoever runs Erpello), an area when it has at least one item. Only pages that
 // work are listed; Insights joins as its module arrives (docs/PLAN.md).
 export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string; own?: true; also?: string[] }
@@ -12,68 +13,62 @@ export const MENU: MenuArea[] = [
     { items: [{ href: '/admin', label: 'page.home', permission: 'staff', icon: 'home' }] },
     { label: 'group.you', items: [{ href: '/admin/profile', label: 'page.profile', permission: 'staff', icon: 'user', own: true }] },
   ] },
-  { id: 'stock', label: 'area.stock', icon: 'stock', groups: [
-    { label: 'group.products', items: [
-      { href: '/admin/products', label: 'page.products', permission: 'products.view', icon: 'stock' },
-      { href: '/admin/categories', label: 'page.categories', permission: 'collections.view', icon: 'categories' },
-      { href: '/admin/products/prices', label: 'page.prices', permission: 'products.manage', icon: 'prices' },
-      { href: '/admin/products/import', label: 'page.import', permission: 'products.manage', icon: 'import' },
-      { href: '/admin/custom-fields', label: 'page.fields', permission: 'metafields.view', icon: 'fields' },
-    ] },
-    { label: 'group.stock', items: [
-      { href: '/admin/stock', label: 'page.stock', permission: 'inventory.view', icon: 'levels' },
-      { href: '/admin/transfers', label: 'page.transfers', permission: 'transfers.view', icon: 'transfers' },
-      { href: '/admin/stock-takes', label: 'page.takes', permission: 'inventory.view', icon: 'takes' },
-      { href: '/admin/batches', label: 'page.batches', permission: 'inventory.view', icon: 'batches' },
-      { href: '/admin/labels', label: 'page.labels', permission: 'inventory.view', icon: 'labels' },
-      { href: '/admin/stock-value', label: 'page.stockValue', permission: 'stockValue.view', icon: 'stockValue' },
-      { href: '/admin/locations', label: 'page.locations', permission: 'inventory.view', icon: 'locations' },
-    ] },
-  ] },
-  { id: 'buying', label: 'area.buying', icon: 'purchases', groups: [
-    { items: [
-      { href: '/admin/reorder', label: 'page.reorder', permission: 'purchaseOrders.view', icon: 'reorder' },
-      { href: '/admin/purchase-orders', label: 'page.purchases', permission: 'purchaseOrders.view', icon: 'purchases' },
-      { href: '/admin/suppliers', label: 'page.suppliers', permission: 'purchaseOrders.view', icon: 'suppliers' },
-      { href: '/admin/bills', label: 'page.bills', permission: 'payables.view', icon: 'bills' },
-      { href: '/admin/payables', label: 'page.owed', permission: 'payables.view', icon: 'owed' },
-    ] },
-  ] },
-  { id: 'sell', label: 'area.sell', icon: 'sell', groups: [
-    { label: 'group.till', items: [
-      { href: '/admin/till', label: 'page.till', permission: 'pos.sell', icon: 'till' },
-      { href: '/admin/till/sales', label: 'page.tillSales', permission: 'pos.sell', icon: 'tillSales' },
-      { href: '/admin/till/shifts', label: 'page.tillShifts', permission: 'pos.sell', icon: 'tillShifts' },
-      { href: '/admin/till/setup', label: 'page.tillSetup', permission: 'pos.approve', icon: 'tillSetup' },
-    ] },
-    { label: 'group.orders', items: [
-      { href: '/admin/quotes', label: 'page.quotes', permission: 'orders.view', icon: 'quotes' },
-      { href: '/admin/orders', label: 'page.orders', permission: 'orders.view', icon: 'orders' },
-      { href: '/admin/deliveries', label: 'page.deliveries', permission: 'fulfillments.view', icon: 'deliveries' },
-      { href: '/admin/returns', label: 'page.returns', permission: 'returns.view', icon: 'returns' },
-      { href: '/admin/drivers', label: 'page.drivers', permission: 'fulfillments.view', icon: 'drivers' },
-    ] },
-    { label: 'group.customers', items: [
-      { href: '/admin/invoices', label: 'page.invoices', permission: 'receivables.view', icon: 'invoices', also: ['/admin/credit-notes', '/admin/receipts'] },
-      { href: '/admin/receivables', label: 'page.receivables', permission: 'receivables.view', icon: 'receivables' },
-      { href: '/admin/customers', label: 'page.customers', permission: 'customers.view', icon: 'customers' },
-      { href: '/admin/price-lists', label: 'page.priceLists', permission: 'priceLists.view', icon: 'priceLists' },
-    ] },
-  ] },
-  { id: 'money', label: 'area.money', icon: 'money', groups: [
-    { label: 'group.books', items: [
-      { href: '/admin/books', label: 'page.books', permission: 'accounting.view', icon: 'books' },
-      { href: '/admin/books/entries', label: 'page.entries', permission: 'accounting.view', icon: 'entries' },
-    ] },
-  ] },
-  { id: 'settings', label: 'area.settings', icon: 'settings', groups: [
-    { label: 'group.company', items: [{ href: '/admin/settings', label: 'page.company', permission: 'settings.view', icon: 'company' }] },
-    { label: 'group.team', items: [
-      { href: '/admin/users', label: 'page.users', permission: 'users.view', icon: 'users' },
-      { href: '/admin/activity', label: 'page.activity', permission: 'activity.view', icon: 'activity' },
-      { href: '/admin/health', label: 'page.health', permission: 'settings.view', icon: 'health' },
-    ] },
-  ] },
+  { id: 'pos', label: 'area.pos', icon: 'till', groups: [{ items: [
+    { href: '/admin/till', label: 'page.till', permission: 'pos.sell', icon: 'till' },
+    { href: '/admin/till/sales', label: 'page.tillSales', permission: 'pos.sell', icon: 'tillSales' },
+    { href: '/admin/till/shifts', label: 'page.tillShifts', permission: 'pos.sell', icon: 'tillShifts' },
+    { href: '/admin/till/setup', label: 'page.tillSetup', permission: 'pos.approve', icon: 'tillSetup' },
+  ] }] },
+  { id: 'orders', label: 'page.orders', icon: 'orders', groups: [{ items: [
+    { href: '/admin/orders', label: 'page.orders', permission: 'orders.view', icon: 'orders' },
+    { href: '/admin/quotes', label: 'page.quotes', permission: 'orders.view', icon: 'quotes' },
+    { href: '/admin/deliveries', label: 'page.deliveries', permission: 'fulfillments.view', icon: 'deliveries' },
+    { href: '/admin/returns', label: 'page.returns', permission: 'returns.view', icon: 'returns' },
+    { href: '/admin/drivers', label: 'page.drivers', permission: 'fulfillments.view', icon: 'drivers' },
+  ] }] },
+  { id: 'invoices', label: 'page.invoices', icon: 'invoices', groups: [{ items: [
+    { href: '/admin/invoices', label: 'page.invoices', permission: 'receivables.view', icon: 'invoices', also: ['/admin/credit-notes', '/admin/receipts'] },
+    { href: '/admin/receivables', label: 'page.receivables', permission: 'receivables.view', icon: 'receivables' },
+  ] }] },
+  { id: 'customers', label: 'page.customers', icon: 'customers', groups: [{ items: [
+    { href: '/admin/customers', label: 'page.customers', permission: 'customers.view', icon: 'customers' },
+    { href: '/admin/price-lists', label: 'page.priceLists', permission: 'priceLists.view', icon: 'priceLists' },
+  ] }] },
+  { id: 'products', label: 'page.products', icon: 'prices', groups: [{ items: [
+    { href: '/admin/products', label: 'page.products', permission: 'products.view', icon: 'stock' },
+    { href: '/admin/categories', label: 'page.categories', permission: 'collections.view', icon: 'categories' },
+    { href: '/admin/products/prices', label: 'page.prices', permission: 'products.manage', icon: 'prices' },
+    { href: '/admin/products/import', label: 'page.import', permission: 'products.manage', icon: 'import' },
+    { href: '/admin/custom-fields', label: 'page.fields', permission: 'metafields.view', icon: 'fields' },
+  ] }] },
+  { id: 'stock', label: 'area.stock', icon: 'levels', groups: [{ items: [
+    { href: '/admin/stock', label: 'page.stock', permission: 'inventory.view', icon: 'levels' },
+    { href: '/admin/transfers', label: 'page.transfers', permission: 'transfers.view', icon: 'transfers' },
+    { href: '/admin/stock-takes', label: 'page.takes', permission: 'inventory.view', icon: 'takes' },
+    { href: '/admin/batches', label: 'page.batches', permission: 'inventory.view', icon: 'batches' },
+    { href: '/admin/labels', label: 'page.labels', permission: 'inventory.view', icon: 'labels' },
+    { href: '/admin/stock-value', label: 'page.stockValue', permission: 'stockValue.view', icon: 'stockValue' },
+    { href: '/admin/locations', label: 'page.locations', permission: 'inventory.view', icon: 'locations' },
+  ] }] },
+  { id: 'buying', label: 'area.buying', icon: 'purchases', groups: [{ items: [
+    { href: '/admin/purchase-orders', label: 'page.purchases', permission: 'purchaseOrders.view', icon: 'purchases' },
+    { href: '/admin/reorder', label: 'page.reorder', permission: 'purchaseOrders.view', icon: 'reorder' },
+    { href: '/admin/suppliers', label: 'page.suppliers', permission: 'purchaseOrders.view', icon: 'suppliers' },
+  ] }] },
+  { id: 'bills', label: 'area.bills', icon: 'bills', groups: [{ items: [
+    { href: '/admin/bills', label: 'page.bills', permission: 'payables.view', icon: 'bills' },
+    { href: '/admin/payables', label: 'page.owed', permission: 'payables.view', icon: 'owed' },
+  ] }] },
+  { id: 'books', label: 'group.books', icon: 'books', groups: [{ items: [
+    { href: '/admin/books', label: 'page.books', permission: 'accounting.view', icon: 'books' },
+    { href: '/admin/books/entries', label: 'page.entries', permission: 'accounting.view', icon: 'entries' },
+  ] }] },
+  { id: 'settings', label: 'area.settings', icon: 'settings', groups: [{ items: [
+    { href: '/admin/settings', label: 'page.company', permission: 'settings.view', icon: 'company' },
+    { href: '/admin/users', label: 'page.users', permission: 'users.view', icon: 'users' },
+    { href: '/admin/activity', label: 'page.activity', permission: 'activity.view', icon: 'activity' },
+    { href: '/admin/health', label: 'page.health', permission: 'settings.view', icon: 'health' },
+  ] }] },
 ]
 // What people make most, a click away on every page.
 export const CREATE: MenuItem[] = [

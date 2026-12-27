@@ -390,24 +390,105 @@ td div a.ltr { color: var(--muted); font-weight: 400; }
 .aging td { white-space: nowrap; }
 td .ltr { white-space: nowrap; }
 
-/* The till: things to sell, and beside them the sale. */
-.till { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
-.till-items, .till-cart ul { list-style: none; margin: 0; padding: 0; display: grid; }
-.till-items { gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-.till-items button { inline-size: 100%; block-size: 100%; min-block-size: 92px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; text-align: start; padding: 12px; border: 1px solid var(--line); border-radius: var(--round); background: #fff; font: inherit; color: inherit; cursor: pointer; }
-.till-items button:hover { border-color: var(--blue-text); background: #f4f8ff; }
-.till-items button > span { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.till-items strong { font-weight: 600; overflow-wrap: anywhere; }
-.till-cart { position: sticky; inset-block-start: 74px; display: grid; gap: 14px; }
-.till-cart li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-block: 8px; border-block-end: 1px solid var(--line); }
-.till-line { flex: 1; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; text-align: start; border: 0; background: none; padding: 4px; font: inherit; color: inherit; cursor: pointer; }
-.till-line small { grid-column: 1 / -1; }
-.till-count { display: flex; align-items: center; gap: 6px; }
-.till-count > span { min-inline-size: 28px; text-align: center; }
-.till-cart .totals { inline-size: 100%; }
-.till-pay { inline-size: 100%; font-size: 1.15rem; min-block-size: 54px; }
-.till-left { font-size: 1.25rem; }
-@media (max-width: 1000px) { .till { grid-template-columns: 1fr; } .till-cart { position: static; } }
+/* The apps on the home page, and the bar over their pages. */
+.wide { grid-template-columns: minmax(0, 1fr); }
+.wide .side { display: none; }
+.wide .bar { background: var(--ink); color: var(--white); border: 0; padding-inline: 14px clamp(14px, 2.4vw, 32px); }
+.wide .bar .bar-btn:hover { background: #33333b; }
+.bar-mark { display: flex; align-items: center; gap: 12px; block-size: 40px; padding-inline: 9px; border-radius: var(--radius); color: #b9b9c4; }
+.bar-mark:hover { background: #33333b; color: var(--white); } .bar-mark img { display: block; block-size: 26px; }
+.bar-app { color: var(--white); font-weight: 600; font-size: 1.07rem; text-decoration: none; white-space: nowrap; }
+a.bar-app:hover { text-decoration: underline; }
+.bar-pages { display: flex; align-self: stretch; gap: 2px; min-inline-size: 0; overflow-x: auto; scrollbar-width: none; margin-inline-start: 8px; }
+.bar-pages a { display: flex; align-items: center; gap: 6px; padding-inline: 11px; color: #c9c9d2; text-decoration: none; white-space: nowrap; border-block: 3px solid transparent; }
+.bar-pages a:hover { color: var(--white); background: #33333b; } .bar-pages a[aria-current] { color: var(--white); font-weight: 600; border-block-end-color: var(--orange); }
+.wide .find-btn { margin-inline-start: auto; background: #33333b; border-color: #33333b; color: #c9c9d2; }
+.wide .find-btn kbd { border-color: #55555f; }
+.wide .new-btn { background: #33333b; border-color: #33333b; color: var(--white); } .wide .new-btn:hover:not(:disabled) { background: #44444d; border-color: #44444d; }
+.wide .page { margin-inline: auto; }
+@media (max-width: 1320px) { .wide .find-btn { inline-size: auto; } .wide .find-btn > :not(svg) { display: none; } }
+.apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 22px 10px; padding-block: 10px 16px; }
+.apps a { display: grid; justify-items: center; align-content: start; gap: 2px; color: var(--ink); font-weight: 600; font-size: 1.02rem; text-align: center; text-decoration: none; }
+.apps a > span { inline-size: 88px; block-size: 88px; margin-block-end: 7px; display: grid; place-items: center; border-radius: 20px; border-end-end-radius: 34px; background: var(--ice); color: #123d7a; }
+.apps a:hover { color: var(--orange-text); } .apps a:hover > span { box-shadow: 0 0 0 3px var(--blue); }
+.apps small { font-weight: 400; font-size: .92rem; color: var(--muted); } .apps small.bad { color: var(--danger); }
+.apps [data-app=pos] > span { background: var(--orange); color: var(--ink); }
+.apps :is([data-app=products], [data-app=stock], [data-app=buying], [data-app=bills]) > span { background: #ffd9c9; color: #7d2a08; }
+.apps :is([data-app=books], [data-app=settings]) > span { background: var(--ink); color: var(--white); }
+@media (min-width: 861px) and (max-width: 1180px) { .apps { grid-template-columns: repeat(5, 1fr); } }
+@media (max-width: 860px) {
+  .wide .side.open { display: grid; } .bar-mark svg, .bar-pages { display: none; }
+  .bar-app { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+  .apps { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 18px 6px; } .apps a > span { inline-size: 70px; block-size: 70px; border-radius: 17px; border-end-end-radius: 27px; } .apps a { font-size: .95rem; }
+}
+
+/* The till: the whole screen, made for fingers. Categories, tiles, and beside them the sale with its keys. */
+.page-alone { display: grid; min-inline-size: 0; min-block-size: 0; }
+.alone .work { block-size: 100dvh; grid-template-rows: minmax(0, 1fr); } .alone .work:has(> .visit) { grid-template-rows: auto minmax(0, 1fr); }
+.till-app { display: grid; grid-template-rows: 58px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); min-block-size: 0; background: var(--mist); }
+.till-app button { cursor: pointer; } .till-app button:disabled { cursor: default; } .till-app :is(button, a) { touch-action: manipulation; }
+.till-door { display: grid; grid-template-rows: 58px minmax(0, 1fr); background: var(--mist); } .till-door > div { inline-size: min(100% - 32px, 760px); margin: 40px auto; display: grid; gap: 18px; align-content: start; }
+.till-bar { display: flex; align-items: center; gap: 10px; padding-inline: 12px; background: var(--ink); color: var(--white); }
+.till-home { flex: none; display: flex; align-items: center; gap: 12px; padding: 7px; border-radius: 8px; color: var(--white); text-decoration: none; } .till-home:hover { background: #33333b; } .till-home img { display: block; block-size: 28px; }
+.till-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; max-inline-size: 46vw; padding: 3px; }
+.till-tabs button, .till-more { flex: none; display: flex; align-items: center; gap: 9px; min-block-size: 42px; padding-inline: 15px; border: 0; border-radius: 8px; background: #33333b; color: var(--white); white-space: nowrap; }
+.till-tabs button:hover:not(:disabled), .till-more:hover { background: #44444d; } .till-tabs small { color: #b9b9c4; }
+.till-tabs [aria-pressed=true], .till-tabs [aria-pressed=true]:hover:not(:disabled) { background: var(--white); color: var(--ink); font-weight: 600; } .till-tabs [aria-pressed=true] small { color: var(--muted); font-weight: 400; }
+.till-tabs .plus { padding-inline: 12px; }
+.till-find { flex: 1; min-inline-size: 120px; display: flex; align-items: center; gap: 10px; block-size: 42px; padding-inline: 13px; border-radius: 8px; background: #33333b; color: #b9b9c4; } .till-find:focus-within { background: var(--white); color: var(--muted); outline: 3px solid var(--blue); }
+.till-find input { flex: 1; min-inline-size: 0; border: 0; outline: 0; background: none; font-size: 16px; } .till-find input:focus { color: var(--ink); } .till-find input::placeholder { color: inherit; opacity: 1; }
+.till-bar h1 { flex: none; display: flex; align-items: center; gap: 8px; font-size: 1rem; letter-spacing: 0; padding-inline: 6px; } .till-bar h1 i { inline-size: 8px; block-size: 8px; border-radius: 50%; background: #5fd38d; }
+.till-bar .menu-pop > div > .btn { inline-size: 100%; justify-content: start; border: 0; padding: 9px 12px; font-weight: 400; font-size: 1rem; } .till-bar .menu-pop > div > .btn:hover { background: var(--mist); }
+.till { min-block-size: 0; display: grid; grid-template-columns: 112px minmax(0, 1fr) clamp(350px, 30vw, 440px); }
+.till:not(:has(> .till-cats)) { grid-template-columns: minmax(0, 1fr) clamp(350px, 30vw, 440px); }
+.till-cats { overflow-y: auto; scrollbar-width: none; display: grid; align-content: start; grid-auto-rows: 74px; gap: 8px; padding-block: 12px; padding-inline: 12px 0; }
+.till-cats button { display: grid; place-content: center; justify-items: center; gap: 3px; padding: 6px; border: 0; border-radius: 12px; background: var(--white); font-weight: 600; font-size: .95rem; line-height: 1.25; text-align: center; overflow: hidden; overflow-wrap: anywhere; }
+.till-cats .all { background: var(--ink); color: var(--white); } .till-cats [aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--orange); }
+.till-app [data-colour='0'] { background: #fdf0c4; color: #5f4a00; } .till-app [data-colour='1'] { background: #cfe1fb; color: #123d7a; } .till-app [data-colour='2'] { background: #ffd9c9; color: #7d2a08; } .till-app [data-colour='3'] { background: #d9efdf; color: #17522f; } .till-app [data-colour='4'] { background: #e6dff7; color: #46308a; } .till-app [data-colour='5'] { background: #eadfd6; color: #5a3417; } .till-app [data-colour='6'] { background: #d3eef0; color: #0f4d53; } .till-app [data-colour=none] { background: #e4e4e9; color: #45454f; }
+.till-shelf { overflow-y: auto; padding: 12px; display: grid; align-content: start; gap: 12px; }
+.till-items, .till-lines, .till-paid { list-style: none; margin: 0; padding: 0; }
+.till-items { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); }
+.till-items button { position: relative; inline-size: 100%; block-size: 100%; display: grid; grid-template-rows: 88px 1fr auto; padding: 0; border: 0; border-radius: 12px; background: var(--white); text-align: start; overflow: hidden; }
+.till-items button:hover { box-shadow: 0 0 0 2px var(--blue); } .till-items button:active { background: var(--ice); } .till-items [data-on] { box-shadow: 0 0 0 3px var(--orange); }
+.till-items .pic { display: grid; place-items: center; font-size: 1.9rem; font-weight: 600; min-block-size: 0; overflow: hidden; } .till-items img { inline-size: 100%; block-size: 88px; object-fit: cover; }
+.till-items button > b { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; min-inline-size: 28px; padding: 3px 7px; border-radius: 8px; background: var(--orange); font-weight: 600; text-align: center; }
+.till-items button > strong { padding: 9px 11px 4px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.till-items .foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 8px; padding: 0 11px 10px; } .till-items .foot strong { font-weight: 600; font-size: 1.12rem; } .till-items small { color: var(--muted); }
+.till-items [data-out] :is(.pic, strong) { opacity: .55; } .till-items [data-out] small { color: var(--danger); }
+.till-cart { min-block-size: 0; display: flex; flex-direction: column; background: var(--white); border-inline-start: 1px solid var(--line); }
+.till-who { display: flex; align-items: center; gap: 11px; padding: 10px 14px; border-block-end: 1px solid var(--line); } .till-who > span { flex: none; inline-size: 38px; block-size: 38px; display: grid; place-items: center; border-radius: 10px; background: var(--ice); color: #123d7a; } .till-who > div { flex: 1; min-inline-size: 0; display: grid; } .till-who small { color: var(--muted); }
+.till-lines { flex: 1; overflow-y: auto; min-block-size: 90px; } .till-lines li { border-block-end: 1px solid var(--line); } .till-lines [data-on] { background: #e8f1fe; box-shadow: inset 4px 0 var(--blue); } [dir='rtl'] .till-lines [data-on] { box-shadow: inset -4px 0 var(--blue); }
+.till-line { inline-size: 100%; display: grid; grid-template-columns: 1fr auto; gap: 1px 12px; padding: 10px 16px; border: 0; background: none; color: inherit; text-align: start; } .till-line strong { font-weight: 600; } .till-line small { grid-column: 1 / -1; color: var(--muted); font-size: .95rem; }
+.till-count { display: flex; gap: 8px; padding: 0 16px 10px; } .till-count button { min-inline-size: 46px; min-block-size: 36px; border: 1px solid #a9c6ee; border-radius: 8px; background: var(--white); font-weight: 600; font-size: 1.1rem; } .till-count .text { font-size: .95rem; padding-inline: 14px; margin-inline-start: auto; }
+.till-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 20px; color: var(--muted); text-align: center; } .till-empty svg { color: #b9b9c4; }
+.till-cart .totals { inline-size: 100%; margin: 0; padding: 8px 16px; border-block-start: 1px solid var(--line); gap: 1px; color: var(--muted); } .till-cart .totals:empty { display: none; } .till-cart .totals div:last-child { font: inherit; border: 0; margin: 0; padding: 0; }
+.till-acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 4px 10px 10px; } .till-acts > * { display: flex; align-items: center; justify-content: center; gap: 5px; min-block-size: 42px; padding: 3px 5px; border: 0; border-radius: 8px; background: var(--mist); color: var(--ink); font-weight: 600; font-size: .92rem; line-height: 1.2; text-decoration: none; text-align: center; } .till-acts > :hover:not(:disabled) { background: #e4e4e9; } .till-acts > :disabled { opacity: .5; }
+.pad { display: grid; gap: 1px; background: var(--line); border-block: 1px solid var(--line); direction: ltr; } .pad > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; }
+.pad button { min-block-size: clamp(42px, 6.4vh, 58px); display: grid; place-items: center; padding: 2px 6px; border: 0; background: var(--white); font-size: 1.4rem; font-weight: 600; } .pad button:hover:not(:disabled) { background: var(--head); } .pad button:active:not(:disabled) { background: var(--ice); } .pad button:disabled { color: #a9a9b3; }
+.pad .fn { font-size: .98rem; background: #f7f7f9; } .pad .fn[aria-pressed=true] { background: var(--ice); color: #123d7a; }
+.till-pay { display: flex; align-items: center; justify-content: space-between; margin: 10px; padding-inline: 20px; min-block-size: clamp(56px, 8vh, 72px); border: 0; border-radius: 12px; background: var(--orange); color: var(--ink); font-size: 1.5rem; font-weight: 600; } .till-pay:hover:not(:disabled) { background: #f45c1b; } .till-pay:disabled { background: #e4e4e9; color: #6d6d78; }
+.till-switch { display: none; }
+/* Paying. */
+.till-paying { min-block-size: 0; display: grid; grid-template-columns: minmax(230px, 1fr) minmax(400px, 1.9fr) minmax(250px, 1fr); gap: 14px; padding: 14px; } .till-paying > section { min-block-size: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 14px; background: var(--white); }
+.till-ways { display: grid; gap: 10px; } .till-ways button { display: flex; align-items: center; gap: 14px; min-block-size: 66px; padding: 8px 18px; border: 1px solid var(--edge); border-radius: 12px; background: var(--white); font-weight: 600; font-size: 1.1rem; text-align: start; } .till-ways button:hover { background: var(--head); } .till-ways [aria-pressed=true] { background: #e8f1fe; box-shadow: inset 0 0 0 2px var(--blue); border-color: var(--blue); } .till-ways small { display: block; font-weight: 400; color: var(--muted); }
+.till-due { display: grid; justify-items: center; color: var(--muted); font-size: 1.1rem; } .till-due strong { font-size: clamp(2.6rem, 7vh, 4.3rem); line-height: 1.12; letter-spacing: -.03em; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.till-paid { display: grid; gap: 8px; } .till-paid li { display: flex; align-items: center; gap: 12px; padding-block: 5px; padding-inline: 16px 8px; border: 1px solid var(--edge); border-radius: 12px; } .till-paid [data-on] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); } .till-paid li > span { flex: 1; font-size: 1.1rem; } .till-paid input { inline-size: 150px; min-block-size: 44px; border: 0; outline-offset: 0; border-radius: 6px; text-align: end; font-size: 1.4rem; font-weight: 600; background: none; } .till-paid li button { display: grid; place-items: center; inline-size: 42px; block-size: 42px; border: 0; border-radius: 8px; background: none; color: var(--muted); } .till-paid li button:hover { background: var(--mist); }
+.till-left { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 12px 18px; border-radius: 12px; background: var(--mist); font-size: 1.15rem; font-weight: 600; } .till-left[data-state=left] { background: var(--danger-soft); color: var(--danger); } .till-left[data-state=change] { background: var(--ok-soft); color: var(--ok); } .till-left strong { font-size: 1.75rem; line-height: 1.25; }
+.till-changein { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.till-paying .pad { margin-block-start: auto; gap: 9px; border: 0; background: none; } .till-paying .pad > div { gap: 9px; } .till-paying .pad button { min-block-size: clamp(46px, 8vh, 74px); border-radius: 12px; background: var(--mist); font-size: 1.6rem; } .till-paying .pad button:hover:not(:disabled) { background: #e4e4e9; } .till-paying .pad .note-key, .till-paying .pad .note-key:hover:not(:disabled) { background: var(--ice); color: #123d7a; font-size: 1.2rem; } .till-paying .pad > div:not(:has(.note-key)) { grid-template-columns: repeat(3, 1fr); }
+.till-paying .till-review { padding: 0; } .till-review > h2 { padding: 18px 16px 0; } .till-review > div { display: grid; gap: 10px; padding: 14px; } .till-review .btn { min-block-size: 56px; border-radius: 12px; font-size: 1.05rem; } .till-review .btn-main { min-block-size: 84px; font-size: 1.45rem; } .till-review .till-line { cursor: default; }
+.till-after { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .till-after .btn { min-block-size: 52px; } .till-after .btn-main { grid-column: 1 / -1; min-block-size: 72px; font-size: 1.35rem; }
+@media (max-width: 1180px) { .till-bar h1 { display: none; } .till { grid-template-columns: 96px minmax(0, 1fr) 350px; } .till-more span { display: none; } }
+@media (max-width: 860px) {
+  .till-tabs { max-inline-size: none; } .till-find { min-inline-size: 92px; } .till-find > svg { display: none; } .till-tabs button:not([aria-pressed=true], .plus) { display: none; } .till-tabs small { display: none; } .till-tabs button { max-inline-size: 130px; overflow: hidden; }
+  .till, .till:not(:has(> .till-cats)) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .till-cats { grid-auto-flow: column; grid-auto-rows: 54px; grid-auto-columns: minmax(92px, max-content); overflow: auto hidden; padding: 10px; } .till-cats .all svg { display: none; }
+  .till-shelf { padding: 10px; } .till-items { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); }
+  .till-cart { display: none; grid-row: 1 / 3; } .till[data-sale] .till-cart { display: flex; } .till[data-sale] > :is(.till-cats, .till-shelf) { display: none; } .till-lines { min-block-size: 0; }
+  .till-switch { grid-row: 3; display: flex; justify-content: space-between; align-items: center; margin: 0 10px 10px; padding-inline: 18px; min-block-size: 54px; border: 0; border-radius: 12px; background: var(--ink); color: var(--white); font-size: 1.15rem; font-weight: 600; } .till[data-sale] .till-switch { justify-content: center; }
+  .till-paying { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; overflow-y: auto; align-content: start; padding: 10px 10px 0; } .till-paying .till-review { position: sticky; inset-block-end: 0; border-radius: 14px 14px 0 0; border-block-start: 1px solid var(--line); } .till-paying > section { overflow: visible; padding: 14px; } .till-ways { grid-template-columns: 1fr 1fr; } .till-ways button { min-block-size: 54px; padding-inline: 12px; gap: 9px; font-size: 1rem; } .till-review .till-lines { display: none; } .till-review > h2 { display: none; }
+  .till-review > div { grid-template-columns: 1fr 1.5fr; } .till-review .btn-main { min-block-size: 56px; font-size: 1.1rem; } .till-paying .pad button { min-block-size: 48px; } .till-paid input { inline-size: 110px; }
+}
 .receipt { inline-size: 72mm; max-inline-size: 100%; margin: 0 auto; font-size: 12px; line-height: 1.4; color: #000; }
 .receipt header { display: grid; justify-items: center; text-align: center; }
 .receipt header img { max-block-size: 18mm; max-inline-size: 50mm; object-fit: contain; margin-block-end: 6px; }
@@ -417,3 +498,25 @@ td .ltr { white-space: nowrap; }
 .receipt dd { margin: 0; text-align: end; }
 .receipt li { padding-block: 2px; }
 .receipt p { text-align: center; margin: 10px 0 0; white-space: pre-line; }
+
+/* The page of one record: what to do next and how far it is, what it is, and what happened to it (components/record.tsx). */
+.record, .record-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-inline-size: 0; align-content: start; }
+.record-bar > * { min-inline-size: 0; }
+.record-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.record-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
+.record-head > :first-child { min-inline-size: 0; } .record-head p { margin-block-start: 2px; color: var(--muted); }
+.shortcuts { display: flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.shortcuts > * { display: grid; gap: 1px; min-inline-size: 96px; padding: 8px 16px; color: inherit; text-decoration: none; border-inline-start: 1px solid var(--line); margin-inline-start: -1px; }
+.shortcuts strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; } .shortcuts > * > span { font-size: .85rem; color: var(--muted); }
+.shortcuts a strong { color: var(--link, #1f5fbf); } .shortcuts a:hover { background: #eaf2fe; }
+.steps { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: .87rem; }
+.steps li { display: flex; align-items: center; gap: 7px; padding: 5px 13px; border-radius: 99px; background: var(--chip); color: var(--muted); font-weight: 600; white-space: nowrap; }
+.steps li[data-state='done'] { background: var(--ok-soft); color: var(--ok); } .steps li[data-state='now'] { background: var(--ink); color: var(--white); } .steps li[data-state='bad'] { background: var(--danger-soft); color: var(--danger); }
+.steps li[data-state='done']::before { content: ''; inline-size: 5px; block-size: 9px; border: solid currentcolor; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px, -1px); }
+.record-side { align-content: start; } .told { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; font-size: .9rem; }
+.told li { position: relative; padding-inline-start: 20px; overflow-wrap: anywhere; } .told li::before { content: ''; position: absolute; inset-inline-start: 1px; inset-block-start: 6px; inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--line); } .told li:first-child::before { background: var(--orange); }
+.told .muted { font-size: .85rem; }
+@media (min-width: 1240px) { .record-wide { grid-template-columns: minmax(0, 1fr) 290px; } .record-side { position: sticky; inset-block-start: 72px; align-self: start; max-block-size: calc(100vh - 92px); overflow-y: auto; } }
+@media (max-width: 700px) { .steps { flex-wrap: nowrap; overflow-x: auto; max-inline-size: 100%; scrollbar-width: none; } .shortcuts { inline-size: 100%; } .shortcuts > * { flex: 1; min-inline-size: 72px; padding: 8px 10px; } .shortcuts strong { font-size: 1rem; } .shortcuts > * > span { font-size: .8rem; } }
+.progress { display: block; inline-size: 72px; block-size: 4px; margin-block-start: 5px; margin-inline-start: auto; } .progress rect { fill: var(--line); } .progress rect + rect { fill: #5b9df5; } [dir='rtl'] .progress { transform: scaleX(-1); }
+[id]:is(section) { scroll-margin-block-start: 72px; }
