@@ -1,5 +1,5 @@
 'use client'
-import { Activity, ArrowLeftRight, ChevronRight, Plus, Barcode, BookOpen, Boxes, Building2, CreditCard, CalendarClock, ChevronDown, ClipboardCheck, FileSpreadsheet, FolderTree, Handshake, HeartPulse, House, LayoutGrid, ListPlus, Lock, LogOut, MapPin, Menu, Package, Repeat, ScrollText, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, Wallet, X, Coins, HandCoins, ReceiptText, BadgePercent, Calculator, Clock, Receipt, SlidersHorizontal, ContactRound, Store, Banknote, FileText, FileQuestion, ClipboardList, Truck, Undo2, IdCard } from 'lucide-react'
+import { Activity, ArrowLeftRight, ChevronRight, Plus, Barcode, BookOpen, Boxes, Building2, CreditCard, CalendarClock, ChevronDown, ClipboardCheck, FileSpreadsheet, FolderTree, Handshake, HeartPulse, House, LayoutGrid, ListPlus, Lock, LogOut, MapPin, Menu, Package, Repeat, ScrollText, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, Wallet, X, Coins, HandCoins, ReceiptText, BadgePercent, Calculator, Clock, Receipt, SlidersHorizontal, TicketPercent, Gift, ContactRound, Store, Banknote, FileText, FileQuestion, ClipboardList, Truck, Undo2, IdCard } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -7,11 +7,12 @@ import { Dialog } from '@/components/dialog'
 import { LanguageSwitch } from '@/components/language-switch'
 import { send } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
+import { forgetTill } from '@/lib/till-device'
 import { CREATE, itemsOf, locate, visibleMenu, type MenuArea } from '@/lib/menu'
 import { isBought, type ModuleId } from '@/lib/modules'
 import type { Permission } from '@/lib/permissions'
 
-const ICONS: Record<string, typeof House> = { home: House, user: UserRound, settings: Settings, company: Building2, cards: CreditCard, users: Users, activity: Activity, health: HeartPulse, stock: Package, categories: FolderTree, prices: Tags, import: FileSpreadsheet, fields: ListPlus, levels: Boxes, money: Wallet, books: BookOpen, entries: ScrollText, transfers: ArrowLeftRight, takes: ClipboardCheck, locations: MapPin, batches: CalendarClock, labels: Barcode, reorder: TrendingDown, purchases: ShoppingCart, suppliers: Handshake, stockValue: Coins, bills: ReceiptText, invoices: FileText, receivables: Banknote, owed: HandCoins, sell: Store, customers: ContactRound, priceLists: BadgePercent, till: Calculator, tillSales: Receipt, tillShifts: Clock, tillSetup: SlidersHorizontal, quotes: FileQuestion, orders: ClipboardList, deliveries: Truck, returns: Undo2, drivers: IdCard }
+const ICONS: Record<string, typeof House> = { home: House, user: UserRound, settings: Settings, company: Building2, cards: CreditCard, users: Users, activity: Activity, health: HeartPulse, stock: Package, categories: FolderTree, prices: Tags, import: FileSpreadsheet, fields: ListPlus, levels: Boxes, money: Wallet, books: BookOpen, entries: ScrollText, transfers: ArrowLeftRight, takes: ClipboardCheck, locations: MapPin, batches: CalendarClock, labels: Barcode, reorder: TrendingDown, purchases: ShoppingCart, suppliers: Handshake, stockValue: Coins, bills: ReceiptText, invoices: FileText, receivables: Banknote, owed: HandCoins, sell: Store, customers: ContactRound, priceLists: BadgePercent, till: Calculator, tillSales: Receipt, tillShifts: Clock, tillSetup: SlidersHorizontal, coupons: TicketPercent, giftCards: Gift, quotes: FileQuestion, orders: ClipboardList, deliveries: Truck, returns: Undo2, drivers: IdCard }
 const OPEN = 'erpello-open-company'
 export const Icon = ({ name, size = 18 }: { name: string; size?: number }) => { const I = ICONS[name] ?? House; return <I size={size} strokeWidth={size > 24 ? 1.6 : 2} aria-hidden="true" /> }
 
@@ -49,7 +50,7 @@ export function Shell({ operator, modules, company, companies, user, permissions
     window.addEventListener('storage', other)
     return () => window.removeEventListener('storage', other)
   }, [company.id])
-  const leave = async () => { await send('/api/operator/leave', 'POST', {}, ''); window.location.assign('/operator') }
+  const leave = async () => { await forgetTill(); await send('/api/operator/leave', 'POST', {}, ''); window.location.assign('/operator') }
   const news = CREATE.filter(c => permissions.includes(c.permission as Permission) && isBought(c.permission, modules))
   const found = [...menu.flatMap(a => itemsOf(a).map(i => ({ ...i, area: t(a.label), name: t(i.label) }))), ...news.filter(c => c.href !== '/admin/till').map(c => ({ ...c, area: t('nav.new'), name: t(c.label) }))].filter(i => `${i.name} ${i.area}`.toLowerCase().includes(query.trim().toLowerCase()))
 
@@ -75,7 +76,7 @@ export function Shell({ operator, modules, company, companies, user, permissions
               {!operator && <Link href="/admin/profile"><UserRound size={18} aria-hidden="true" />{t('page.profile')}</Link>}
               {companies.filter(c => c.id !== company.id).map(c => <button type="button" key={c.id} aria-label={`${t('nav.switch')}: ${c.name}`} onClick={async () => { if ((await send('/api/admin/companies', 'POST', { id: c.id }, '')).ok) window.location.assign('/admin') }}><Repeat size={18} aria-hidden="true" />{c.name}</button>)}
               <LanguageSwitch className="" />
-              {operator ? <button type="button" onClick={leave}><LogOut size={18} aria-hidden="true" />{t('operator.leave')}</button> : <button type="button" onClick={async () => { await send('/api/admin/logout', 'POST', {}, ''); window.location.assign('/admin/login') }}><LogOut size={18} aria-hidden="true" />{t('nav.signOut')}</button>}
+              {operator ? <button type="button" onClick={leave}><LogOut size={18} aria-hidden="true" />{t('operator.leave')}</button> : <button type="button" onClick={async () => { await forgetTill(); await send('/api/admin/logout', 'POST', {}, ''); window.location.assign('/admin/login') }}><LogOut size={18} aria-hidden="true" />{t('nav.signOut')}</button>}
             </div>}
           </div>
         </header>}

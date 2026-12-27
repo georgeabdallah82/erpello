@@ -8,7 +8,7 @@ function policy(nonce: string, pays: boolean) {
   const also = pays ? GATEWAY : ''
   return [
     "default-src 'self'", `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${production ? '' : " 'unsafe-eval'"}`, "style-src 'self' 'unsafe-inline'", `img-src 'self' data: blob:${also}`,
-    "font-src 'self'", `connect-src 'self'${also}`, ...(pays ? [`frame-src 'self'${also}`] : []), "object-src 'none'", "base-uri 'self'", `form-action 'self'${also}`, "frame-ancestors 'none'",
+    "font-src 'self'", "worker-src 'self'", `connect-src 'self'${also}`, ...(pays ? [`frame-src 'self'${also}`] : []), "object-src 'none'", "base-uri 'self'", `form-action 'self'${also}`, "frame-ancestors 'none'",
   ].join('; ')
 }
 // A change must come from Erpello's own pages. Browsers send Origin with every POST, PATCH and DELETE; a request

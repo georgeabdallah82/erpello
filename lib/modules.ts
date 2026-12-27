@@ -13,7 +13,7 @@ export const MODULES: Record<ModuleId, { needs: ModuleId[]; permissions: Permiss
   // Customers, their prices, quotes, orders, deliveries, invoices and what they owe.
   selling: { needs: ['stock'], permissions: ['orders.view', 'orders.manage', 'fulfillments.view', 'fulfillments.manage', 'returns.view', 'returns.manage', 'receivables.view', 'receivables.manage', 'customers.view', 'customers.manage', 'customerTags.view', 'customerTags.manage', 'priceLists.view', 'priceLists.manage'] },
   // Selling at the counter. Customers and what they owe come with Selling.
-  till: { needs: ['stock', 'selling'], permissions: ['pos.sell', 'pos.discount', 'pos.approve', 'pos.rates'] },
+  till: { needs: ['stock', 'selling'], permissions: ['pos.sell', 'pos.discount', 'pos.approve', 'pos.rates', 'coupons.view', 'coupons.manage', 'giftCards.view', 'giftCards.manage'] },
   // The books are kept for every company, so whoever gets this later finds them complete.
   accounting: { needs: [], permissions: ['accounting.view', 'accounting.manage', 'accounting.reopen'] },
 }

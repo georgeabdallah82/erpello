@@ -11,6 +11,7 @@ import { useI18n } from '@/lib/i18n/client'
 import { formatMoney } from '@/lib/money'
 import { centsOf } from '@/lib/receivables'
 import type { FoundCustomer } from '@/lib/receivables-server'
+import { keptSales } from '@/lib/till-device'
 import { MOVEMENTS, type Movement } from '@/lib/till'
 
 const Problem = ({ text }: { text: string }) => text ? <p className="note note-bad" role="alert">{text}</p> : null
@@ -42,9 +43,10 @@ export function PaidButton({ rate }: { rate: number | null }) {
 }
 // The drawer is counted before anyone is told what it should hold.
 export function CloseButton({ shiftId, managers, rate }: { shiftId: string; managers: Manager[]; rate: number | null }) {
-  const { t } = useI18n(), router = useRouter(), { send, busy, approval } = useApproval(managers), [error, setError] = useState(''), [form, setForm] = useState<{ usd: number | null; lbp: number | null; note: string } | null>(null)
+  const { t } = useI18n(), router = useRouter(), { send, busy, approval } = useApproval(managers), [error, setError] = useState(''), [form, setForm] = useState<{ usd: number | null; lbp: number | null; note: string } | null>(null), [unsent, setUnsent] = useState(false)
   const save = async (e: React.FormEvent) => { e.preventDefault(); setError(''); const res = await send(`/api/admin/till/shifts/${shiftId}`, 'PATCH', { usd: form!.usd ?? 0, lbp: form!.lbp ?? 0, note: form!.note }); if (res.ok) { localStorage.removeItem(`erpello-till-${shiftId}`); setForm(null); router.refresh() } else setError(res.error ?? '') }
-  return <><button type="button" className="btn btn-main" onClick={() => { setError(''); setForm({ usd: null, lbp: null, note: '' }) }}>{t('till.close')}</button>
+  return <><button type="button" className="btn btn-main" onClick={() => { setError(''); if (keptSales().some(s => s.shiftId === shiftId && !s.error)) return setUnsent(true); setForm({ usd: null, lbp: null, note: '' }) }}>{t('till.close')}</button>
+    {unsent && <Dialog title={t('till.close')} onClose={() => setUnsent(false)}><p className="note note-bad">{t('till.unsent.close')}</p><div className="row"><Link className="btn btn-main" href="/admin/till">{t('page.till')}</Link><button type="button" className="btn" onClick={() => setUnsent(false)}>{t('common.cancel')}</button></div></Dialog>}
     {form && <Dialog title={t('till.close')} onClose={() => setForm(null)}><form className="stack" onSubmit={save}><p>{t('till.close.hint')}</p><div className="grid2"><div className="field"><label htmlFor="count-usd">{t('till.inDollars')}</label><MoneyInput id="count-usd" required cents={form.usd} onCents={usd => setForm({ ...form, usd })} /></div>
       <div className="field"><label htmlFor="count-lbp">{t('till.inPounds')}</label><NumInput id="count-lbp" disabled={!rate} value={form.lbp} onValue={lbp => setForm({ ...form, lbp })} /></div><div className="field"><label htmlFor="count-note">{t('till.note')}</label><input id="count-note" dir="auto" maxLength={500} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></div></div>
       <Problem text={error} /><div className="row"><button className="btn btn-main" disabled={busy}>{t('till.close')}</button><button type="button" className="btn" onClick={() => setForm(null)}>{t('common.cancel')}</button></div></form></Dialog>}{approval}</>

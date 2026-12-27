@@ -35,12 +35,6 @@ enum ReturnStatus {
   CANCELLED
 }
 
-enum GiftCardStatus {
-  ACTIVE
-  DISABLED
-  EXPIRED
-}
-
 enum PurchaseOrderStatus {
   DRAFT
   ORDERED
@@ -255,22 +249,41 @@ model ReturnItem {
   @@index([returnRequestId])
 }
 
+// A gift card (lib/gift-cards-server.ts). Its code is kept only as a fingerprint; what is left is gift_card_left(id).
 model GiftCard {
-  id            String         @id @default(cuid())
-  code          String         @unique
-  last4         String
-  customerId    String?
-  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  initialAmount Int
-  balance       Int
-  currency      String         @default("USD")
-  status        GiftCardStatus @default(ACTIVE)
-  expiresAt     DateTime?
-  note          String?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id         String          @id @default(cuid())
+  codeHash   String          @unique
+  last4      String
+  customerId String?
+  customer   Customer?       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  endsOn     DateTime?       @db.Date
+  note       String?
+  closedAt   DateTime?
+  createdAt  DateTime        @default(now())
+  entries    GiftCardEntry[]
+  payments   TillPayment[]
+  @@index([last4])
   @@index([customerId])
-  @@index([status])
+}
+
+// SOLD at a till, GIVEN for nothing, or CLOSED. Never changed.
+model GiftCardEntry {
+  id        String    @id @default(cuid())
+  cardId    String
+  card      GiftCard  @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  type      String
+  amount    Int
+  shiftId   String?
+  shift     PosShift? @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  method    String?
+  lbp       Int?
+  rate      Int?
+  reason    String?
+  actorId   String
+  clientRef String?   @unique
+  createdAt DateTime  @default(now())
+  @@index([cardId])
+  @@index([shiftId])
 }
 
 model CustomerTag {

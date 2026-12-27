@@ -3,6 +3,8 @@ import { Denied } from '@/components/denied'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { getI18n } from '@/lib/i18n/server'
 import { pageUser } from '@/lib/page'
+import { StillKept } from '@/components/till-kept'
+import { slipCompany } from '@/lib/till-slip'
 import { hasPermission } from '@/lib/permissions'
 import { approvers, currentRate, tillCategories, tillItems, tillNow } from '@/lib/till-server'
 import { OpenTill } from './open'
@@ -15,8 +17,8 @@ export default async function TillPage() {
   if (!user) return door(<Denied />)
   const [{ shift, registers }, rate, company, managers] = await Promise.all([tillNow(user.id), currentRate(), getCompanyProfile(), approvers()]), canSetUp = hasPermission(user, 'pos.approve')
   if (!shift) return door(<><div className="page-head"><div><h1>{t('page.till')}</h1><p>{t('till.intro')}</p></div></div>
-    {registers.length ? <OpenTill registers={registers} rate={rate} /> : <p className="card">{t('till.noRegister')} {canSetUp && <Link href="/admin/till/setup">{t('page.tillSetup')}</Link>}</p>}</>)
+    <StillKept cashierId={user.id} />{registers.length ? <OpenTill registers={registers} rate={rate} /> : <p className="card">{t('till.noRegister')} {canSetUp && <Link href="/admin/till/setup">{t('page.tillSetup')}</Link>}</p>}</>)
   const [start, categories] = await Promise.all([tillItems('', '', shift.register.locationId), tillCategories()])
-  return <Till key={shift.id} shift={{ id: shift.id, number: shift.number, register: shift.register.name, location: shift.register.location.name }} rate={rate} managers={managers} start={start} categories={categories} canSetUp={canSetUp}
-    rules={{ step: company.tillStep, vatBps: company.vatBps, included: company.pricesWithVat }} />
+  return <Till key={shift.id} cashier={{ id: user.id, name: user.name }} company={slipCompany(company)} shift={{ id: shift.id, number: shift.number, register: shift.register.name, location: shift.register.location.name }} rate={rate} managers={managers} start={start} categories={categories} canSetUp={canSetUp}
+    rules={{ step: company.tillStep, vatBps: company.vatBps, included: company.pricesWithVat, off: hasPermission(user, 'pos.discount') ? company.tillDiscount : 0, codes: company.tillCodes, giftCards: company.tillGiftCards }} />
 }

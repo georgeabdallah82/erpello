@@ -1,0 +1,24 @@
+import { formatDateTime, type Locale } from '@/lib/i18n'
+import { qty } from '@/lib/measures'
+import { formatMoney } from '@/lib/money'
+import { share } from '@/lib/packs'
+import { lbpOf, lbpText } from '@/lib/receivables'
+import type { Tender } from '@/lib/till'
+import type { Say } from '@/components/paper'
+
+// What a receipt says. No database here: the server writes one for a sale it has, and the till writes the same one while the internet is down.
+export type Slip = { locale: Locale; logo: string | null; name: string; under: string[]; title: string; number: string; facts: [string, string][]; lines: { name: string; detail: string; total: string }[]; totals: [string, string][]; paid: [string, string][]; note: string | null }
+export type SlipCompany = { name: string; nameAr: string | null; legalName: string | null; address: string | null; addressAr: string | null; phone: string | null; vatNumber: string | null; logoFile: string | null; receiptNote: string | null; timeZone: string }
+export const slipCompany = (c: SlipCompany): SlipCompany => ({ name: c.name, nameAr: c.nameAr, legalName: c.legalName, address: c.address, addressAr: c.addressAr, phone: c.phone, vatNumber: c.vatNumber, logoFile: c.logoFile, receiptNote: c.receiptNote, timeZone: c.timeZone })
+type Line = { name: string; quantity: number; measure: string; packName: string | null; packSize: number | null; unitPrice: number; totalPrice: number; discount: number }
+type Input = { back?: boolean; number: string; at: Date; facts: [string, string][]; lines: Line[]; discount: number; code: string | null; total: number; vat: number; vatBps: number; rate: number | null; paid: { method: string; amount: number; lbp: number | null }[]; note?: string }
+export function writeSlip({ t, locale }: Pick<Say, 't' | 'locale'>, c: SlipCompany, x: Input): Slip {
+  const ar = locale === 'ar', money = (n: number) => formatMoney(n, locale), row = (label: string, value: string): [string, string] => [label, value]
+  return { locale, logo: c.logoFile, name: c.legalName || (ar && c.nameAr) || c.name, title: t(x.back ? 'till.slip.return' : x.vat ? 'till.slip.tax' : 'till.slip'), number: x.number,
+    under: [(ar && c.addressAr) || c.address, c.phone, c.vatNumber && `${t('company.vatNumber')} ${c.vatNumber}`].filter((v): v is string => !!v),
+    facts: [row(t('common.date'), formatDateTime(x.at, locale, c.timeZone)), ...x.facts],
+    lines: x.lines.map(l => ({ name: l.name, total: money(l.totalPrice + l.discount), detail: `${l.packSize && l.quantity % l.packSize === 0 ? `${l.quantity / l.packSize} ${l.packName}` : qty(t, l.quantity, l.measure)} \u00d7 ${money(l.packSize && l.quantity % l.packSize ? share(l.unitPrice, 1, l.packSize) : l.unitPrice)}` })),
+    totals: [...(!x.back && x.discount ? [row(x.code ? `${t('till.discount')} (${x.code})` : t('till.discount'), `-${money(x.discount)}`)] : []), ...(x.vat ? [row(t('invoices.net'), money(x.total - x.vat)), row(t('invoices.vat', { percent: x.vatBps / 100 }), money(x.vat))] : []), row(t('purchases.total'), money(x.total)),
+      ...(!x.back && x.rate ? [row(t('invoices.inPounds'), lbpText(lbpOf(x.total, x.rate))), ...(x.vat ? [row(t('invoices.vatPounds'), lbpText(lbpOf(x.vat, x.rate)))] : [])] : [])],
+    paid: x.paid.map(p => row(`${p.amount < 0 && !x.back ? `${t('till.change')}: ` : ''}${t(`till.method.${p.method as Tender}`)}`, p.lbp !== null ? lbpText(Math.abs(p.lbp)) : money(Math.abs(p.amount)))), note: [x.note, c.receiptNote].filter(Boolean).join('\n') || null }
+}
