@@ -47,7 +47,13 @@ model CustomerInvoice {
   delivery    SalesDelivery?
 
   credit SalesCredit?
+  // INVOICE, or DEBIT_NOTE: more to pay with no goods, often for an earlier invoice.
+  kind String @default("INVOICE")
+  forInvoiceId String?
+  forInvoice CustomerInvoice? @relation("DebitNotes", fields: [forInvoiceId], references: [id], onDelete: Restrict)
+  debitNotes CustomerInvoice[] @relation("DebitNotes")
   @@index([userId, issuedOn])
+  @@index([forInvoiceId])
   @@index([dueOn])
 }
 
@@ -71,6 +77,7 @@ model CustomerInvoiceLine {
   vatAmount   Int      @default(0)
   credited    CreditNoteLine[]
 
+  serials String[] @default([])
   @@index([invoiceId])
 }
 

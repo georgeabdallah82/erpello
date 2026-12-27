@@ -203,6 +203,9 @@ model Product {
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
   promotions PromotionItem[]
+  // Each piece has a number of its own (lib/serials-server.ts).
+  serials Boolean @default(false)
+  serialNumbers SerialNumber[]
   @@index([status])
   @@index([featured])
   @@index([vendor])
@@ -236,6 +239,7 @@ model ProductVariant {
   codes          ProductBarcode[]
   supplierPrices SupplierPrice[]
   listPrices     PriceListItem[]
+  serialNumbers SerialNumber[]
 }
 
 model InventoryItem {
@@ -252,6 +256,7 @@ model InventoryItem {
   movements          InventoryMovement[]
   batches            StockBatch[]
   // NULLS NOT DISTINCT in the database: a product without sizes has one row in each location too.
+  serials SerialNumber[]
   @@unique([productId, variantId, locationId])
   @@index([productId, variantId])
   @@index([locationId])
@@ -470,6 +475,7 @@ model OrderItem {
   promotion Promotion? @relation(fields: [promotionId], references: [id], onDelete: Restrict)
   promoName String?
   promoOff Int @default(0)
+  serials String[] @default([])
   @@index([promotionId])
   @@index([orderId])
 }

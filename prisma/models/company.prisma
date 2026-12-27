@@ -35,6 +35,11 @@ model CompanyProfile {
   tillPoints Boolean @default(false)
   pointsPerDollar Int @default(1)
   pointsLeast Int @default(100)
+  // How printed documents look (lib/papers.ts).
+  paperSize String @default("A4")
+  paperLogo Boolean @default(true)
+  paperColor String @default("#000000")
+  papers PaperSetting[]
 }
 
 // Roles a company makes for itself, next to the built-in ones (lib/permissions.ts).
@@ -57,4 +62,18 @@ model PaymentGateway {
   secret       String?
   active       Boolean  @default(false)
   updatedAt    DateTime @default(now()) @updatedAt
+}
+
+// One kind of printed document, where the company changed something. `kind` is also the name of its counter.
+model PaperSetting {
+  kind       String         @id
+  companyId  Int            @default(1)
+  company    CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  prefix     String?        @unique
+  title      String?
+  titleAr    String?
+  note       String?
+  noteAr     String?
+  signatures Boolean        @default(false)
+  updatedAt  DateTime       @default(now()) @updatedAt
 }
