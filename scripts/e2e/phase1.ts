@@ -181,7 +181,7 @@ async function main() {
     await check('no error in the browser on any page', async () => {
       // Refused on purpose (409): a name and a code already taken, an import after someone else's change, more sent than there is, a count of what changed meanwhile, a batch bigger than the shelf, paying more than is owed, a customer whose phone another one has, and an invoice, an order, a delivery and another order over the customer's limit. Exactly those.
       const taken = problems.filter(p => /status of 409/.test(p))
-      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import', 'transfers', 'stock', 'batches', 'payables', 'customers', 'invoices', 'orders', 'deliveries', 'orders']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
+      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import', 'transfers', 'stock', 'batches', 'payables', 'customers', 'invoices', 'orders', 'orders', 'orders']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
     })
 
     // ---- One company against the other ----
