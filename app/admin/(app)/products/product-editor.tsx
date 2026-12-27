@@ -22,11 +22,11 @@ import { shrinkPhoto } from './shrink-photo'
 type Variant = { key: string; id: string | null; name: string; sku: string; barcode: string; optionJson: string; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 type Form = {
   id: string; updatedAt: string; name: string; sku: string; measure: Measure; barcode: string; description: string; brand: string; vendor: string; productType: string; basePrice: number | null; compareAtPrice: number | null; costPrice: number | null
-  status: ProductStatus; weight: number | null; weightUnit: string; taxable: boolean; trackInventory: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
+  status: ProductStatus; weight: number | null; weightUnit: string; taxable: boolean; trackInventory: boolean; serials: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
   photos: string[]; tags: string; categoryIds: string[]; fields: Record<string, string>; variants: Variant[]; packs: { key: string; name: string; size: number | null }[]
   codes: { key: string; code: string; of: string; on: string }[]
 }
-const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', measure: 'PIECE', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxable: true, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [], packs: [], codes: [] }
+const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', measure: 'PIECE', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxable: true, trackInventory: true, serials: false, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [], packs: [], codes: [] }
 const optionsOf = (variants: Variant[]) => { const names = [...new Set(variants.flatMap(v => Object.keys(v.options)))]; return names.length ? names.map(name => ({ name, values: [...new Set(variants.map(v => v.options[name]).filter(Boolean))].join(', ') })) : [{ name: '', values: '' }] }
 type Ask = { title: string; body: string; action: string; yes: () => void } | null
 
@@ -57,7 +57,7 @@ function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors
   const forOne = per(t, form.measure)
   const money = (key: 'basePrice' | 'compareAtPrice' | 'costPrice', label: MessageKey, hint?: string) =>
     <div className="field"><label htmlFor={key}>{t(label)}</label><MoneyInput id={key} cents={form[key]} disabled={!canEdit} onCents={cents => set({ [key]: cents })} />{(hint || forOne) && <small>{forOne && <strong>{`${forOne}. `}</strong>}{hint}</small>}</div>
-  const tick = (key: 'taxable' | 'trackInventory' | 'continueSellingWhenOutOfStock' | 'requiresShipping', label: MessageKey, hint?: MessageKey) =>
+  const tick = (key: 'taxable' | 'trackInventory' | 'serials' | 'continueSellingWhenOutOfStock' | 'requiresShipping', label: MessageKey, hint?: MessageKey) =>
     <label className="tick"><input type="checkbox" checked={form[key]} disabled={!canEdit} onChange={e => set({ [key]: e.target.checked })} /><span>{t(label)}{hint && <small>{t(hint)}</small>}</span></label>
 
   async function addPhotos(files: File[]) {
@@ -142,7 +142,7 @@ function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors
       {canEdit && form.codes.length < MAX_CODES && <div className="row"><button type="button" className="btn" onClick={addCode}>{t('codes.add')}</button></div>}
     </section>}
     <section className="card"><h2>{t('products.selling')}</h2>
-      {tick('trackInventory', 'products.track', 'products.track.hint')}{form.trackInventory && tick('continueSellingWhenOutOfStock', 'products.oversell', 'products.oversell.hint')}{tick('requiresShipping', 'products.ships')}
+      {tick('trackInventory', 'products.track', 'products.track.hint')}{form.trackInventory && form.measure === 'PIECE' && tick('serials', 'products.serials', 'products.serials.hint')}{form.trackInventory && tick('continueSellingWhenOutOfStock', 'products.oversell', 'products.oversell.hint')}{tick('requiresShipping', 'products.ships')}
       <div className="grid2"><div className="field"><label htmlFor="weight">{t('products.weight')}</label><div className="row nowrap"><NumInput id="weight" decimals value={form.weight} disabled={!canEdit} onValue={weight => set({ weight })} /><select aria-label={t('products.weight.unit')} value={form.weightUnit} disabled={!canEdit} onChange={e => set({ weightUnit: e.target.value })}>{WEIGHT_UNITS.map(u => <option key={u} value={u}>{t(`unit.${u}`)}</option>)}</select></div></div></div>
     </section>
     </div><div>

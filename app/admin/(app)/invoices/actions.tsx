@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Dialog } from '@/components/dialog'
 import { MoneyInput, NumInput, QtyInput } from '@/components/num-input'
+import { Serials } from '@/components/serials'
 import { useSend } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
 import { qty } from '@/lib/measures'
@@ -31,23 +32,23 @@ export function ReceiveButton({ customer, owed, invoice, today, rate, label }: {
   </>
 }
 
-type Line = { id: string; description: string; quantity: number; total: number; vatAmount: number; left: number; measure: string; stock: boolean }
+type Line = { id: string; description: string; quantity: number; total: number; vatAmount: number; left: number; measure: string; stock: boolean; out: string[] }
 // Part of an invoice taken back: some of its goods, or an amount off. `spare`: what the customer has ahead, less what they owe.
 export function CreditButton({ invoice, lines, place }: { invoice: { id: string; left: number; vatIncluded: boolean; spare: number }; lines: Line[]; place: string | null }) {
   const { t, locale } = useI18n(), router = useRouter(), { run, busy } = useSend(), [error, setError] = useState('')
-  const [form, setForm] = useState<{ clientRef: string; by: 'goods' | 'amount'; counts: Record<string, number>; amount: number | null; goods: boolean; reason: string; payout: number; method: string } | null>(null)
+  const [form, setForm] = useState<{ clientRef: string; by: 'goods' | 'amount'; counts: Record<string, number>; codes: Record<string, string[]>; amount: number | null; goods: boolean; reason: string; payout: number; method: string } | null>(null)
   const set = (next: object) => { setError(''); setForm(f => f && { ...f, ...next }) }, money = (n: number) => formatMoney(n, locale)
   const part = (l: Line, whole: number) => nextShare(whole, l.quantity - l.left, Math.min(form!.counts[l.id] ?? 0, l.left), l.quantity)
   const total = !form ? 0 : form.by === 'amount' ? form.amount ?? 0 : lines.reduce((n, l) => n + part(l, l.total) + (invoice.vatIncluded ? 0 : part(l, l.vatAmount)), 0), most = Math.max(0, total + invoice.spare)
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); const f = form!
-    const res = await run(`/api/admin/invoices/${invoice.id}`, 'PATCH', { action: 'credit', clientRef: f.clientRef, reason: f.reason, ...(f.by === 'amount' ? { amount: f.amount } : { lines: lines.map(l => ({ id: l.id, quantity: f.counts[l.id] ?? 0 })), goods: f.goods }), payout: f.payout, method: f.method })
+    const res = await run(`/api/admin/invoices/${invoice.id}`, 'PATCH', { action: 'credit', clientRef: f.clientRef, reason: f.reason, ...(f.by === 'amount' ? { amount: f.amount } : { lines: lines.map(l => ({ id: l.id, quantity: f.counts[l.id] ?? 0, serials: f.codes[l.id] })), goods: f.goods }), payout: f.payout, method: f.method })
     if (res.ok) { setForm(null); router.push(`/admin/credit-notes/${res.data.id}`) } else setError(res.error ?? '')
   }
-  return <><button type="button" className="btn" onClick={() => { setError(''); setForm({ clientRef: crypto.randomUUID(), by: 'goods', counts: {}, amount: null, goods: true, reason: '', payout: 0, method: 'CASH' }) }}>{t('credits.add')}</button>
+  return <><button type="button" className="btn" onClick={() => { setError(''); setForm({ clientRef: crypto.randomUUID(), by: 'goods', counts: {}, codes: {}, amount: null, goods: true, reason: '', payout: 0, method: 'CASH' }) }}>{t('credits.add')}</button>
     {form && <Dialog title={t('credits.add')} onClose={() => setForm(null)}><form className="stack" onSubmit={save}><p>{t('credits.intro', { left: money(invoice.left) })}</p>
       <div className="field"><label htmlFor="credit-by">{t('credits.by')}</label><select id="credit-by" value={form.by} onChange={e => set({ by: e.target.value })}><option value="goods">{t('credits.by.goods')}</option><option value="amount">{t('credits.by.amount')}</option></select></div>
-      {form.by === 'goods' ? <><div className="table-wrap inputs"><table><thead><tr><th>{t('bills.line')}</th><th className="num">{t('bills.left')}</th><th className="num">{t('bills.back')}</th></tr></thead><tbody>{lines.filter(l => l.left > 0).map(l => <tr key={l.id}><td><bdi>{l.description}</bdi></td><td className="num">{qty(t, l.left, l.measure)}</td><td className="num"><QtyInput measure={l.measure} aria-label={`${t('bills.back')}: ${l.description}`} value={form.counts[l.id] ?? 0} empty={0} onValue={n => set({ counts: { ...form.counts, [l.id]: n ?? 0 } })} /></td></tr>)}</tbody></table></div>
+      {form.by === 'goods' ? <><div className="table-wrap inputs"><table><thead><tr><th>{t('bills.line')}</th><th className="num">{t('bills.left')}</th><th className="num">{t('bills.back')}</th></tr></thead><tbody>{lines.filter(l => l.left > 0).map(l => <tr key={l.id}><td><bdi>{l.description}</bdi>{form.goods && (form.counts[l.id] ?? 0) > 0 && l.out.length > (form.counts[l.id] ?? 0) && <Serials name={l.description} among={l.out} need={form.counts[l.id]} value={form.codes[l.id] ?? []} onChange={codes => set({ codes: { ...form.codes, [l.id]: codes } })} />}</td><td className="num">{qty(t, l.left, l.measure)}</td><td className="num"><QtyInput measure={l.measure} aria-label={`${t('bills.back')}: ${l.description}`} value={form.counts[l.id] ?? 0} empty={0} onValue={n => set({ counts: { ...form.counts, [l.id]: n ?? 0 } })} /></td></tr>)}</tbody></table></div>
           {place && <label className="tick"><input type="checkbox" checked={form.goods} onChange={e => set({ goods: e.target.checked })} /><span>{t('credits.goods', { place })}<small>{t('credits.goods.hint')}</small></span></label>}</>
         : <div className="field"><label htmlFor="credit-amount">{t('credits.amount')}</label><MoneyInput id="credit-amount" required cents={form.amount} onCents={amount => set({ amount })} /></div>}
       <div className="field"><label htmlFor="credit-reason">{t('bills.why')}</label><input id="credit-reason" dir="auto" required minLength={3} maxLength={200} value={form.reason} onChange={e => set({ reason: e.target.value })} /></div>

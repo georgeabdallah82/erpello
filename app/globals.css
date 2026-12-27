@@ -231,6 +231,12 @@ table td:first-child:not(.check-cell) { min-inline-size: 130px; }
 .inputs td, .inputs th { vertical-align: middle; }
 .save-bar { position: sticky; inset-block-end: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 12px 0; background: var(--canvas); border-block-start: 1px solid var(--line); }
 .problem { color: var(--danger); }
+.swatch { inline-size: 32px; block-size: 32px; border: 2px solid #fff; border-radius: 999px; outline: 1px solid var(--edge); padding: 0; } .swatch[aria-pressed=true] { outline: 3px solid var(--blue, #5b9df5); } input[type=color] { inline-size: 56px; min-inline-size: 0; block-size: 40px; padding: 4px; }
+.clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-inline-size: 340px; }
+/* Which pieces: one number for each. */
+.serials { display: grid; gap: 8px; margin-block-start: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; max-inline-size: 460px; white-space: normal; text-align: start; }
+.serials-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; } .serials .chips { margin: 0; gap: 6px; } .serials input { inline-size: 100%; }
+.history-list { list-style: none; margin: 0; padding: 0; } .history-list li { display: grid; grid-template-columns: minmax(130px, auto) 1fr; gap: 2px 20px; padding-block: 12px; border-block-end: 1px solid var(--line); } .history-list li:last-child { border: 0; }
 .guide { margin: 0; display: grid; gap: 12px; }
 .guide dt { font-weight: 600; }
 .guide dd { margin: 0; color: var(--muted); }
@@ -372,7 +378,10 @@ dialog h2 { font-size: 1.25rem; }
 .tight .num input { min-inline-size: 72px; } .tight select { min-inline-size: 96px; }
 .paper section { display: grid; gap: 1mm; justify-items: start; }
 .paper-note { white-space: pre-line; border-block-start: 1px solid #000; padding-block-start: 3mm; }
-.paper-title { font-size: 18pt; }
+.paper-title { font-size: 18pt; color: var(--paper, #000); }
+.paper thead th { color: var(--paper, #000); border-block-end-color: var(--paper, #000); }
+.paper[data-size=A5] { padding: 8mm; gap: 4mm; font-size: 8.5pt; } .paper[data-size=A5] .paper-title { font-size: 13pt; } .paper[data-size=A5] :is(th, td) { padding: 1.2mm; } .paper[data-size=A5] header img { max-inline-size: 32mm; max-block-size: 14mm; }
+.paper-signs { display: grid; grid-template-columns: 1fr 1fr; gap: 14mm; margin-block-start: 12mm; break-inside: avoid; } .paper-signs span { border-block-start: 1px solid #000; padding-block-start: 1.5mm; }
 .paper th, .paper td { padding: 2mm; }
 .paper thead th { background: none; }
 .paper tr { break-inside: avoid; }

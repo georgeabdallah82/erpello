@@ -11,6 +11,9 @@ import { db } from '@/lib/prisma'
 import { TransferForm } from '../transfer-form'
 import { RecordPage } from '@/components/record'
 import { TRANSFER_PILL } from '../pill'
+import { outWith } from '@/lib/serials-server'
+import { unitKey } from '@/lib/stock'
+import { transferRef } from '@/lib/transfers'
 import { stepsOf } from '@/lib/steps'
 
 export async function generateMetadata() { return { title: (await getI18n()).t('transfers.transfer') } }
@@ -20,10 +23,11 @@ export default async function TransferPage({ params }: { params: Promise<{ id: s
   const { t, locale } = await getI18n(), x = await db.inventoryTransfer.findUnique({ where: { id: (await params).id }, include: { items: true, fromLocation: true, toLocation: true } })
   if (!x) notFound()
   const ids = x.items.map(i => i.productId)
-  const [products, shelf, { timeZone }, open] = await Promise.all([db.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, sku: true, measure: true, variants: { select: { id: true, name: true, sku: true } } } }), db.inventoryItem.findMany({ where: { productId: { in: ids }, locationId: x.fromLocationId } }), getCompanyProfile(), openLocations()])
+  const [products, shelf, { timeZone }, open] = await Promise.all([db.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, sku: true, measure: true, serials: true, variants: { select: { id: true, name: true, sku: true } } } }), db.inventoryItem.findMany({ where: { productId: { in: ids }, locationId: x.fromLocationId } }), getCompanyProfile(), openLocations()])
+  const away = x.status === 'IN_TRANSIT' ? await outWith(transferRef(x.id), 'AWAY') : new Map<string, string[]>()
   const lines = x.items.map(i => {
     const p = products.find(y => y.id === i.productId), v = p?.variants.find(y => y.id === i.variantId), s = shelf.find(y => y.productId === i.productId && y.variantId === i.variantId)
-    return { measure: measureOf(p?.measure), id: i.id, productId: i.productId, variantId: i.variantId, name: p?.name ?? '', size: v?.name ?? null, sku: v?.sku ?? p?.sku ?? '', quantity: i.quantity as number | null, received: i.received as number | null, free: s ? s.quantity - s.reserved : 0 }
+    return { measure: measureOf(p?.measure), id: i.id, productId: i.productId, variantId: i.variantId, name: p?.name ?? '', size: v?.name ?? null, sku: v?.sku ?? p?.sku ?? '', quantity: i.quantity as number | null, received: i.received as number | null, free: s ? s.quantity - s.reserved : 0, numbered: p?.serials ?? false, away: away.get(unitKey(i)) ?? [] }
   }).sort((a, b) => a.name.localeCompare(b.name) || (a.size ?? '').localeCompare(b.size ?? ''))
   const at = (d: Date | null) => (d ? formatDateTime(d, locale, timeZone) : null)
   // Its own two places are always in the list, also when one was turned off since.

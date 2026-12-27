@@ -4,14 +4,16 @@ import { getCompanyProfile } from '@/lib/company/profile'
 import { getI18n } from '@/lib/i18n/server'
 import { openLocations } from '@/lib/locations'
 import { pageUser } from '@/lib/page'
+import { db } from '@/lib/prisma'
 import { findCustomers, lastRate } from '@/lib/receivables-server'
 import { sellers } from '@/lib/salespeople-server'
 import { InvoiceForm } from '../invoice-form'
 
-export async function generateMetadata() { return { title: (await getI18n()).t('invoices.add') } }
-export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ customer?: string }> }) {
+type Query = { customer?: string; kind?: string; invoice?: string }
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Query> }) { return { title: (await getI18n()).t((await searchParams).kind === 'debit' ? 'debits.add' : 'invoices.add') } }
+export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<Query> }) {
   const user = await pageUser('receivables.manage')
   if (!user) return <Denied />
-  const { t } = await getI18n(), { customer } = await searchParams, [found, locations, today, rate, company, people] = await Promise.all([customer ? findCustomers('', String(customer)) : [], openLocations(), companyToday(), lastRate(), getCompanyProfile(), sellers()])
-  return <><div className="page-head"><div><h1>{t('invoices.add')}</h1><p>{t('invoices.new.intro')}</p></div></div><InvoiceForm people={people} start={found[0] ?? null} company={{ vatBps: company.vatBps, pricesWithVat: company.pricesWithVat }} locations={locations.map(l => ({ id: l.id, name: l.name }))} today={today} rate={rate} /></>
+  const { t } = await getI18n(), { customer, kind, invoice } = await searchParams, about = kind === 'debit' && invoice ? await db.customerInvoice.findFirst({ where: { id: String(invoice), voidedAt: null }, select: { id: true, number: true, userId: true } }) : null, whose = about?.userId ?? customer, [found, locations, today, rate, company, people] = await Promise.all([whose ? findCustomers('', String(whose)) : [], openLocations(), companyToday(), lastRate(), getCompanyProfile(), sellers()])
+  return <><div className="page-head"><div><h1>{t(kind === 'debit' ? 'debits.add' : 'invoices.add')}</h1><p>{t(kind === 'debit' ? 'debits.intro' : 'invoices.new.intro')}</p></div></div><InvoiceForm debit={kind === 'debit' ? about ?? true : undefined} people={people} start={found[0] ?? null} company={{ vatBps: company.vatBps, pricesWithVat: company.pricesWithVat }} locations={locations.map(l => ({ id: l.id, name: l.name }))} today={today} rate={rate} /></>
 }
