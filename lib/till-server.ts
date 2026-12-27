@@ -173,15 +173,17 @@ export async function closeShift(actor: Actor, id: string, input: Record<string,
 
 // ---- Selling ----
 // Found by a word or a scanned barcode; with nothing typed, what sells most. Only what is on sale, with this customer's prices.
-export type TillItem = Found & Pick<LinePrices, 'taxable' | 'packs' | 'prices'>
-export async function tillItems(raw: unknown, customerId: string, locationId: string): Promise<TillItem[]> {
+// `category` is its place in the till's categories, for its colour. `tracked`: its count means something.
+export type TillItem = Found & Pick<LinePrices, 'taxable' | 'packs' | 'prices'> & { photo: string | null; category: string | null; tracked: boolean }
+export const tillCategories = () => db.collection.findMany({ where: { isActive: true, products: { some: { product: { status: 'ACTIVE' } } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], take: 60, select: { id: true, name: true } })
+export async function tillItems(raw: unknown, customerId: string, locationId: string, category = ''): Promise<TillItem[]> {
   const q = String(raw ?? '').trim()
   const found = q ? await findItems(q, locationId, true) : await db.$queryRaw<Found[]>`SELECT p."id" AS "productId", v."id" AS "variantId", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, p."measure", COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, false AS exact, NULL AS pack
     FROM "Product" p LEFT JOIN "ProductVariant" v ON v."productId" = p."id" LEFT JOIN "InventoryItem" i ON i."productId" = p."id" AND i."variantId" IS NOT DISTINCT FROM v."id" AND i."locationId" = ${locationId}
       LEFT JOIN (SELECT x."productId", x."variantId", count(*) AS n FROM "OrderItem" x JOIN "Order" o ON o."id" = x."orderId" WHERE o."channel" = 'pos' AND o."createdAt" > now() - interval '60 days' GROUP BY 1, 2) s ON s."productId" = p."id" AND s."variantId" IS NOT DISTINCT FROM v."id"
-    WHERE p."status" = 'ACTIVE' ORDER BY s.n DESC NULLS LAST, (NOT p."trackInventory" OR COALESCE(i."quantity" - i."reserved", 0) > 0) DESC, lower(p."name"), v."name" NULLS FIRST LIMIT 24`
-  const ids = found.map(f => f.productId), [prices, on] = await Promise.all([linePrices(customerId, found), db.product.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true } })]), active = new Set(on.map(p => p.id))
-  return found.flatMap(f => { const p = prices.find(x => unitKey(x) === unitKey(f)); return p && active.has(f.productId) ? [{ ...f, taxable: p.taxable, packs: p.packs, prices: p.prices }] : [] })
+    WHERE p."status" = 'ACTIVE' AND (${category} = '' OR EXISTS (SELECT 1 FROM "CollectionProduct" c WHERE c."productId" = p."id" AND c."collectionId" = ${category})) ORDER BY s.n DESC NULLS LAST, (NOT p."trackInventory" OR COALESCE(i."quantity" - i."reserved", 0) > 0) DESC, lower(p."name"), v."name" NULLS FIRST LIMIT 60`
+  const ids = found.map(f => f.productId), [prices, on] = await Promise.all([linePrices(customerId, found), db.product.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true, trackInventory: true, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } }, collections: { where: { collection: { isActive: true } }, orderBy: [{ collection: { sortOrder: 'asc' } }, { collection: { name: 'asc' } }], take: 1, select: { collectionId: true } } } })])
+  return found.flatMap(f => { const p = prices.find(x => unitKey(x) === unitKey(f)); const own = on.find(x => x.id === f.productId); return p && own ? [{ ...f, taxable: p.taxable, packs: p.packs, prices: p.prices, photo: own.images[0]?.url ?? null, category: own.collections[0]?.collectionId ?? null, tracked: own.trackInventory }] : [] })
 }
 type Asked = { unit: ReturnType<typeof readItem>; quantity: number; unitPrice: number; packName: string | null; lowered: boolean }
 function readSale(raw: unknown): Asked[] {

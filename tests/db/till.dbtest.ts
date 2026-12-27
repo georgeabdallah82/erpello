@@ -13,7 +13,7 @@ import { createProduct } from '@/lib/products'
 import { createInvoice, customerStatement, owedBy, voidInvoice, receivePayment, saveTerms } from '@/lib/receivables-server'
 import { adjustStock, type Unit } from '@/lib/stock'
 import { priceSale } from '@/lib/till'
-import { closeShift, createReturn, createSale, currentRate, drawer, moveCash, openShift, payAtTill, receiptOf, returnable, saleList, savePin, saveRegister, saveRules, setRate, shiftList, shiftPage, soldToday, tillItems, tillNow } from '@/lib/till-server'
+import { closeShift, createReturn, createSale, currentRate, drawer, moveCash, openShift, payAtTill, receiptOf, returnable, saleList, savePin, saveRegister, saveRules, setRate, shiftList, shiftPage, soldToday, tillCategories, tillItems, tillNow } from '@/lib/till-server'
 import { UserError } from '@/lib/user-error'
 import { guardWrites } from './guard'
 
@@ -126,6 +126,15 @@ describe('returns', () => {
     // Kept as credit, no money leaves.
     const cash = await sell(who, [{ ...x, quantity: 1 }], { customerId: c }), before = await holds(shift.id); await back(who, cash.id, [1], { method: 'ACCOUNT' }); assert.deepEqual(await holds(shift.id), before); assert.deepEqual(await owedBy(db, c), { owed: 0, ahead: 1110 })
     const poor = await cashier(); await open(poor); await assert.rejects(back(poor, card.id, [1]), key('till.err.drawer'))
+  }))
+  it('shows a category’s items only, with each one’s photo and category; what is hidden or not on sale is left out', inA(async () => {
+    const kept = await make(3), other = await make(3), draft = await make(3), put = (id: string, productId: string) => db.collectionProduct.create({ data: { collectionId: id, productId } })
+    for (const [id, name, isActive] of [['tc-a', 'A shelf', true], ['tc-b', 'B shelf', true], ['tc-off', 'Hidden', false], ['tc-none', 'Empty', true]] as const) await db.collection.create({ data: { id, name, slug: id, isActive } })
+    await put('tc-a', kept.productId); await put('tc-b', other.productId); await put('tc-off', other.productId); await put('tc-a', draft.productId); await put('tc-none', draft.productId)
+    await db.product.update({ where: { id: draft.productId }, data: { status: 'DRAFT' } }); await db.productImage.create({ data: { productId: kept.productId, url: 'products/x.png' } })
+    assert.deepEqual((await tillCategories()).map(c => c.id).filter(id => id.startsWith('tc-')), ['tc-a', 'tc-b'])
+    const inside = await tillItems('', '', 'shop', 'tc-a'); assert.deepEqual(inside.map(i => [i.productId, i.photo, i.category, i.tracked]), [[kept.productId, 'products/x.png', 'tc-a', true]])
+    assert.deepEqual((await tillItems('', '', 'shop', 'tc-b')).map(i => [i.productId, i.photo, i.category]), [[other.productId, null, 'tc-b']]); assert.deepEqual(await tillItems('', '', 'shop', 'nothing'), [])
   }))
 })
 describe('the drawer', () => {

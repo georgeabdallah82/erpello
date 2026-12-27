@@ -1,5 +1,5 @@
 'use client'
-import { Activity, ArrowLeftRight, ChevronRight, Plus, Barcode, BookOpen, Boxes, Building2, CalendarClock, ChevronDown, ClipboardCheck, FileSpreadsheet, FolderTree, Handshake, HeartPulse, House, ListPlus, Lock, LogOut, MapPin, Menu, Package, Repeat, ScrollText, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, Wallet, X, Coins, HandCoins, ReceiptText, BadgePercent, Calculator, Clock, Receipt, SlidersHorizontal, ContactRound, Store, Banknote, FileText, FileQuestion, ClipboardList, Truck, Undo2, IdCard } from 'lucide-react'
+import { Activity, ArrowLeftRight, ChevronRight, Plus, Barcode, BookOpen, Boxes, Building2, CalendarClock, ChevronDown, ClipboardCheck, FileSpreadsheet, FolderTree, Handshake, HeartPulse, House, LayoutGrid, ListPlus, Lock, LogOut, MapPin, Menu, Package, Repeat, ScrollText, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, Wallet, X, Coins, HandCoins, ReceiptText, BadgePercent, Calculator, Clock, Receipt, SlidersHorizontal, ContactRound, Store, Banknote, FileText, FileQuestion, ClipboardList, Truck, Undo2, IdCard } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -13,7 +13,7 @@ import type { Permission } from '@/lib/permissions'
 
 const ICONS: Record<string, typeof House> = { home: House, user: UserRound, settings: Settings, company: Building2, users: Users, activity: Activity, health: HeartPulse, stock: Package, categories: FolderTree, prices: Tags, import: FileSpreadsheet, fields: ListPlus, levels: Boxes, money: Wallet, books: BookOpen, entries: ScrollText, transfers: ArrowLeftRight, takes: ClipboardCheck, locations: MapPin, batches: CalendarClock, labels: Barcode, reorder: TrendingDown, purchases: ShoppingCart, suppliers: Handshake, stockValue: Coins, bills: ReceiptText, invoices: FileText, receivables: Banknote, owed: HandCoins, sell: Store, customers: ContactRound, priceLists: BadgePercent, till: Calculator, tillSales: Receipt, tillShifts: Clock, tillSetup: SlidersHorizontal, quotes: FileQuestion, orders: ClipboardList, deliveries: Truck, returns: Undo2, drivers: IdCard }
 const OPEN = 'erpello-open-company'
-export const Icon = ({ name }: { name: string }) => { const I = ICONS[name] ?? House; return <I size={18} aria-hidden="true" /> }
+export const Icon = ({ name, size = 18 }: { name: string; size?: number }) => { const I = ICONS[name] ?? House; return <I size={size} strokeWidth={size > 24 ? 1.6 : 2} aria-hidden="true" /> }
 
 // The areas, with the pages of the open one under it. `link` makes what is pressed: a client's links, the super admin's
 // buttons.
@@ -25,12 +25,12 @@ export function SideMenu({ areas, open, before, link }: { areas: MenuArea[]; ope
   </div> })}</nav>
 }
 
-// The menu on ink, and a bar that says where you are, makes something new, finds a page and holds the account. On a phone the
-// menu is a drawer.
+// The bar on ink: every app is on the home page, one press away; beside it the app that is open and its pages, something new, a
+// search and the account. On a phone the apps are a drawer. The till has the whole screen (`alone`), with a bar of its own.
 export function Shell({ operator, modules, company, companies, user, permissions, children }: { operator: boolean; modules: ModuleId[]; company: { id: string; name: string }; companies: { id: string; name: string }[]; user: { name: string; email: string; role: string }; permissions: Permission[]; children: React.ReactNode }) {
   const { t, locale } = useI18n(), pathname = usePathname(), router = useRouter()
   const menu = useMemo(() => visibleMenu(p => permissions.includes(p), operator), [permissions, operator])
-  const here = locate(menu, pathname), area = here?.area ?? menu[0]
+  const here = locate(menu, pathname), area = here?.area ?? menu[0], alone = pathname === '/admin/till'
   const [open, setOpen] = useState(false), [account, setAccount] = useState(false), [making, setMaking] = useState(false), [mark, setMark] = useState(0), [searching, setSearching] = useState(false), [query, setQuery] = useState(''), [moved, setMoved] = useState(false)
   const pop = useRef<HTMLDivElement>(null), make = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
   // The drawer stays open when an area is chosen, to show its pages, and closes on a page. In the same step as the page
@@ -55,16 +55,17 @@ export function Shell({ operator, modules, company, companies, user, permissions
 
   return <>
     <a className="skip" href="#page">{t('common.skip')}</a>
-    <div className="app" data-company={company.id}>
-      <aside id="side" className={open ? 'side open' : 'side'}>
-        <div className="side-head"><Link href="/admin" aria-label={t('nav.home')}><img src="/brand/erpello-mark-reversed.svg" alt="" /></Link><strong title={company.name}><bdi>{company.name}</bdi></strong></div>
+    <div className={alone ? 'app wide alone' : 'app wide'} data-company={company.id}>
+      {!alone && <aside id="side" className={open ? 'side open' : 'side'}>
+        <div className="side-head"><strong title={company.name}><bdi>{company.name}</bdi></strong></div>
         <SideMenu areas={menu} open={area.id} link={({ key, href, className, on, item, children }) => <Link key={key} href={href} className={className} aria-current={item ? (here?.item.href === href ? 'page' : undefined) : on ? 'true' : undefined} onClick={item || key === 'home' ? () => setOpen(false) : undefined}>{children}{item && !isBought(item.permission, modules) && <Lock size={14} className="locked" role="img" aria-label={t('operator.notBought')} />}</Link>} />
-      </aside>
+      </aside>}
       <div className="work">
-        <header className="bar">
+        {!alone && <header className="bar">
           <button type="button" className="bar-btn menu-btn" aria-expanded={open} aria-controls="side" onClick={() => setOpen(o => !o)}>{open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}{t('nav.menu')}</button>
-          <Link href="/admin" className="bar-logo" aria-label={t('nav.home')}><img src="/brand/erpello-logo-reversed.svg" alt="" /></Link>
-          <nav className="crumbs" aria-label={t('nav.here')}>{here && <>{here.area.id !== 'home' && <><Link href={itemsOf(here.area)[0].href}>{t(here.area.label)}</Link><ChevronRight size={14} className="turn" aria-hidden="true" /></>}<Link href={here.item.href}>{t(here.item.label)}</Link></>}</nav>
+          <Link href="/admin" className="bar-mark" aria-label={t('nav.home')}><LayoutGrid size={20} aria-hidden="true" /><img src="/brand/erpello-mark-reversed.svg" alt="" /></Link>
+          {area.id === 'home' ? <strong className="bar-app"><bdi>{company.name}</bdi></strong> : <><Link href={itemsOf(area)[0].href} className="bar-app">{t(area.label)}</Link>
+            <nav className="bar-pages" aria-label={t('nav.sections')}>{itemsOf(area).map(i => <Link key={i.href} href={i.href} aria-current={here?.item.href === i.href ? 'page' : undefined}>{t(i.label)}{!isBought(i.permission, modules) && <Lock size={13} role="img" aria-label={t('operator.notBought')} />}</Link>)}</nav></>}
           <button type="button" className="bar-btn find-btn" aria-label={t('nav.search')} onClick={() => { setOpen(false); setMark(0); setSearching(true) }}><Search size={17} aria-hidden="true" /><span>{t('nav.search')}</span><kbd className="ltr">{'Ctrl K'}</kbd></button>
           {news.length > 0 && <div className="menu-pop" ref={make}><button type="button" className="btn new-btn" aria-expanded={making} onClick={() => setMaking(m => !m)}><Plus size={17} aria-hidden="true" />{t('nav.new')}</button>{making && <div>{news.map(c => <Link key={c.href} href={c.href} onClick={() => setMaking(false)}><Icon name={c.icon} />{t(c.label)}</Link>)}</div>}</div>}
           <div className="menu-pop" ref={pop}>
@@ -77,9 +78,9 @@ export function Shell({ operator, modules, company, companies, user, permissions
               {operator ? <button type="button" onClick={leave}><LogOut size={18} aria-hidden="true" />{t('operator.leave')}</button> : <button type="button" onClick={async () => { await send('/api/admin/logout', 'POST', {}, ''); window.location.assign('/admin/login') }}><LogOut size={18} aria-hidden="true" />{t('nav.signOut')}</button>}
             </div>}
           </div>
-        </header>
+        </header>}
         {operator && <div className="visit"><span>{t('operator.visit', { name: company.name })}{here && !isBought(here.item.permission, modules) && <> <strong>{t('operator.notBought.body')}</strong></>}</span><button type="button" className="btn btn-small" onClick={leave}>{t('operator.leave')}</button></div>}
-        <main id="page" className="page" key={locale} onClick={() => setOpen(false)}>{children}</main>
+        <main id="page" className={alone ? 'page-alone' : 'page'} key={locale} onClick={() => setOpen(false)}>{children}</main>
       </div>
     </div>
     {moved && <Dialog title={t('nav.moved')} onClose={() => window.location.assign('/admin')}><p>{t('nav.moved.body', { name: company.name })}</p><div className="row"><button type="button" className="btn btn-main" onClick={() => window.location.assign('/admin')}>{t('common.continue')}</button></div></Dialog>}

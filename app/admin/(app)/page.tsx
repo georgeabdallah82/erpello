@@ -8,6 +8,8 @@ import { homeSales } from '@/lib/home-sales'
 import { formatDateTime, hasMessage, type MessageKey } from '@/lib/i18n'
 import { getI18n } from '@/lib/i18n/server'
 import { sumText, type Sums } from '@/lib/measures'
+import { itemsOf, visibleMenu } from '@/lib/menu'
+import { isBought } from '@/lib/modules'
 import { formatMoney } from '@/lib/money'
 import { pageStaff } from '@/lib/page'
 import { ITS_PEOPLE, hasPermission, type Permission } from '@/lib/permissions'
@@ -30,8 +32,16 @@ export default async function Home() {
   ] as { n: number; text?: string; label: MessageKey; href: string; bad?: true }[]).filter(w => w.n > 0)
   const steps = (setUp ? ([{ done: Boolean(profile.address && profile.phone), href: '/admin/settings', name: 'home.setup.company', body: 'home.setup.company.body' }, ...(products === null ? [] : [{ done: products > 0, href: '/admin/products', name: 'home.setup.products', body: 'home.setup.products.body' }] as const), { done: people > 1, href: '/admin/users', name: 'home.setup.team', body: 'home.setup.team.body' }] as const) : []).filter(s => !s.done)
   const change = sales?.before ? Math.round((sales.total / sales.before - 1) * 100) : null, series = sales ? (['till', 'invoices'] as const).filter(x => sales[x]) : [], seesProducts = can('products.view')
+  // The apps, each with what is going on in it.
+  const note = (key: MessageKey, n: number | undefined, bad = false) => (n ? { text: t(key, { n: n.toLocaleString('en-US') }), bad } : null)
+  const notes: Record<string, { text: string; bad: boolean } | null | undefined> = {
+    pos: note('app.note.till', sold?.open), orders: note('app.note.late', toDeliver?.late, true) ?? note('app.note.deliver', toDeliver?.open), invoices: note('app.note.overdue', owing?.lateCustomers, true),
+    stock: note('app.note.out', levels?.out, true), buying: note('app.note.late', orders?.late, true) ?? note('app.note.ordered', orders?.open), bills: note('app.note.overdue', owed?.lateSuppliers, true),
+  }
+  const apps = visibleMenu(can, user.access.operator).filter(a => a.id !== 'home')
   return <>
     <div className="page-head"><div><h1>{t('home.hello', { name: user.name })}</h1><p>{new Intl.DateTimeFormat(locale === 'ar' ? 'ar-LB-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: profile.timeZone }).format(new Date())}</p></div></div>
+    {apps.length > 0 && <nav className="apps" aria-label={t('nav.areas')}>{apps.map(a => { const first = itemsOf(a)[0], n = notes[a.id]; return <Link key={a.id} href={first.href} data-app={a.id}><span aria-hidden="true"><Icon name={a.icon} size={38} /></span>{t(a.label)}{!isBought(first.permission, user.access.company.modules) ? <small>{t('operator.notBought')}</small> : n && <small className={n.bad ? 'bad' : undefined}>{n.text}</small>}</Link> })}</nav>}
     {steps.length > 0 && <section className="card"><h2>{t('home.setup')}</h2><ul className="todo">{steps.map(s => <li key={s.href}><div><h3>{t(s.name)}</h3><p className="muted">{t(s.body)}</p></div><Link className="btn btn-small" href={s.href} aria-label={`${t('home.setup.do')}: ${t(s.name)}`}>{t('home.setup.do')}</Link></li>)}</ul></section>}
     {(value || levels || owed || orders || owing || sold || toDeliver) && <div className="tiles">
       {sold && tile('/admin/till/sales', 'tillSales', 'home.sold', money(sold.total), t('home.sold.note', { n: sold.count.toLocaleString('en-US'), open: sold.open }))}

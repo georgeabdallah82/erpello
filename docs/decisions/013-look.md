@@ -21,3 +21,7 @@ The owner still found it cheap, and it was: grey boxes in grey boxes, two menus 
 - **A document has its state beside its name and its actions at the top**, the main one first. A table in a card goes to the card's edges.
 - **Long pages have two columns** (`.editor`): the work, and beside it how it is filed. Products and customers so far.
 - **Home has the last 30 days of sales** (`lib/home-sales.ts`): the till and the invoices, before returns, against the 30 days before, as a chart or a table; and what sells best. Setting up lists only what is left to do. The two chart colours were checked for colour-blind people and for contrast; they are a little darker than the brand's blue and orange for that.
+
+## The fourth one
+
+The side menu became apps: see docs/decisions/023-apps-and-till.md. Cards, tables and forms stay as described above.
