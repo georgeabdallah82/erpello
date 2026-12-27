@@ -4,9 +4,11 @@ import { Denied } from '@/components/denied'
 import { Delta } from '@/components/delta'
 import { NoLocation } from '@/components/no-location'
 import { getCompanyProfile } from '@/lib/company/profile'
-import { formatDateTime } from '@/lib/i18n'
+import { formatDateTime, formatDay } from '@/lib/i18n'
 import { getI18n } from '@/lib/i18n/server'
 import { openLocations } from '@/lib/locations'
+import { qty } from '@/lib/measures'
+import { ordersHolding } from '@/lib/orders-server'
 import { pageUser } from '@/lib/page'
 import { hasPermission } from '@/lib/permissions'
 import { db } from '@/lib/prisma'
@@ -20,7 +22,7 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
   const { t, locale } = await getI18n()
   const p = await db.product.findUnique({ where: { id: (await params).id }, select: { id: true, name: true, sku: true, measure: true, trackInventory: true, variants: { select: { id: true, name: true, sku: true }, orderBy: { id: 'asc' } } } })
   if (!p) notFound()
-  const [locations, shelf, { timeZone }] = await Promise.all([openLocations(), db.inventoryItem.findMany({ where: { productId: p.id }, include: { location: { select: { name: true } } } }), getCompanyProfile()])
+  const [locations, shelf, { timeZone }, holding] = await Promise.all([openLocations(), db.inventoryItem.findMany({ where: { productId: p.id }, include: { location: { select: { name: true } } } }), getCompanyProfile(), hasPermission(user, 'orders.view') ? ordersHolding(p.id) : []])
   const moves = await db.inventoryMovement.findMany({ where: { inventory: { productId: p.id } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: HISTORY })
   // What each movement came from, and who made it.
   const refs = (kind: string) => moves.flatMap(m => (m.referenceId?.startsWith(`${kind}:`) ? [m.referenceId.slice(kind.length + 1)] : []))
@@ -40,6 +42,7 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
   return <><div className="page-head"><div><h1><bdi>{p.name}</bdi></h1><p><span className="ltr">{p.sku}</span></p></div>{hasPermission(user, 'products.view') && <Link className="btn" href={`/admin/products/${p.id}`}>{t('stock.toProduct')}</Link>}</div>
     {!p.trackInventory && <p className="note">{t('stock.untracked')}</p>}
     {!locations.length ? <NoLocation /> : (p.trackInventory || rows.some(r => r.onHand)) && <StockItem measure={p.measure} rows={rows} canEdit={hasPermission(user, 'inventory.manage')} sizes={p.variants.length > 0} />}
+    {holding.length > 0 && <section className="card"><h2>{t('orders.holding')}</h2><div className="table-wrap"><table><thead><tr><th>{t('orders.order')}</th><th>{t('invoices.customer')}</th>{p.variants.length > 0 && <th>{t('stock.size')}</th>}<th>{t('orders.wanted')}</th><th className="num">{t('orders.held')}</th><th className="num">{t('orders.waitingFor')}</th></tr></thead><tbody>{holding.map(h => <tr key={`${h.id}:${h.size}`}><td><Link className="ltr" href={`/admin/orders/${h.id}`}>{h.number}</Link></td><td><bdi>{h.customer}</bdi></td>{p.variants.length > 0 && <td><bdi>{h.size}</bdi></td>}<td>{h.wantedOn ? formatDay(h.wantedOn, locale) : '–'}</td><td className="num">{qty(t, h.reserved, p.measure)}</td><td className="num">{h.waiting ? <strong className="bad">{qty(t, h.waiting, p.measure)}</strong> : '–'}</td></tr>)}</tbody></table></div></section>}
     <section className="card"><h2>{t('stock.history')}</h2>
       {moves.length ? <div className="table-wrap"><table><thead><tr><th>{t('common.date')}</th>{p.variants.length > 0 && <th>{t('stock.size')}</th>}<th>{t('stock.location')}</th><th>{t('stock.what')}</th><th className="num">{t('stock.quantity')}</th><th>{t('activity.who')}</th></tr></thead><tbody>{moves.map(m => {
         const source = m.referenceId ? from.get(m.referenceId) : undefined, at = sizeOf.get(m.inventoryId)
