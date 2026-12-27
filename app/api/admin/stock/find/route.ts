@@ -6,6 +6,6 @@ import { findItems } from '@/lib/stock-list'
 // Items by name, SKU or a scanned barcode, for a transfer, a purchase order, a stock take, a batch, a label, a price list or an invoice.
 export const GET = route(async req => {
   const user = await requireStaff(), query = new URL(req.url).searchParams
-  if (!hasPermission(user, 'inventory.view') && !hasPermission(user, 'transfers.manage') && !hasPermission(user, 'purchaseOrders.manage') && !hasPermission(user, 'priceLists.view') && !hasPermission(user, 'receivables.manage')) throw new Error('FORBIDDEN')
+  if (!hasPermission(user, 'inventory.view') && !hasPermission(user, 'transfers.manage') && !hasPermission(user, 'purchaseOrders.manage') && !hasPermission(user, 'priceLists.view') && !hasPermission(user, 'receivables.manage') && !hasPermission(user, 'pos.sell')) throw new Error('FORBIDDEN')
   return reply({ items: await findItems(query.get('q'), query.get('location'), query.has('all')) })
 })

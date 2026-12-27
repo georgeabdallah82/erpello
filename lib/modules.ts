@@ -5,13 +5,15 @@ import { userError } from '@/lib/user-error'
 // included (the super admin does, see lib/auth.ts), so its pages, buttons, API and menu entries are all closed by the checks they already make.
 // A permission in no module is part of every client's Erpello (products, people, settings), or its module isn't built yet.
 // A new module is listed here when it works, and a client gets it when the super admin turns it on.
-export const MODULE_IDS = ['stock', 'buying', 'selling', 'accounting'] as const
+export const MODULE_IDS = ['stock', 'buying', 'selling', 'till', 'accounting'] as const
 export type ModuleId = typeof MODULE_IDS[number]
 export const MODULES: Record<ModuleId, { needs: ModuleId[]; permissions: Permission[] }> = {
   stock: { needs: [], permissions: ['inventory.view', 'inventory.manage', 'stockValue.view', 'transfers.view', 'transfers.manage'] },
   buying: { needs: ['stock'], permissions: ['purchaseOrders.view', 'purchaseOrders.manage', 'payables.view', 'payables.manage'] },
-  // So far: customers, their prices, invoices and what they owe. Orders and the till join as they are built.
+  // So far: customers, their prices, invoices and what they owe. Orders join as they are built.
   selling: { needs: ['stock'], permissions: ['receivables.view', 'receivables.manage', 'customers.view', 'customers.manage', 'customerTags.view', 'customerTags.manage', 'priceLists.view', 'priceLists.manage'] },
+  // Selling at the counter. Customers and what they owe come with Selling.
+  till: { needs: ['stock', 'selling'], permissions: ['pos.sell', 'pos.discount', 'pos.approve', 'pos.rates'] },
   // The books are kept for every company, so whoever gets this later finds them complete.
   accounting: { needs: [], permissions: ['accounting.view', 'accounting.manage', 'accounting.reopen'] },
 }

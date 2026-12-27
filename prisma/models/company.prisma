@@ -20,6 +20,13 @@ model CompanyProfile {
   pricesWithVat Boolean  @default(true)
   // At the foot of every invoice: bank details, thanks.
   invoiceNote   String?
+  // The till's rules (lib/till-server.ts): the most a cashier gives off (%), a return worth this much and a drawer this far off
+  // need a manager, the smallest note in pounds, and the foot of a receipt.
+  tillDiscount   Int     @default(10)
+  tillReturn     Int     @default(2500)
+  tillDifference Int     @default(100)
+  tillStep       Int     @default(1000)
+  receiptNote    String?
   updatedAt DateTime @default(now()) @updatedAt
 }
 

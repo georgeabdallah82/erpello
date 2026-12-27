@@ -17,7 +17,7 @@ import { customerStatement, lastRate, owedBy } from '@/lib/receivables-server'
 import { VoidButton } from '../../bills/actions'
 import { ReceiveButton, TermsButton, WriteOffButton } from '../../invoices/actions'
 
-const KINDS = ['CHARGE', 'PAYMENT', 'CREDIT_NOTE', 'PAYOUT', 'WRITE_OFF'] as const
+const KINDS = ['CHARGE', 'PAYMENT', 'CREDIT_NOTE', 'PAYOUT', 'WRITE_OFF', 'REFUND'] as const
 const typed = (raw: string | undefined, otherwise: string) => { try { return readDay(raw) ?? readDay(otherwise)! } catch { return readDay(otherwise)! } }
 export async function generateMetadata() { return { title: (await getI18n()).t('statement.title') } }
 export default async function CustomerStatementPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string; to?: string }> }) {
@@ -26,7 +26,7 @@ export default async function CustomerStatementPage({ params, searchParams }: { 
   const say = await getI18n(), { t, locale } = say, query = await searchParams, { id } = await params, [customer, today, company, rate] = await Promise.all([db.customer.findUnique({ where: { id }, include: { account: true, addresses: { where: { isDefault: true }, take: 1 } } }), companyToday(), getCompanyProfile(), lastRate()])
   if (!customer) notFound()
   const to = typed(query.to, today), from = typed(query.from, addDays(today, -90)), [s, { owed, ahead }] = await Promise.all([customerStatement(customer.id, from, to), owedBy(db, customer.id)]), canEdit = hasPermission(user, 'receivables.manage'), money = (n: number) => formatMoney(n, locale), who = { id: customer.id, name: customer.name }, theirs = sayTo(customer), days = customer.account?.termsDays ?? 0, limit = customer.account?.creditLimit ?? 0
-  const path = (l: AccountRow) => (l.type === 'PAYMENT' ? `/admin/receipts/${l.id}` : l.invoiceId ? `/admin/invoices/${l.invoiceId}` : null)
+  const path = (l: AccountRow) => (l.type === 'PAYMENT' ? `/admin/receipts/${l.id}` : l.invoiceId ? `/admin/invoices/${l.invoiceId}` : l.saleId ? `/admin/till/sales/${l.saleId}` : null)
   // On paper what was voided is left out: it never counted.
   const table = ({ t, locale }: Say, print: boolean) => { const money = (n: number) => formatMoney(n, locale); return <table><thead><tr><th>{t('common.date')}</th><th>{t('statement.what')}</th><th className="num">{t('statement.charged')}</th><th className="num">{t('invoices.paid')}</th><th className="num">{t('statement.balance')}</th>{!print && canEdit && <th aria-label={t('bills.void')} />}</tr></thead>
     <tbody><tr><td>{formatDay(from, locale)}</td><td>{t('statement.before')}</td><td /><td /><td className="num"><span className="ltr">{money(s.opening)}</span></td>{!print && canEdit && <td />}</tr>{s.lines.filter(l => !print || !l.voided).map(l => { const kind = KINDS.find(k => k === l.type), href = print ? null : path(l); return <tr key={l.id} className={l.voided ? 'voided' : undefined}><td>{formatDay(new Date(`${l.day}T00:00:00Z`), locale)}</td>

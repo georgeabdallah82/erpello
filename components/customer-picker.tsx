@@ -5,14 +5,14 @@ import { useI18n } from '@/lib/i18n/client'
 import type { FoundCustomer } from '@/lib/receivables-server'
 
 // Finds a customer by name, code or phone, and shows who was chosen.
-export function CustomerPicker({ chosen, onPick }: { chosen: FoundCustomer | null; onPick: (c: FoundCustomer | null) => void }) {
+export function CustomerPicker({ chosen, url = '/api/admin/receivables', onPick }: { chosen: FoundCustomer | null; url?: string; onPick: (c: FoundCustomer | null) => void }) {
   const { t } = useI18n(), [text, setText] = useState(''), [found, setFound] = useState<FoundCustomer[] | null>(null), [error, setError] = useState(''), asked = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   const find = async (q: string) => {
     clearTimeout(timer.current); const mine = ++asked.current; setError('')
     if (q.trim().length < 2) return setFound(null)
     try {
-      const res = await fetch(`/api/admin/receivables?${new URLSearchParams({ q })}`, { headers: shownCompany() }), data = await res.json()
+      const res = await fetch(`${url}?${new URLSearchParams({ q })}`, { headers: shownCompany() }), data = await res.json()
       if (mine !== asked.current) return
       if (res.ok) setFound(data.customers); else { setFound(null); setError(data.error || t('error.generic')) }
     } catch { if (mine === asked.current) { setFound(null); setError(t('error.network')) } }

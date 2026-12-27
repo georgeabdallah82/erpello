@@ -96,8 +96,8 @@ function readMoney(input: Record<string, unknown>) {
   if (!Number.isInteger(rate) || rate < MIN_RATE || rate > MAX_RATE) throw userError('receive.err.rate')
   return { method, amount: cents(centsOf(lbp, rate)), lbp, rate }
 }
-const writePayment = async (tx: Tx, actorId: string, p: { userId: string; invoiceId: string | null; onDay: Date; currency: string; clientRef: string; reference?: unknown; note?: unknown } & ReturnType<typeof readMoney>) =>
-  tx.customerAccountEntry.create({ data: { type: 'PAYMENT', number: await nextNumber(tx, 'customerPayment', 'RCT'), userId: p.userId, invoiceId: p.invoiceId, amount: -p.amount, currency: p.currency, method: p.method, lbp: p.lbp, rate: p.rate, onDay: p.onDay, reference: optional(p.reference, 60), note: optional(p.note, 500), actorId, clientRef: p.clientRef } })
+const writePayment = async (tx: Tx, actorId: string, p: { userId: string; invoiceId: string | null; onDay: Date; currency: string; clientRef: string; shiftId?: string | null; reference?: unknown; note?: unknown } & ReturnType<typeof readMoney>) =>
+  tx.customerAccountEntry.create({ data: { type: 'PAYMENT', number: await nextNumber(tx, 'customerPayment', 'RCT'), userId: p.userId, invoiceId: p.invoiceId, amount: -p.amount, currency: p.currency, method: p.method, lbp: p.lbp, rate: p.rate, shiftId: p.shiftId, onDay: p.onDay, reference: optional(p.reference, 60), note: optional(p.note, 500), actorId, clientRef: p.clientRef } })
 export const invoiceRef = (id: string) => `invoice:${id}`, creditRef = (id: string) => `creditnote:${id}`
 const together = (rows: (Unit & { measure: string; quantity: number })[]) => {
   const sums = new Map<string, Unit & { quantity: number }>()
@@ -230,10 +230,11 @@ export async function createCreditNote(actorId: string, invoiceId: string, input
 
 // ---- Money ----
 // More than is owed is refused unless `ahead` says it is meant (a deposit).
-export async function receivePayment(actorId: string, input: Record<string, unknown>) {
+// `till`: holds the shift whose drawer it goes into, before anything else.
+export async function receivePayment(actorId: string, input: Record<string, unknown>, till?: (tx: Tx) => Promise<string>) {
   const money = readMoney(input), onDay = await pastDay(input.paidOn), clientRef = refOf(input.clientRef), invoiceId = optional(input.invoiceId, 64), { currency } = await getCompanyProfile()
   return db.$transaction(async tx => {
-    const customer = await holdCustomer(tx, input.customerId), same = await tx.customerAccountEntry.findUnique({ where: { clientRef } })
+    const shiftId = till ? await till(tx) : null, customer = await holdCustomer(tx, input.customerId), same = await tx.customerAccountEntry.findUnique({ where: { clientRef } })
     if (same) return { payment: same, again: true }
     await openMonth(tx, onDay)
     if (invoiceId) {
@@ -242,7 +243,7 @@ export async function receivePayment(actorId: string, input: Record<string, unkn
       if (invoice.voidedAt) throw userError('bills.err.voided', 409)
     }
     if (money.amount > (await owedBy(tx, customer.id)).owed && input.ahead !== true) throw userError('receive.err.more', 409, 'MORE_THAN_OWED', { name: customer.name })
-    return { again: false, payment: await writePayment(tx, actorId, { ...money, userId: customer.id, invoiceId, onDay, currency, clientRef, reference: input.reference, note: input.notes }) }
+    return { again: false, payment: await writePayment(tx, actorId, { ...money, shiftId, userId: customer.id, invoiceId, onDay, currency, clientRef, reference: input.reference, note: input.notes }) }
   }, TIMES)
 }
 // Money the company gives up on. It leaves the account and is a loss in the books.
@@ -319,10 +320,12 @@ export async function customerStatement(customerId: string, from: Date, to: Date
     db.$queryRaw<{ n: bigint }[]>`SELECT COALESCE(sum("amount"), 0)::bigint AS n FROM "CustomerAccountEntry" WHERE "userId" = ${customerId} AND "voidedAt" IS NULL AND "onDay" < ${from}::date`,
     db.customerAccountEntry.findMany({ where: { userId: customerId, onDay: { gte: from, lte: to } }, include: { invoice: { select: { number: true, reference: true } } } }),
   ])
-  return runAccount(Number(before.n), entries.map(e => ({ id: e.id, type: e.type, day: day(e.onDay), createdAt: e.createdAt, amount: e.amount, number: e.type === 'CHARGE' ? e.invoice?.number ?? null : e.number ?? e.reference, method: e.method, reference: e.type === 'CHARGE' ? e.invoice?.reference ?? null : e.number ? e.reference : null, note: e.note, lbp: e.lbp, rate: e.rate, invoiceId: e.invoiceId, invoice: e.invoice?.number ?? null, voided: !!e.voidedAt, voidReason: e.voidReason })))
+  return runAccount(Number(before.n), entries.map(e => ({ id: e.id, type: e.type, day: day(e.onDay), createdAt: e.createdAt, amount: e.amount, number: e.type === 'CHARGE' ? e.invoice?.number ?? e.reference : e.number ?? e.reference, method: e.method, reference: e.type === 'CHARGE' ? e.invoice?.reference ?? null : e.number ? e.reference : null, note: e.note, lbp: e.lbp, rate: e.rate, saleId: e.orderId, invoiceId: e.invoiceId, invoice: e.invoice?.number ?? null, voided: !!e.voidedAt, voidReason: e.voidReason })))
 }
-// The rate used last, so nobody types it twice a day.
+// The day's rate, set for the till; without one, the rate used last, so nobody types it twice a day.
 export async function lastRate(): Promise<number | null> {
+  const today = await db.posExchangeRate.findFirst({ where: { effectiveAt: { lte: new Date() } }, orderBy: [{ effectiveAt: 'desc' }, { createdAt: 'desc' }], select: { lbpPerUsd: true } })
+  if (today) return today.lbpPerUsd
   const [r] = await db.$queryRaw<{ rate: number }[]>`SELECT x.rate FROM ((SELECT "rate", "createdAt" FROM "CustomerAccountEntry" WHERE "rate" IS NOT NULL ORDER BY "createdAt" DESC LIMIT 1) UNION ALL (SELECT "lbpRate", "createdAt" FROM "CustomerInvoice" WHERE "lbpRate" IS NOT NULL ORDER BY "createdAt" DESC LIMIT 1)) x(rate, at) ORDER BY x.at DESC LIMIT 1`
   return r?.rate ?? null
 }

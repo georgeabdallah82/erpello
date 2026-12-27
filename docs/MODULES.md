@@ -6,16 +6,16 @@ The owner's list (26 December 2026), taken from the menus of another Lebanese ER
 
 | Module | Items | Work now | Partly | Already planned | New |
 |---|---|---|---|---|---|
-| System | 19 | 6 | 3 | 4 | 6 |
+| System | 19 | 8 | 2 | 3 | 6 |
 | Accounting | 29 | 4 | 4 | 10 | 11 |
 | Supply Chain | 43 | 26 | 6 | 1 | 10 |
 | Sales & Services | 35 | 6 | 1 | 12 | 16 |
 | Manufacturing | 2 | 0 | 0 | 0 | 2 |
 | HR & Payroll | 37 | 0 | 0 | 10 | 27 |
 | Project Mgmt. | 13 | 0 | 0 | 0 | 13 |
-| POS | 29 | 0 | 1 | 21 | 7 |
+| POS | 29 | 13 | 4 | 5 | 7 |
 | Dashboard | 1 | 0 | 0 | 1 | 0 |
-| **Total** | 208 | 42 | 15 | 59 | 92 |
+| **Total** | 208 | 57 | 17 | 42 | 92 |
 
 Menus often list one page several times (seven stock reports, for example). Erpello will have fewer pages with filters, that answer the same questions.
 
@@ -49,8 +49,8 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 
 | Setup | Where it stands | In Erpello |
 |---|---|---|
-| UM. | Partly | Boxes, kilos, litres and metres work; selling by them comes in phase 3 |
-| Cur. | Phase 3 | USD and LBP with the day's rate |
+| UM. | Works | Boxes, kilos, litres and metres, bought and sold |
+| Cur. | Works | USD and LBP with the day's rate |
 | Taxes | Works | One VAT rate, and which items have it |
 | Taxes group | **New**, phase 3 |  |
 | Payment Terms | Works | For suppliers and customers |
@@ -287,40 +287,40 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 
 | Definitions | Where it stands | In Erpello |
 |---|---|---|
-| Sessions | Phase 3 |  |
+| Sessions | Works | Shifts |
 | Coupons | Phase 3 |  |
-| POS Pin | Phase 3 |  |
-| Employees | Phase 3 |  |
-| POS Profile | Phase 3 |  |
-| Stations | Phase 3 |  |
+| POS Pin | Works |  |
+| Employees | Works | Users and roles |
+| POS Profile | Works | Till setup |
+| Stations | Works | Registers |
 | Menu Order | **New**, phase 3 |  |
 | POS Promotion | **New**, phase 3 |  |
 | Sales Routing | **New**, after launch: making, projects, visits |  |
 
 | Transactions | Where it stands | In Erpello |
 |---|---|---|
-| New Invoice | Phase 3 |  |
-| New Return | Phase 3 |  |
-| On-Hold Invoices | Phase 3 |  |
+| New Invoice | Works |  |
+| New Return | Works |  |
+| On-Hold Invoices | Works | Put aside |
 | On-Hold Returns | **New**, phase 3 |  |
-| On Account Invoices | Partly | Made on the invoices page; at the till next |
-| Current Invoices | Phase 3 |  |
-| Current Returns | Phase 3 |  |
+| On Account Invoices | Works |  |
+| Current Invoices | Works | Till sales |
+| Current Returns | Works | On the sale and the shift |
 | Loyalty Program | **New**, phase 3 |  |
-| POS Receipts | Phase 3 |  |
+| POS Receipts | Works |  |
 | New Order | Phase 3 |  |
 | New Visit | **New**, after launch: making, projects, visits |  |
 | Daily Route | **New**, after launch: making, projects, visits |  |
 
 | Reports | Where it stands | In Erpello |
 |---|---|---|
-| Closed Invoices | Phase 3 |  |
-| Closed Returns | Phase 3 |  |
-| Closed Payments | Phase 3 |  |
+| Closed Invoices | Partly | On each shift; a report over many comes later |
+| Closed Returns | Partly | On each shift |
+| Closed Payments | Partly | On each shift |
 | Void History | Phase 3 |  |
 | Stations Sync | Phase 3 |  |
-| Manager Activity Logs | Phase 3 |  |
-| Session Summary | Phase 3 |  |
+| Manager Activity Logs | Partly | In the activity log |
+| Session Summary | Works |  |
 | Gift Card Monitoring | Phase 3 |  |
 
 ### Dashboard
