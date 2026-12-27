@@ -97,14 +97,11 @@ function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors
       <button type="button" className="btn" disabled={busy || dirty} title={dirty ? t('products.saveFirst') : undefined} onClick={duplicate}>{t('products.duplicate')}</button>
       <button type="button" className="btn btn-danger" disabled={busy} onClick={() => setAsk({ title: t('products.delete.one', { name: initial.name }), body: t('products.delete.body'), action: t('common.delete'), yes: remove })}>{t('common.delete')}</button></>}</div>}</div>
     {!canEdit && <p className="note">{t('products.readOnly')}</p>}
+    <div className="editor"><div>
     <section className="card"><h2>{t('products.details')}</h2>
       <div className="grid2">{input('name', 'common.name', { required: true, maxLength: 200, dir: 'auto' })}
-        <div className="field"><label htmlFor="status">{t('common.status')}</label><select id="status" value={form.status} disabled={!canEdit} onChange={e => set({ status: e.target.value as ProductStatus })}>{PRODUCT_STATUSES.map(s => <option key={s} value={s}>{t(`products.status.${s}`)}</option>)}</select><small>{t('products.status.hint')}</small></div>
         {input('sku', 'products.sku', { required: true, maxLength: 120, className: 'ltr' }, t('products.sku.hint'))}{input('barcode', 'products.barcode', { maxLength: 120, className: 'ltr' }, gtinTypo(form.barcode) ? t('products.barcode.typo') : undefined)}
-        
-        <div className="field"><label htmlFor="measure">{t('measure.by')}</label><select id="measure" value={form.measure} disabled={!canEdit || used} onChange={e => countIn(e.target.value as Measure)}>{MEASURES.map(m => <option key={m} value={m}>{t(`measure.name.${m}`)}</option>)}</select><small>{t(used ? 'measure.used' : 'measure.by.hint')}</small></div>
-        {input('brand', 'products.brand', { maxLength: 160, list: 'brands', dir: 'auto' })}{input('vendor', 'products.vendor', { maxLength: 160, list: 'vendors', dir: 'auto' }, t('products.vendor.hint'))}</div>
-      <datalist id="brands">{brands.map(b => <option key={b} value={b} />)}</datalist><datalist id="vendors">{vendors.map(v => <option key={v} value={v} />)}</datalist>
+        <div className="field"><label htmlFor="measure">{t('measure.by')}</label><select id="measure" value={form.measure} disabled={!canEdit || used} onChange={e => countIn(e.target.value as Measure)}>{MEASURES.map(m => <option key={m} value={m}>{t(`measure.name.${m}`)}</option>)}</select><small>{t(used ? 'measure.used' : 'measure.by.hint')}</small></div></div>
       <div className="field"><label htmlFor="description">{t('products.description')}</label><textarea id="description" dir="auto" maxLength={20000} value={form.description} disabled={!canEdit} onChange={e => set({ description: e.target.value })} /></div>
     </section>
     <section className="card"><h2>{t('products.photos')}</h2>
@@ -144,20 +141,23 @@ function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors
         {canEdit && <td className="actions"><button type="button" className="btn btn-small btn-danger" aria-label={t('codes.remove', { n: i + 1 })} onClick={() => set({ codes: form.codes.filter(x => x.key !== c.key) })}><X size={16} aria-hidden="true" /></button></td>}</tr>)}</tbody></table></div>}
       {canEdit && form.codes.length < MAX_CODES && <div className="row"><button type="button" className="btn" onClick={addCode}>{t('codes.add')}</button></div>}
     </section>}
+    <section className="card"><h2>{t('products.selling')}</h2>
+      {tick('trackInventory', 'products.track', 'products.track.hint')}{form.trackInventory && tick('continueSellingWhenOutOfStock', 'products.oversell', 'products.oversell.hint')}{tick('requiresShipping', 'products.ships')}
+      <div className="grid2"><div className="field"><label htmlFor="weight">{t('products.weight')}</label><div className="row nowrap"><NumInput id="weight" decimals value={form.weight} disabled={!canEdit} onValue={weight => set({ weight })} /><select aria-label={t('products.weight.unit')} value={form.weightUnit} disabled={!canEdit} onChange={e => set({ weightUnit: e.target.value })}>{WEIGHT_UNITS.map(u => <option key={u} value={u}>{t(`unit.${u}`)}</option>)}</select></div></div></div>
+    </section>
+    </div><div>
+    <section className="card"><h2>{t('common.status')}</h2><div className="field"><select id="status" aria-label={t('common.status')} value={form.status} disabled={!canEdit} onChange={e => set({ status: e.target.value as ProductStatus })}>{PRODUCT_STATUSES.map(s => <option key={s} value={s}>{t(`products.status.${s}`)}</option>)}</select><small>{t('products.status.hint')}</small></div></section>
     <section className="card"><h2>{t('products.organise')}</h2>
       <fieldset className="stack plain"><legend className="label">{t('products.categories')}</legend>
         {categories.length > 12 && <input className="find" aria-label={t('products.categories.find')} placeholder={t('products.categories.find')} value={find} onChange={e => setFind(e.target.value)} />}
         {categories.length ? <div className="ticks">{shown.map(c => <label className="tick" key={c.id}><input type="checkbox" checked={form.categoryIds.includes(c.id)} disabled={!canEdit} onChange={e => set({ categoryIds: e.target.checked ? [...form.categoryIds, c.id] : form.categoryIds.filter(x => x !== c.id) })} /><span><bdi>{c.name}</bdi></span></label>)}</div> : <p className="muted">{t('products.categories.none')}</p>}</fieldset>
-      <div className="grid2">{input('productType', 'products.type', { maxLength: 160, dir: 'auto' })}{input('tags', 'products.tags', { dir: 'auto' }, t('products.tags.hint'))}</div>
+      {input('brand', 'products.brand', { maxLength: 160, list: 'brands', dir: 'auto' })}{input('vendor', 'products.vendor', { maxLength: 160, list: 'vendors', dir: 'auto' }, t('products.vendor.hint'))}<datalist id="brands">{brands.map(b => <option key={b} value={b} />)}</datalist><datalist id="vendors">{vendors.map(v => <option key={v} value={v} />)}</datalist>{input('productType', 'products.type', { maxLength: 160, dir: 'auto' })}{input('tags', 'products.tags', { dir: 'auto' }, t('products.tags.hint'))}
     </section>
     {fields.length > 0 && <section className="card"><h2>{t('page.fields')}</h2><div className="grid2">{fields.map(f => {
       const id = `field-${f.id}`, common = { id, value: form.fields[f.id] ?? '', disabled: !canEdit, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => set({ fields: { ...form.fields, [f.id]: e.target.value } }) }
       return <div className="field" key={f.id}><label htmlFor={id}>{f.name}</label>{f.type === 'boolean' ? <select {...common}><option value="">{t('common.none')}</option><option value="true">{t('common.yes')}</option><option value="false">{t('common.no')}</option></select> : <input {...common} type={f.type === 'date' ? 'date' : 'text'} inputMode={f.type === 'number_decimal' ? 'decimal' : undefined} className={f.type === 'number_decimal' ? 'ltr' : undefined} maxLength={2000} />}</div>
     })}</div></section>}
-    <section className="card"><h2>{t('products.selling')}</h2>
-      {tick('trackInventory', 'products.track', 'products.track.hint')}{form.trackInventory && tick('continueSellingWhenOutOfStock', 'products.oversell', 'products.oversell.hint')}{tick('requiresShipping', 'products.ships')}
-      <div className="grid2"><div className="field"><label htmlFor="weight">{t('products.weight')}</label><div className="row nowrap"><NumInput id="weight" decimals value={form.weight} disabled={!canEdit} onValue={weight => set({ weight })} /><select aria-label={t('products.weight.unit')} value={form.weightUnit} disabled={!canEdit} onChange={e => set({ weightUnit: e.target.value })}>{WEIGHT_UNITS.map(u => <option key={u} value={u}>{t(`unit.${u}`)}</option>)}</select></div></div></div>
-    </section>
+    </div></div>
     {note && <p className={note.ok ? 'note note-ok' : 'note note-bad'} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}
     {canEdit && <div className="save-bar"><button className="btn btn-main" disabled={busy || uploading || (!creating && !dirty)}>{t(busy && !uploading ? 'common.saving' : 'common.save')}</button>{dirty && <span className="muted">{t('common.unsaved')}</span>}</div>}
     {ask && <Confirm title={ask.title} body={ask.body} action={ask.action} busy={busy} onYes={ask.yes} onClose={() => setAsk(null)} />}

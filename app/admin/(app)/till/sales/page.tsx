@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Denied } from '@/components/denied'
+import { Filters } from '@/components/filters'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { formatDateTime } from '@/lib/i18n'
 import { getI18n } from '@/lib/i18n/server'
@@ -16,7 +17,7 @@ export default async function TillSalesPage({ searchParams }: { searchParams: Pr
   const { t, locale } = await getI18n(), query = await searchParams, all = hasPermission(user, 'pos.approve'), q = String(query.q ?? '').trim().slice(0, 120), shift = String(query.shift ?? ''), { timeZone } = await getCompanyProfile()
   const { rows, page, pages } = await saleList({ q, shiftId: shift, cashierId: all ? '' : user.id, page: Math.trunc(Number(query.page)) || 1, size: 50 }), link = (n: number) => `/admin/till/sales?${new URLSearchParams(Object.entries({ q, shift, page: String(n) }).filter(([, v]) => v))}`
   return <><div className="page-head"><div><h1>{t('page.tillSales')}</h1><p>{t(all ? 'till.sales.all' : 'till.sales.own')}</p></div></div>
-    <form className="row filters" action="/admin/till/sales">{shift && <input type="hidden" name="shift" value={shift} />}<div className="field"><label htmlFor="q">{t('common.search')}</label><input id="q" name="q" type="search" dir="auto" defaultValue={q} placeholder={t('till.search.hint')} /></div><button className="btn">{t('common.search')}</button></form>
+    <section className="list"><Filters action="/admin/till/sales">{shift && <input type="hidden" name="shift" value={shift} />}<div className="field"><label htmlFor="q">{t('common.search')}</label><input id="q" name="q" type="search" dir="auto" defaultValue={q} placeholder={t('till.search.hint')} /></div><button className="btn">{t('common.search')}</button></Filters>
     {rows.length ? <div className="table-wrap"><table><thead><tr><th>{t('till.sale')}</th><th>{t('common.date')}</th><th>{t('till.register')}</th><th>{t('till.cashier')}</th><th>{t('invoices.customer')}</th><th className="num">{t('till.items')}</th><th className="num">{t('purchases.total')}</th><th className="num">{t('till.returned')}</th></tr></thead><tbody>{rows.map(r => <tr key={r.id}><td><Link href={`/admin/till/sales/${r.id}`} className="ltr">{r.number}</Link></td><td>{formatDateTime(r.at, locale, timeZone)}</td><td><bdi>{r.register}</bdi></td><td><bdi>{r.cashier}</bdi></td><td>{r.customer ? <bdi>{r.customer}</bdi> : '–'}</td><td className="num">{r.items}</td><td className="num">{formatMoney(r.total, locale)}</td><td className="num">{r.returned ? formatMoney(r.returned, locale) : '–'}</td></tr>)}</tbody></table></div> : <p className="card">{t(q ? 'till.sales.none' : 'till.sales.empty')}</p>}
-    {pages > 1 && <nav className="row" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link(page - 1)}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link(page + 1)}>{t('common.next')}</Link>}</nav>}</>
+    {pages > 1 && <nav className="pager" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link(page - 1)}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link(page + 1)}>{t('common.next')}</Link>}</nav>}</section></>
 }

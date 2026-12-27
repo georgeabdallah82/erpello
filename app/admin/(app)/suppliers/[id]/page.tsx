@@ -20,6 +20,6 @@ export default async function SupplierPricesPage({ params, searchParams }: { par
   const usual = await db.storeLocation.findFirst({ where: { status: 'ACTIVE' }, orderBy: [{ isDefault: 'desc' }, { name: 'asc' }], select: { id: true } })
   return <><div className="page-head"><div><h1>{t('asks.title')}</h1><p><bdi>{supplier.name}</bdi>{supplier.type && <span className="muted"> · <bdi>{supplier.type}</bdi></span>}</p></div><Link className="btn" href="/admin/suppliers">{t('page.suppliers')}</Link></div>
     <PriceList supplierId={supplier.id} locationId={usual?.id ?? ''} canEdit={hasPermission(user, 'purchaseOrders.manage')} searched={q} rows={rows.map(r => ({ ...r, updated: formatDay(r.updatedAt, locale) }))} />
-    {pages > 1 && <nav className="row" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link(page - 1)}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link(page + 1)}>{t('common.next')}</Link>}</nav>}
+    {pages > 1 && <nav className="pager" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link(page - 1)}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link(page + 1)}>{t('common.next')}</Link>}</nav>}
   </>
 }

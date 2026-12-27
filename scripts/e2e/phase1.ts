@@ -105,7 +105,7 @@ async function main() {
       await page.getByRole('heading', { name: `Hello, ${A.owner}` }).waitFor(); await shot('03-home')
     })
     await check('company details and logo are saved and shown again', async () => {
-      await page.getByRole('navigation', { name: 'Areas' }).getByRole('link', { name: 'Settings' }).click()
+      await page.getByRole('navigation', { name: 'Areas' }).getByRole('link', { name: 'Settings', exact: true }).click()
       await page.getByLabel('VAT number').fill('123456-601'); await page.getByLabel('Phone').fill('+961 1 234 567'); await page.getByLabel('Address', { exact: true }).fill('Hamra Street, Beirut'); await page.getByLabel('Company name in Arabic').fill('شركة الأرز للتجارة')
       await page.getByRole('button', { name: 'Save' }).click(); await page.getByRole('status').filter({ hasText: 'Saved' }).waitFor()
       await page.locator('input[type=file]').setInputFiles('brand/icons/app-icon-rounded-192.png')
@@ -158,6 +158,7 @@ async function main() {
     const till = await tillChecks({ BASE, page, password: PASSWORD, customer: customers.customer, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, till.pages)
     const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, ...TILL_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
+      const wide: string[] = []
       for (const lang of ['en', 'ar']) {
         await context.addCookies([{ name: 'erpello_lang', value: lang, url: BASE }])
         for (const width of [1280, 390]) {
@@ -166,11 +167,12 @@ async function main() {
             assert.equal((await page.goto(BASE + path)).status(), 200, path); await page.locator('h1').waitFor()
             assert.equal(await page.locator('html').getAttribute('dir'), lang === 'ar' ? 'rtl' : 'ltr')
             const over = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
-            assert.ok(over <= 0, `${path} ${lang} ${width}: ${over}px too wide`)
+            if (over > 0) wide.push(`${path} ${lang} ${width}: ${over}px too wide`)
             if (lang === 'ar' || width === 390) await shot(`${lang}-${width}${Object.keys(ONE).filter(k => ONE[k] === path).map(k => `-${k}`)[0] ?? path.replace(/[^\w-]+/g, '-')}`)
           }
         }
       }
+      assert.deepEqual(wide, [])
       await page.getByRole('button', { name: 'القائمة', exact: true }).click(); await page.getByRole('link', { name: 'الرئيسية' }).first().waitFor(); await shot('ar-390-menu')
       await context.addCookies([{ name: 'erpello_lang', value: 'en', url: BASE }]); await page.setViewportSize({ width: 1280, height: 860 })
     })

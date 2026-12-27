@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Denied } from '@/components/denied'
+import { Filters } from '@/components/filters'
 import { DownloadButton } from '@/components/download-button'
 import { getI18n } from '@/lib/i18n/server'
 import { per } from '@/lib/measures'
@@ -28,15 +29,15 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     return `/admin/products${next.size ? `?${next}` : ''}`
   }
   return <><div className="page-head"><div><h1>{t('products.title')}</h1><p>{t('products.intro')}</p></div>{canEdit && <div className="row">{total > 0 && <DownloadButton url={link({}).replace('/admin/', '/api/admin/').replace('/products', '/products/export')} label={t('import.export')} />}<Link className="btn btn-main" href="/admin/products/new">{t('products.add')}</Link></div>}</div>
-    <form className="row filters" action="/admin/products">
+    <section className="list"><nav className="tabs" aria-label={t('common.status')}>{([undefined, ...PRODUCT_STATUSES]).map(s => <Link key={s ?? 'ALL'} href={link({ status: s ?? '' })} aria-current={s === status ? 'true' : undefined}>{t(s ? `products.status.${s}` : 'common.all')} <span className="muted">{count(s)}</span></Link>)}</nav>
+    <Filters action="/admin/products">
       <div className="field"><label htmlFor="q">{t('common.search')}</label><input id="q" name="q" type="search" defaultValue={q} placeholder={t('products.search.hint')} /></div>
       {categories.length > 0 && <div className="field"><label htmlFor="category">{t('products.category')}</label><select id="category" name="category" defaultValue={category}><option value="">{t('common.all')}</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>}
       {status && <input type="hidden" name="status" value={status} />}
       <button className="btn">{t('common.search')}</button>
-    </form>
-    <nav className="tabs" aria-label={t('common.status')}>{([undefined, ...PRODUCT_STATUSES]).map(s => <Link key={s ?? 'ALL'} href={link({ status: s ?? '' })} aria-current={s === status ? 'true' : undefined}>{t(s ? `products.status.${s}` : 'common.all')} <span className="muted">{count(s)}</span></Link>)}</nav>
+    </Filters>
     {rows.length ? <ProductList key={link({ page: String(page) })} canEdit={canEdit} canLabel={hasPermission(user, 'inventory.view')} categories={categories} rows={rows.map(r => ({ per: per(t, r.measure), id: r.id, name: r.name, sku: r.sku, status: r.status, photo: r.images[0]?.url ?? null, prices: r.variants.length ? r.variants.map(v => v.price ?? r.basePrice) : [r.basePrice], variants: r.variants.length, categories: r.collections.map(c => c.collection.name) }))} />
       : <p className="card">{t(q || category || status ? 'products.noMatch' : 'products.empty')}</p>}
-    {pages > 1 && <nav className="row" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link({ page: String(page - 1) })}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link({ page: String(page + 1) })}>{t('common.next')}</Link>}</nav>}
+    {pages > 1 && <nav className="pager" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link({ page: String(page - 1) })}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link({ page: String(page + 1) })}>{t('common.next')}</Link>}</nav>}</section>
   </>
 }

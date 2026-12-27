@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Denied } from '@/components/denied'
+import { Filters } from '@/components/filters'
 import { Paper, sayTo, type Say } from '@/components/paper'
 import { PrintSheet } from '@/components/print-sheet'
 import { companyToday, day, readDay } from '@/lib/batches'
@@ -35,8 +36,8 @@ export default async function CustomerStatementPage({ params, searchParams }: { 
       {!print && canEdit && <td className="actions">{(l.type === 'PAYMENT' || l.type === 'WRITE_OFF') && !l.voided && <VoidButton url={`/api/admin/customer-payments/${l.id}`} name={l.number ?? ''} body={t('bills.void.payment')} />}</td>}</tr> })}</tbody>
     <tfoot><tr><th colSpan={2}>{t('statement.after', { day: formatDay(to, locale) })}</th><td className="num">{money(s.charged)}</td><td className="num">{money(s.paid)}</td><td className="num"><span className="ltr">{money(s.closing)}</span></td>{!print && canEdit && <td />}</tr></tfoot></table> }
   return <><div className="page-head"><div><h1><bdi>{customer.name}</bdi></h1><p>{owed ? t('receivables.owes', { amount: money(owed) }) : ahead ? t('receivables.ahead', { amount: money(ahead) }) : t('statement.even')} {t('terms.now', { days })}{limit > 0 && <> {t('terms.now.limit', { amount: money(limit) })}</>}</p></div><div className="row">{canEdit && <ReceiveButton customer={who} owed={owed} today={today} rate={rate} />}{canEdit && <Link className="btn" href={`/admin/invoices/new?customer=${customer.id}`}>{t('invoices.add')}</Link>}<Link className="btn" href={`/admin/invoices?view=all&customer=${customer.id}`}>{t('page.invoices')}</Link></div></div>
-    <form className="row filters" action={`/admin/receivables/${customer.id}`}><div className="field"><label htmlFor="from">{t('entries.from')}</label><input id="from" name="from" type="date" defaultValue={day(from)} /></div><div className="field"><label htmlFor="to">{t('entries.to')}</label><input id="to" name="to" type="date" defaultValue={day(to)} /></div><button className="btn">{t('entries.show')}</button>
-      <PrintSheet><Paper company={company} customer={customer} say={theirs} title={theirs.t('statement.title')} days={[[theirs.t('entries.from'), from], [theirs.t('entries.to'), to]]} note={company.invoiceNote}>{table(theirs, true)}</Paper></PrintSheet></form>
+    <Filters action={`/admin/receivables/${customer.id}`}><div className="field"><label htmlFor="from">{t('entries.from')}</label><input id="from" name="from" type="date" defaultValue={day(from)} /></div><div className="field"><label htmlFor="to">{t('entries.to')}</label><input id="to" name="to" type="date" defaultValue={day(to)} /></div><button className="btn">{t('entries.show')}</button>
+      <PrintSheet><Paper company={company} customer={customer} say={theirs} title={theirs.t('statement.title')} days={[[theirs.t('entries.from'), from], [theirs.t('entries.to'), to]]} note={company.invoiceNote}>{table(theirs, true)}</Paper></PrintSheet></Filters>
     <div className="table-wrap">{table(say, false)}</div><p className="muted">{t('receivables.hint')}</p>
     {canEdit && <div className="row"><TermsButton customer={who} days={days} limit={limit} />{owed > 0 && <WriteOffButton customer={who} owed={owed} />}</div>}</>
 }

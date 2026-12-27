@@ -4,12 +4,13 @@ import { admin, twoCompanies } from './setup'
 import { balances, leftOut, recordLinks } from '@/lib/accounting-server'
 import { syncBooks } from '@/lib/accounting-sync'
 import { runAsCompany } from '@/lib/company/current'
+import { homeSales } from '@/lib/home-sales'
 import { messagesFor, translator } from '@/lib/i18n'
 import type { Permission } from '@/lib/permissions'
 import * as prisma from '@/lib/prisma'
 import { readProduct } from '@/lib/product-input'
 import { createProduct } from '@/lib/products'
-import { customerStatement, owedBy, receivePayment, saveTerms } from '@/lib/receivables-server'
+import { createInvoice, customerStatement, owedBy, voidInvoice, receivePayment, saveTerms } from '@/lib/receivables-server'
 import { adjustStock, type Unit } from '@/lib/stock'
 import { priceSale } from '@/lib/till'
 import { closeShift, createReturn, createSale, currentRate, drawer, moveCash, openShift, payAtTill, receiptOf, returnable, saleList, savePin, saveRegister, saveRules, setRate, shiftList, shiftPage, soldToday, tillItems, tillNow } from '@/lib/till-server'
@@ -175,4 +176,23 @@ describe('another company', () => {
     })
     await runAsCompany(world.a, async () => { assert.equal((await returnable(sale))!.returns.length, 0); assert.equal((await db.posShift.findUniqueOrThrow({ where: { id: shift } })).status, 'OPEN') })
   })
+})
+
+describe('sales on the home page', () => {
+  it('each day is the sum of the till and the invoices, a voided one is out, and each part has its own permission', inA(async () => {
+    const see = (...permissions: Permission[]) => homeSales({ role: 'SUPPORT', permissions } as Person), all = async () => (await see('pos.approve', 'receivables.view'))!, seller = await cashier(), shift = await open(seller, 100_000), x = await make(50), before = await all(), today = (r: typeof before) => r.days.at(-1)!
+    assert.ok(shift); assert.equal(before.days.length, 30); assert.equal(before.total, before.days.reduce((n, d) => n + d.till + d.invoices, 0))
+    const sold = await sell(seller, [{ ...x, quantity: 2 }]), who = await customer('Rima'), bill = (total: number, issuedOn?: string) => createInvoice('x', { clientRef: ref(), customerId: who, locationId: 'shop', issuedOn, total, lines: [{ ...x, quantity: total / 1110, unitPrice: 1110, vat: true }] }), day = (n: number) => new Date(Date.parse(today(before).day) - n * 86_400_000).toISOString().slice(0, 10)
+    const one = await bill(3330); await bill(1110, day(29)); await bill(5550, day(30)); await bill(2220, day(60))
+    const after = await all()
+    assert.deepEqual([today(after).till - today(before).till, today(after).invoices - today(before).invoices], [2220, 3330]); assert.equal(after.days[0].invoices - before.days[0].invoices, 1110)
+    assert.equal(after.before - before.before, 5550, 'the 30 days before, and nothing older'); assert.equal(after.best.find(b => b.id === x.productId)!.total, 6660)
+    await voidInvoice('x', one.invoice.id, 'by mistake'); assert.equal(today(await all()).invoices, today(before).invoices)
+    // Past midnight UTC it is already the next day in Beirut, and at the till's edge of the 30 days nothing is lost.
+    await sql(`BEGIN; ALTER TABLE "Order" DISABLE TRIGGER USER; UPDATE "Order" SET "createdAt" = '${day(3)} 22:30:00' WHERE id = '${sold.id}'; ALTER TABLE "Order" ENABLE TRIGGER USER; COMMIT`)
+    const moved = await all(), gain = (n: number) => moved.days.at(-1 - n)!.till - before.days.at(-1 - n)!.till; assert.deepEqual([gain(3), gain(2)], [0, 2220])
+    const tillOnly = (await see('pos.approve'))!, invoicesOnly = (await see('receivables.view'))!
+    assert.ok(tillOnly.days.every(d => d.invoices === 0)); assert.ok(invoicesOnly.days.every(d => d.till === 0)); assert.equal(tillOnly.total + invoicesOnly.total, moved.total); assert.equal(await see('pos.sell', 'inventory.view'), null)
+  }))
+  it('never has another company’s', () => runAsCompany(world.b, async () => { const r = (await homeSales({ role: 'SUPPORT', permissions: ['pos.approve', 'receivables.view'] } as unknown as Person))!; assert.equal(r.total + r.before, 0); assert.deepEqual(r.best, []) }))
 })
