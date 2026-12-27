@@ -6,12 +6,12 @@
 // only the difference: a first run posts everything, a voided bill gets a reversing entry, a repeated run posts nothing.
 
 // The accounts the posting run needs (LedgerAccount.systemKey), made by the first migration.
-export const ACCOUNT_KEYS = ['cash', 'bank', 'card', 'receivable', 'vat_input', 'staff_advances', 'stock', 'fixed_assets', 'accumulated_depreciation', 'payable', 'prepaid', 'credit', 'tax', 'equity', 'drawings', 'sales', 'delivery', 'discounts', 'refunds', 'asset_disposal',
+export const ACCOUNT_KEYS = ['cash', 'bank', 'card', 'receivable', 'vat_input', 'staff_advances', 'stock', 'fixed_assets', 'accumulated_depreciation', 'payable', 'prepaid', 'credit', 'tax', 'equity', 'drawings', 'sales', 'delivery', 'discounts', 'refunds', 'asset_disposal', 'gift_unused',
   'cogs', 'stock_adjustments', 'running_costs', 'wages', 'supplier_costs', 'petty_cash', 'over_short', 'loyalty', 'bad_debts', 'bank_charges', 'depreciation', 'rounding'] as const
 export type AccountKey = typeof ACCOUNT_KEYS[number]
 export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE'
 // What an entry came from. `memo` says which one; the page adds these words in the reader's language.
-export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery', 'bill', 'supplier_payment', 'supplier_return', 'cost_change', 'invoice', 'customer_payment', 'credit_note', 'payout', 'write_off', 'till_sale', 'till_return', 'till_cash', 'till_close'] as const
+export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery', 'bill', 'supplier_payment', 'supplier_return', 'cost_change', 'invoice', 'customer_payment', 'credit_note', 'payout', 'write_off', 'till_sale', 'till_return', 'till_cash', 'till_close', 'gift_card'] as const
 export type EntrySource = typeof ENTRY_SOURCES[number]
 export type Line = { account: AccountKey; debit?: number; credit?: number }
 // A document's wanted lines on its own day. No lines = it should have posted nothing (a voided bill).
@@ -100,7 +100,7 @@ export function customerEntryPosting(e: { id: string; type: string; number: stri
 
 // ---- The till ----
 // Money through a drawer. A card's is on its way to the bank; what goes on an account is owed.
-const TILL_MONEY = { CASH: 'cash', CASH_LBP: 'cash', CARD: 'card', BANK_TRANSFER: 'bank', ACCOUNT: 'receivable' } as const
+const TILL_MONEY = { CASH: 'cash', CASH_LBP: 'cash', CARD: 'card', BANK_TRANSFER: 'bank', ACCOUNT: 'receivable', GIFT_CARD: 'credit' } as const
 type TillMoney = { method: string; amount: number }[]
 const tillLines = (money: TillMoney) => money.flatMap(m => signed(TILL_MONEY[m.method as keyof typeof TILL_MONEY], m.amount))
 // A sale: paid, earned without its VAT, and the goods out at what they cost.
@@ -118,6 +118,11 @@ export function tillCashPosting(c: { id: string; type: string; date: string; rea
 // What a drawer was over or short when it was counted, dollars and pounds together.
 export function tillClosePosting(s: { id: string; number: string; date: string; difference: number }): Posting {
   return { documentKey: `tillclose:${s.id}`, source: 'till_close', date: s.date, memo: s.number, lines: [...signed('cash', s.difference), ...signed('over_short', -s.difference)] }
+}
+// A gift card: money taken for it is owed to whoever holds it. One given for nothing is a discount; what is left when it is closed is earned.
+export function giftCardPosting(c: { id: string; type: string; last4: string; date: string; amount: number; method: string | null }): Posting {
+  const other: AccountKey = c.type === 'SOLD' ? TILL_MONEY[c.method as keyof typeof TILL_MONEY] : c.type === 'GIVEN' ? 'discounts' : 'gift_unused'
+  return { documentKey: `gift:${c.id}`, source: 'gift_card', date: c.date, memo: `\u2026${c.last4}`, lines: [...signed(other, c.amount), ...signed('credit', -c.amount)] }
 }
 
 // ---- Reading ----

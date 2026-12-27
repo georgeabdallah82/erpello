@@ -538,3 +538,6 @@ a.bar-app:hover { text-decoration: underline; }
   .link-page { padding: 0; max-inline-size: none; } .link-page > :not(.sheet) { display: none; } .link-page .sheet { border: 0; box-shadow: none; }
   .link-page .paper { color: #000; font-size: 10.5pt; padding: 12mm; }
 }
+.till-kept { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 14px; background: var(--ice); color: var(--ink); } .till-kept[data-bad] { background: #ffe3d6; } .till-kept .btn { margin-inline-start: auto; } .till-kept > .modal { margin: 0; }
+.gift-code { margin: 0; padding: 16px; border: 1px dashed var(--line); border-radius: 10px; font-size: 1.35rem; font-weight: 600; letter-spacing: .06em; text-align: center; overflow-wrap: anywhere; } .receipt svg { display: block; inline-size: 100%; block-size: 16mm; margin-block-start: 10px; } .gift-worth { font-size: 26px; margin-block: 6px; }
+.till-app:has(> .till-kept) { grid-template-rows: 58px auto minmax(0, 1fr); }

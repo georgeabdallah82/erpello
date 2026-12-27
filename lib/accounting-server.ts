@@ -51,6 +51,8 @@ export async function recordLinks(keys: string[]): Promise<Map<string, string>> 
   ])
   for (const id of ids('sale:')) out.set(`sale:${id}`, `/admin/till/sales/${id}`)
   for (const id of ids('tillclose:')) out.set(`tillclose:${id}`, `/admin/till/shifts/${id}`)
+  const gifts = ids('gift:')
+  if (gifts.length) for (const g of await db.giftCardEntry.findMany({ where: { id: { in: gifts } }, select: { id: true, cardId: true } })) out.set(`gift:${g.id}`, `/admin/gift-cards/${g.cardId}`)
   const back = ids('salereturn:'), cash = ids('tillcash:')
   if (back.length) for (const r of await db.returnRequest.findMany({ where: { id: { in: back } }, select: { id: true, orderId: true } })) out.set(`salereturn:${r.id}`, `/admin/till/sales/${r.orderId}`)
   if (cash.length) for (const m of await db.posCashMovement.findMany({ where: { id: { in: cash } }, select: { id: true, shiftId: true } })) out.set(`tillcash:${m.id}`, `/admin/till/shifts/${m.shiftId}`)

@@ -18,7 +18,7 @@ describe('the database keeps the books right by itself', () => {
     const [row] = await admin(`SELECT (SELECT count(*)::int FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations') AS tables,
       (SELECT count(*)::int FROM pg_trigger WHERE NOT tgisinternal) AS triggers, (SELECT count(*)::int FROM "LedgerAccount") AS accounts`, world.a.databaseUrl)
     // 109 from the source, plus CompanyProfile, StaffRole, Supplier and the 2 of a delivery. 49 triggers, plus 3 that keep movements and sent transfers as they are, 2 for batches and 7 for suppliers, orders and deliveries, and 1 for entries without lines.
-    assert.deepEqual(row, { tables: 124, triggers: 96, accounts: 32 })
+    assert.deepEqual(row, { tables: 124, triggers: 101, accounts: 33 })
   })
   it('matches prisma/schema.prisma', () => {
     assert.equal(spawnSync('npx', ['prisma', 'migrate', 'diff', '--from-url', world.a.databaseUrl, '--to-schema-datamodel', 'prisma', '--exit-code'], { encoding: 'utf8' }).status, 0)
@@ -59,7 +59,7 @@ describe('npm run db:migrate', () => {
   it('updates a company that is behind, and running it again changes nothing', async () => {
     const late = await registerCompany({ slug: 'late', name: 'Late', databaseUrl: await emptyDatabase('late') })
     for (let i = 0; i < 2; i++) { const { status, stdout, stderr } = run(); assert.equal(status, 0, stdout + stderr); assert.match(stdout, /late: updated/); assert.match(stdout, /Done: 3 companies/) }
-    assert.equal(await runAsCompany(late, async () => await db.ledgerAccount.count()), 32)
+    assert.equal(await runAsCompany(late, async () => await db.ledgerAccount.count()), 33)
   })
   it('stops at a canary that fails, touches nobody else, names it, and hides its address', async () => {
     const broken = await emptyDatabase('broken')

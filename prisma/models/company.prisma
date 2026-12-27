@@ -27,6 +27,9 @@ model CompanyProfile {
   tillDifference Int     @default(100)
   tillStep       Int     @default(1000)
   receiptNote    String?
+  // Whether the till takes discount codes and gift cards. Off until the company turns them on.
+  tillCodes      Boolean @default(false)
+  tillGiftCards  Boolean @default(false)
   updatedAt DateTime @default(now()) @updatedAt
 }
 

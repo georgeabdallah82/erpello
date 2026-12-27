@@ -52,19 +52,6 @@ enum FulfillmentStatus {
   FULFILLED
 }
 
-enum DiscountType {
-  PERCENTAGE
-  FIXED
-  FREE_SHIPPING
-  BUY_X_GET_Y
-}
-
-enum DiscountScope {
-  ALL_PRODUCTS
-  SPECIFIC_PRODUCTS
-  SPECIFIC_COLLECTIONS
-}
-
 enum PaymentMethod {
   COD
   CARD
@@ -318,42 +305,21 @@ model ProductTag {
   @@unique([productId, value])
 }
 
+// A discount code for the till (lib/codes-server.ts): a percentage, in hundredths, or an amount off a whole sale.
 model Coupon {
-  id                 String        @id @default(cuid())
-  code               String        @unique
-  isAutomatic        Boolean       @default(false)
-  type               DiscountType
-  value              Int
-  minSubtotal        Int?
-  maxUses            Int?
-  usedCount          Int           @default(0)
-  startsAt           DateTime?
-  expiresAt          DateTime?
-  isActive           Boolean       @default(true)
-  // Which line items the discount value applies to (PERCENTAGE/FIXED) -- or,
-  // for BUY_X_GET_Y, which line items count toward the "buy" requirement.
-  appliesTo          DiscountScope @default(ALL_PRODUCTS)
-  productIds         String[]      @default([])
-  collectionIds      String[]      @default([])
-  // BUY_X_GET_Y only: how many eligible units must be bought, how many
-  // eligible "get" units become discounted, and by how much (100 = free).
-  // getAppliesTo/getProductIds/getCollectionIds default to the buy-side
-  // scope above when left unset.
-  buyQuantity        Int?
-  getQuantity        Int?
-  getDiscountPercent Int?
-  getAppliesTo       DiscountScope?
-  getProductIds      String[]      @default([])
-  getCollectionIds   String[]      @default([])
-  firstOrderOnly     Boolean       @default(false)
-  // "Once per customer" (Admin > Discounts, codes only): an account, email or phone number can use the code on one
-  // order that is not cancelled (lib/customer-history.ts usedCodeBefore).
-  oncePerCustomer    Boolean       @default(false)
-  // Flash sale: an automatic discount shown on the store with its sale price and a countdown to
-  // expiresAt (lib/flash-sale.ts).
-  flashSale          Boolean       @default(false)
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  id              String    @id @default(cuid())
+  code            String    @unique
+  percentBps      Int?
+  amount          Int?
+  minTotal        Int       @default(0)
+  maxUses         Int?
+  oncePerCustomer Boolean   @default(false)
+  startsOn        DateTime? @db.Date
+  endsOn          DateTime? @db.Date
+  active          Boolean   @default(true)
+  orders          Order[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
 }
 
 model ShippingZone {
@@ -411,6 +377,11 @@ model Order {
   fulfillmentStatus   FulfillmentStatus    @default(UNFULFILLED)
   paymentMethod       PaymentMethod        @default(COD)
   couponCode          String?
+  couponId            String?
+  coupon              Coupon?              @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  // A sale made while the internet was down: when it reached Erpello, and what no longer matched by then.
+  sentAt              DateTime?
+  toCheck             Json?
   shippingAddressJson String             @default("{}")
   billingAddressJson  String?
   notes               String?
@@ -460,6 +431,7 @@ model Order {
   @@index([userId])
   @@index([channel, createdAt])
   @@index([posShiftId])
+  @@index([couponId])
 }
 
 model OrderItem {
@@ -675,19 +647,6 @@ model WalletTransaction {
   @@unique([userId, referenceId, type])
 }
 
-model CoinTransaction {
-  id          String   @id @default(cuid())
-  userId      String
-  amount      Int
-  type        String
-  reason      String?
-  referenceId String?
-  createdAt   DateTime @default(now())
-  customer Customer @relation(fields: [userId], references: [id], onDelete: Restrict)
-  @@index([userId, createdAt])
-  @@unique([userId, referenceId, type])
-}
-
 // Request counters shared by every Worker instance (lib/rate-limit.ts consumeDurableRateLimit).
 // The in-memory limiter alone resets per isolate, so on Cloudflare it barely slowed attackers.
 model RateLimitBucket {
@@ -864,6 +823,7 @@ model PosShift {
   @@index([registerId, openedAt])
   @@index([cashierId, openedAt])
   @@index([openedAt])
+  giftCards GiftCardEntry[]
 }
 
 // Cash put into or taken out of a drawer during a shift. amount is signed: + into the drawer, - out of it.
@@ -905,6 +865,9 @@ model TillPayment {
   @@index([shiftId])
   @@index([orderId])
   @@index([returnId])
+  giftCardId String?
+  giftCard   GiftCard? @relation(fields: [giftCardId], references: [id], onDelete: Restrict)
+  @@index([giftCardId])
 }
 
 // The LBP-per-USD rate the shop uses, kept with its history. A sale locks the rate current when it is made.

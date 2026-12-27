@@ -21,7 +21,6 @@ model Customer {
   groups             CustomerTagMember[]
   orders             Order[]
   walletTransactions WalletTransaction[]
-  coinTransactions   CoinTransaction[]
   account CustomerAccount?
   entries CustomerAccountEntry[]
   invoices CustomerInvoice[]

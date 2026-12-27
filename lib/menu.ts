@@ -17,6 +17,8 @@ export const MENU: MenuArea[] = [
     { href: '/admin/till', label: 'page.till', permission: 'pos.sell', icon: 'till' },
     { href: '/admin/till/sales', label: 'page.tillSales', permission: 'pos.sell', icon: 'tillSales' },
     { href: '/admin/till/shifts', label: 'page.tillShifts', permission: 'pos.sell', icon: 'tillShifts' },
+    { href: '/admin/coupons', label: 'page.coupons', permission: 'coupons.view', icon: 'coupons' },
+    { href: '/admin/gift-cards', label: 'page.giftCards', permission: 'giftCards.view', icon: 'giftCards' },
     { href: '/admin/till/setup', label: 'page.tillSetup', permission: 'pos.approve', icon: 'tillSetup' },
   ] }] },
   { id: 'orders', label: 'page.orders', icon: 'orders', groups: [{ items: [
