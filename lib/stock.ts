@@ -81,10 +81,10 @@ export async function lockShelves(tx: Tx, ids: string[]): Promise<Map<string, Sh
   return new Map(rows.map(r => [r.id, r]))
 }
 
-// `costed`: stock found, lost or sent back, which the books follow at what the item costs now (empty when nobody said, which
+// `costed`: stock found, lost, sold or sent back, which the books follow at what the item costs now (empty when nobody said, which
 // is not the same as nothing). A transfer is not: the company has as much as before. A delivery says itself what each
 // piece cost.
-type Move = { type: 'ADJUSTMENT' | 'DAMAGE' | 'TRANSFER' | 'RECEIPT' | 'RETURN'; reason: string | null; referenceId: string | null; actorId: string; costed: boolean }
+type Move = { type: 'SALE_FULFILLMENT' | 'ADJUSTMENT' | 'DAMAGE' | 'TRANSFER' | 'RECEIPT' | 'RETURN'; reason: string | null; referenceId: string | null; actorId: string; costed: boolean }
 export async function moveStock(tx: Tx, move: Move, lines: { inventoryId: string; delta: number; unitCost?: number; value?: number }[]) {
   const work = lines.filter(l => l.delta !== 0)
   if (new Set(work.map(l => l.inventoryId)).size !== work.length) throw new Error('moveStock was given the same shelf twice')

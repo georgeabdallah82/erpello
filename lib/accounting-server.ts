@@ -38,13 +38,19 @@ export async function recordLinks(keys: string[]): Promise<Map<string, string>> 
   for (const [prefix, path] of [['stocktake:', 'stock-takes'], ['opening:', 'stock-takes'], ['transfer:', 'transfers']] as const) for (const id of ids(prefix)) out.set(prefix + id, `/admin/${path}/${id}`)
   for (const id of ids('bill:')) out.set(`bill:${id}`, `/admin/bills/${id}`)
   const paid = ids('spay:'), returned = ids('sret:'), costs = ids('cost:')
-  const [moved, received, payments, returns, changes] = await Promise.all([
+  const credited = ids('cn:'), money = ids('cust:')
+  for (const id of ids('inv:')) out.set(`inv:${id}`, `/admin/invoices/${id}`)
+  const [moved, received, payments, returns, changes, credits, entered] = await Promise.all([
     moves.length ? db.inventoryMovement.findMany({ where: { id: { in: moves } }, select: { id: true, inventory: { select: { productId: true } } } }) : [],
     receipts.length ? db.purchaseReceipt.findMany({ where: { id: { in: receipts } }, select: { id: true, purchaseOrderId: true } }) : [],
     paid.length ? db.supplierPayment.findMany({ where: { id: { in: paid } }, select: { id: true, supplierId: true } }) : [],
     returned.length ? db.supplierReturn.findMany({ where: { id: { in: returned } }, select: { id: true, billId: true } }) : [],
     costs.length ? db.productCostChange.findMany({ where: { id: { in: costs } }, select: { id: true, productId: true } }) : [],
+    credited.length ? db.creditNote.findMany({ where: { id: { in: credited } }, select: { id: true, invoiceId: true } }) : [],
+    money.length ? db.customerAccountEntry.findMany({ where: { id: { in: money } }, select: { id: true, userId: true } }) : [],
   ])
+  for (const c of credits) out.set(`cn:${c.id}`, `/admin/invoices/${c.invoiceId}`)
+  for (const e of entered) out.set(`cust:${e.id}`, `/admin/receivables/${e.userId}`)
   for (const p of payments) out.set(`spay:${p.id}`, `/admin/payables/${p.supplierId}`)
   for (const r of returns) out.set(`sret:${r.id}`, `/admin/bills/${r.billId}`)
   for (const c of changes) out.set(`cost:${c.id}`, `/admin/stock-value?view=changes&product=${encodeURIComponent(c.productId)}`)

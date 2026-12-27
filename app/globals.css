@@ -294,6 +294,11 @@ dialog h2 { font-size: 1.4rem; }
 .paper header > div { display: grid; gap: 1mm; justify-items: start; }
 .paper header > div:last-child { justify-items: end; }
 .paper header img { max-inline-size: 45mm; max-block-size: 20mm; }
+.inputs input[type=checkbox] { inline-size: 18px; block-size: 18px; min-inline-size: 0; min-block-size: 0; }
+.tight th, .tight td { padding-inline: 8px; }
+.tight .num input { min-inline-size: 72px; } .tight select { min-inline-size: 96px; }
+.paper section { display: grid; gap: 1mm; justify-items: start; }
+.paper-note { white-space: pre-line; border-block-start: 1px solid #000; padding-block-start: 3mm; }
 .paper-title { font-size: 18pt; }
 .paper th, .paper td { padding: 2mm; }
 .paper thead th { background: none; }
@@ -305,7 +310,7 @@ legend { padding: 0; margin-block-end: 8px; font-weight: 600; }
 @media print { .visit { display: none; } }
 .voided .amount { text-decoration: line-through; }
 .voided td { color: var(--muted); }
-.aging th { vertical-align: bottom; } .aging th.num { white-space: normal; min-inline-size: 88px; }
+.aging th { vertical-align: bottom; } .aging th.num { white-space: normal; min-inline-size: 76px; }
 .aging th, .aging td { padding-inline: 10px; }
 .aging td { white-space: nowrap; }
 td .ltr { white-space: nowrap; }

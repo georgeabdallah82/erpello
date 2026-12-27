@@ -4,7 +4,7 @@ import type { Permission } from '@/lib/permissions'
 // The menu. Every page is listed once here, so the areas, their pages, the search and the page title agree. An item
 // shows when the person has its permission ('staff' = everyone; `own` = their own account, so not whoever runs Erpello), an area when it has at least one item. Only pages that
 // work are listed; Insights joins as its module arrives (docs/PLAN.md).
-export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string; own?: true }
+export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string; own?: true; also?: string[] }
 export type MenuArea = { id: string; label: MessageKey; icon: string; groups: { label?: MessageKey; items: MenuItem[] }[] }
 
 export const MENU: MenuArea[] = [
@@ -41,6 +41,8 @@ export const MENU: MenuArea[] = [
   ] },
   { id: 'sell', label: 'area.sell', icon: 'sell', groups: [
     { items: [
+      { href: '/admin/invoices', label: 'page.invoices', permission: 'receivables.view', icon: 'invoices', also: ['/admin/credit-notes', '/admin/receipts'] },
+      { href: '/admin/receivables', label: 'page.receivables', permission: 'receivables.view', icon: 'receivables' },
       { href: '/admin/customers', label: 'page.customers', permission: 'customers.view', icon: 'customers' },
       { href: '/admin/price-lists', label: 'page.priceLists', permission: 'priceLists.view', icon: 'priceLists' },
     ] },
@@ -64,11 +66,11 @@ export const itemsOf = (area: MenuArea) => area.groups.flatMap(g => g.items)
 export function visibleMenu(can: (p: Permission) => boolean, operator = false): MenuArea[] {
   return MENU.map(area => ({ ...area, groups: area.groups.map(g => ({ ...g, items: g.items.filter(i => i.own ? !operator : i.permission === 'staff' || can(i.permission)) })).filter(g => g.items.length) })).filter(area => area.groups.length)
 }
-// The most specific page for an address, and its area.
+// The most specific page for an address, and its area. `also`: pages that belong with it and have no list of their own.
 export function locate(menu: MenuArea[], pathname: string) {
   let best: { area: MenuArea; item: MenuItem } | null = null
   for (const area of menu) for (const item of itemsOf(area)) {
-    const on = pathname === item.href || (item.href !== '/admin' && pathname.startsWith(`${item.href}/`))
+    const on = pathname === item.href || (item.href !== '/admin' && pathname.startsWith(`${item.href}/`)) || item.also?.some(a => pathname.startsWith(`${a}/`))
     if (on && (!best || item.href.length > best.item.href.length)) best = { area, item }
   }
   return best

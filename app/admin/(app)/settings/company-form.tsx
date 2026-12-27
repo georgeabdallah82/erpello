@@ -2,6 +2,7 @@
 import type { CompanyProfile } from '@prisma/client'
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
+import { NumInput } from '@/components/num-input'
 import { useSend } from '@/components/use-send'
 import { LANGUAGE_NAMES, LOCALES } from '@/lib/i18n'
 import { useI18n } from '@/lib/i18n/client'
@@ -34,6 +35,10 @@ export function CompanyForm({ profile, countries, timeZones, canEdit }: { profil
       </div><small className="muted">{t('company.logo.hint')}</small></div>
     </section>
     <section className="card"><h2>{t('company.contact')}</h2><div className="grid2">{input('phone', 'common.phone', { type: 'tel', className: 'ltr', maxLength: 40 })}{input('email', 'common.email', { type: 'email', className: 'ltr' })}{area('address', 'company.address', 'auto')}{area('addressAr', 'company.addressAr', 'rtl')}</div></section>
+    <section className="card"><h2>{t('company.vat')}</h2><p className="muted">{t('company.vat.body')}</p><div className="grid2">
+      <div className="field"><label htmlFor="vat-rate">{t('company.vat.rate')}</label><NumInput id="vat-rate" decimals empty={0} value={form.vatBps / 100} disabled={!canEdit} onValue={n => setForm({ ...form, vatBps: Math.round((n ?? 0) * 100) })} /><small>{t('company.vat.rate.hint')}</small></div>
+      <div className="field"><label htmlFor="vat-prices">{t('company.vat.prices')}</label><select id="vat-prices" value={form.pricesWithVat ? 'with' : 'plus'} disabled={!canEdit} onChange={e => setForm({ ...form, pricesWithVat: e.target.value === 'with' })}><option value="with">{t('company.vat.with')}</option><option value="plus">{t('company.vat.plus')}</option></select></div></div>
+      <div className="field"><label htmlFor="invoice-note">{t('company.invoiceNote')}</label><textarea id="invoice-note" dir="auto" maxLength={400} value={form.invoiceNote ?? ''} disabled={!canEdit} onChange={e => setForm({ ...form, invoiceNote: e.target.value })} /><small>{t('company.invoiceNote.hint')}</small></div></section>
     <section className="card"><h2>{t('company.region')}</h2><div className="grid2">
       <div className="field"><label htmlFor="country">{t('company.country')}</label><select id="country" value={form.country} disabled={!canEdit} onChange={e => setForm({ ...form, country: e.target.value })}>{countries.map(c => <option key={c.code} value={c.code}>{c.name}</option>)}</select></div>
       <div className="field"><label htmlFor="timeZone">{t('company.timeZone')}</label><select id="timeZone" value={form.timeZone} disabled={!canEdit} onChange={e => setForm({ ...form, timeZone: e.target.value })}>{timeZones.map(z => <option key={z} value={z}>{z.replaceAll('_', ' ')}</option>)}</select><small>{t('company.timeZone.hint')}</small></div>

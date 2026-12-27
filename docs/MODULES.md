@@ -6,16 +6,16 @@ The owner's list (26 December 2026), taken from the menus of another Lebanese ER
 
 | Module | Items | Work now | Partly | Already planned | New |
 |---|---|---|---|---|---|
-| System | 19 | 4 | 4 | 5 | 6 |
-| Accounting | 29 | 2 | 4 | 12 | 11 |
+| System | 19 | 6 | 3 | 4 | 6 |
+| Accounting | 29 | 4 | 4 | 10 | 11 |
 | Supply Chain | 43 | 26 | 6 | 1 | 10 |
-| Sales & Services | 35 | 4 | 0 | 15 | 16 |
+| Sales & Services | 35 | 6 | 1 | 12 | 16 |
 | Manufacturing | 2 | 0 | 0 | 0 | 2 |
 | HR & Payroll | 37 | 0 | 0 | 10 | 27 |
 | Project Mgmt. | 13 | 0 | 0 | 0 | 13 |
-| POS | 29 | 0 | 0 | 22 | 7 |
+| POS | 29 | 0 | 1 | 21 | 7 |
 | Dashboard | 1 | 0 | 0 | 1 | 0 |
-| **Total** | 208 | 36 | 14 | 66 | 92 |
+| **Total** | 208 | 42 | 15 | 59 | 92 |
 
 Menus often list one page several times (seven stock reports, for example). Erpello will have fewer pages with filters, that answer the same questions.
 
@@ -51,9 +51,9 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 |---|---|---|
 | UM. | Partly | Boxes, kilos, litres and metres work; selling by them comes in phase 3 |
 | Cur. | Phase 3 | USD and LBP with the day's rate |
-| Taxes | Phase 3 |  |
+| Taxes | Works | One VAT rate, and which items have it |
 | Taxes group | **New**, phase 3 |  |
-| Payment Terms | Partly | Suppliers have them; customers in phase 3 |
+| Payment Terms | Works | For suppliers and customers |
 | Additional Fees | **New**, phase 3 | Extra charges on a sale |
 | Document Configuration | **New**, phase 3 | Numbers, texts and layout of printed papers |
 | System configuration | Partly | Settings grow with each module |
@@ -81,10 +81,10 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 | Transactions | Where it stands | In Erpello |
 |---|---|---|
 | Voucher | Phase 4 | Entries by hand |
-| Receipts | Phase 3 |  |
-| Payments | Partly | To suppliers; from customers in phase 3 |
+| Receipts | Works |  |
+| Payments | Partly | To suppliers and from customers; other payments in phase 4 |
 | Expenses | Phase 4 |  |
-| Credit Note | Phase 3 |  |
+| Credit Note | Works |  |
 | Debit Note | **New**, phase 3 |  |
 | Check Mgmt. | **New**, phase 4 | Post-dated cheques |
 | Manage End of Year | **New**, phase 4 |  |
@@ -182,7 +182,7 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 
 | Reports | Where it stands | In Erpello |
 |---|---|---|
-| Customer Statement | Phase 3 |  |
+| Customer Statement | Works |  |
 | Sales by Customer | Phase 3 |  |
 | Sales by Branch | Phase 3 |  |
 | Sales by Category | Phase 3 |  |
@@ -195,10 +195,10 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 | Sales Report | Phase 3 |  |
 | Product State | **New**, phase 3 |  |
 | Customers State | **New**, phase 3 |  |
-| Customers Aging By Period | Phase 3 |  |
+| Customers Aging By Period | Works |  |
 | Category State | **New**, phase 3 |  |
 | Price Summary | **New**, phase 3 |  |
-| Customers Aging by Invoice | Phase 3 |  |
+| Customers Aging by Invoice | Partly | The invoices page lists late ones first |
 | Unallocated Customer Transactions | **New**, phase 3 |  |
 | Sales by Price List | **New**, phase 3 |  |
 | Incomplete Sales Orders | Phase 3 |  |
@@ -303,7 +303,7 @@ Each of selling, POS, people, manufacturing and projects becomes a module the su
 | New Return | Phase 3 |  |
 | On-Hold Invoices | Phase 3 |  |
 | On-Hold Returns | **New**, phase 3 |  |
-| On Account Invoices | Phase 3 |  |
+| On Account Invoices | Partly | Made on the invoices page; at the till next |
 | Current Invoices | Phase 3 |  |
 | Current Returns | Phase 3 |  |
 | Loyalty Program | **New**, phase 3 |  |

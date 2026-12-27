@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { billPosting, costPosting, delta, deliveryPosting, entryDate, isBalanced, stockPosting, supplierPaymentPosting, supplierReturnPosting, type EntrySource, type Posting } from '@/lib/accounting'
+import { billPosting, costPosting, creditNotePosting, customerEntryPosting, delta, deliveryPosting, entryDate, invoicePosting, isBalanced, stockPosting, supplierPaymentPosting, supplierReturnPosting, type EntrySource, type Posting } from '@/lib/accounting'
 import { companyToday, day } from '@/lib/batches'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { db } from '@/lib/prisma'
@@ -64,7 +64,20 @@ const findCostChanges: Finder = async (tx, after, { timeZone }) => (await tx.$qu
   SELECT c."id", COALESCE(CASE WHEN c."source" = 'landed_void' THEN b."voidedAt" END, c."createdAt") AS at, CASE WHEN c."source" = 'landed' THEN b."issuedOn" END AS day, b."id" IS NOT NULL AS landed, c."valueChange"::float8 AS value, c."openingValue"::float8 AS opening, p."name" || COALESCE(' (' || v."name" || ')', '') AS product, c."reference" FROM "ProductCostChange" c LEFT JOIN "Product" p ON p."id" = c."productId" LEFT JOIN "ProductVariant" v ON v."id" = c."variantId" LEFT JOIN "SupplierBill" b ON c."source" IN ('landed', 'landed_void') AND b."number" = c."reference"
   WHERE c."valueChange" <> 0 AND GREATEST(abs(c."valueChange"), c."openingValue", abs(c."valueChange" - c."openingValue")) <= ${LARGEST} AND 'cost:' || c."id" > ${after} AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'cost:' || c."id") ORDER BY 'cost:' || c."id" LIMIT ${BATCH}`)
   .map(c => costPosting({ ...c, date: c.day ? day(c.day) : dayIn(c.at, timeZone), memo: [c.product, c.reference].filter(Boolean).join(' \u00b7 ') }))
-const FINDERS: Finder[] = [findStock, findDeliveries, findBills, findSupplierPayments, findSupplierReturns, findCostChanges]
+// What a sale, and undoing it, did to the value of the stock.
+const MOVED = (key: Prisma.Sql) => Prisma.sql`(SELECT COALESCE(sum(COALESCE(m."value", m."quantity"::bigint * m."unitCost")), 0)::float8 FROM "InventoryMovement" m WHERE m."referenceId" = ${key})`
+// One voided before it was ever posted still posts what its goods cost more or less when they came back.
+const findInvoices: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<(Omit<Voidable, 'supplier'> & { customer: string; total: number; vat: number; stock: number })[]>`
+  SELECT x."id", x."number", c."name" AS customer, x."issuedOn" AS date, x."voidedAt", x."total", x."vatAmount" AS vat, ${MOVED(Prisma.sql`'invoice:' || x."id"`)} AS stock FROM "CustomerInvoice" x JOIN "Customer" c ON c."id" = x."userId"
+  WHERE 'inv:' || x."id" > ${after} AND (${due(Prisma.sql`'inv:' || x."id"`)} OR (x."voidedAt" IS NOT NULL AND ${MOVED(Prisma.sql`'invoice:' || x."id"`)} <> 0 AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'inv:' || x."id")))
+  ORDER BY 'inv:' || x."id" LIMIT ${BATCH}`).map(r => invoicePosting({ ...r, date: r.voidedAt ? dayIn(r.voidedAt, timeZone) : day(r.date), voided: !!r.voidedAt }))
+const findCreditNotes: Finder = async (tx, after) => (await tx.$queryRaw<{ id: string; number: string; customer: string; date: Date; total: number; vat: number; stock: number }[]>`
+  SELECT x."id", x."number", c."name" AS customer, x."issuedOn" AS date, x."total", x."vatAmount" AS vat, ${MOVED(Prisma.sql`'creditnote:' || x."id"`)} AS stock FROM "CreditNote" x JOIN "Customer" c ON c."id" = x."userId"
+  WHERE 'cn:' || x."id" > ${after} AND NOT EXISTS (SELECT 1 FROM "JournalEntry" e WHERE e."documentKey" = 'cn:' || x."id") ORDER BY 'cn:' || x."id" LIMIT ${BATCH}`).map(r => creditNotePosting({ ...r, date: day(r.date) }))
+const findCustomerMoney: Finder = async (tx, after, { timeZone }) => (await tx.$queryRaw<{ id: string; number: string | null; customer: string; date: Date; voidedAt: Date | null; amount: number; method: string | null; type: string }[]>`
+  SELECT x."id", x."number", c."name" AS customer, x."onDay" AS date, x."voidedAt", x."amount", x."method", x."type" FROM "CustomerAccountEntry" x JOIN "Customer" c ON c."id" = x."userId"
+  WHERE x."type" IN ('PAYMENT', 'PAYOUT', 'WRITE_OFF') AND 'cust:' || x."id" > ${after} AND ${due(Prisma.sql`'cust:' || x."id"`)} ORDER BY 'cust:' || x."id" LIMIT ${BATCH}`).map(r => customerEntryPosting({ ...r, date: r.voidedAt ? dayIn(r.voidedAt, timeZone) : day(r.date), voided: !!r.voidedAt }))
+const FINDERS: Finder[] = [findStock, findDeliveries, findBills, findSupplierPayments, findSupplierReturns, findCostChanges, findInvoices, findCreditNotes, findCustomerMoney]
 
 // Held until the transaction ends. Closing a month takes it too.
 export async function lockLedger(tx: Tx) { await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ledger'))` }
