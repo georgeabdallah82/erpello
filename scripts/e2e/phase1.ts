@@ -202,8 +202,9 @@ async function main() {
     await check('company B, signed in, finds nothing of company A: pages, records, files, exports or switching', async () => {
       await omar.join(joinB); await omar.signIn(); await omar.confirm()
       for (const path of [...PAGES, `/admin/activity?who=${ranaId}`, `/admin?company=${idA}`]) {
-        const { text } = await omar.ok(path)
-        for (const secret of [A.name, 'Rana', 'Maya', 'cedar', '123456-601', 'Hamra', 'Cashier', 'Koura', 'Pantry', 'Harvest', 'Dora', 'TR-0', 'ST-0', 'LOT-', 'PO-0', 'GR-0', 'Bekaa', 'Samir', 'BILL-', 'CHQ-9', 'Nazih', 'Albergo', ranaId, idA, logoA]) assert.ok(path.includes(secret) /* he typed it himself */ || !text.includes(secret), `${path} shows ${secret}`)
+        // B's own first purchase order will be PO-00001, and its settings say so. A's is far past that.
+        const shown = (await omar.ok(path)).text, text = path === '/admin/settings/papers' ? shown.replaceAll('PO-00001', '') : shown
+        for (const secret of [A.name, 'FX-26', 'FP-1', 'Fadi', 'ours until paid', 'Rana', 'Maya', 'cedar', '123456-601', 'Hamra', 'Cashier', 'Koura', 'Pantry', 'Harvest', 'Dora', 'TR-0', 'ST-0', 'LOT-', 'PO-0', 'GR-0', 'Bekaa', 'Samir', 'BILL-', 'CHQ-9', 'Nazih', 'Albergo', ranaId, idA, logoA]) assert.ok(path.includes(secret) /* he typed it himself */ || !text.includes(secret), `${path} shows ${secret}`)
         assert.match(text, /Jasmine Foods/)
       }
       for (const path of [logoA, `companies/${idA}/${logoA}`, `../${idA}/${logoA}`, `..%2F${idA}%2F${logoA}`]) assert.ok([404, 400].includes((await omar.send(`/api/files/${path}`)).status), path)
@@ -258,7 +259,7 @@ async function main() {
       for (const query of ['', `?category=${products.category}`]) assert.equal((await readTable(new Uint8Array(await (await fetch(`${BASE}/api/admin/products/export${query}`, { headers: { cookie } })).arrayBuffer())).catch(e => e.key)), 'import.err.empty')
       const tried = await (await fetch(`${BASE}/api/admin/products/import?mode=update`, { method: 'POST', headers: { cookie, origin: BASE }, body: 'SKU,Price\nOIL,1' })).json(); assert.equal(tried.entries[0].action, 'skip')
       for (const action of ['DELETE', 'ARCHIVED']) assert.equal((await omar.ok('/api/admin/products/bulk', 'POST', { ids: [products.id], action })).data.count, 0)
-      assert.deepEqual((await admin('SELECT name, status FROM "Product" ORDER BY name', urlOf(names[1]))), [{ name: 'Halloumi, loose', status: 'ACTIVE' }, { name: 'Koura olive oil', status: 'ACTIVE' }])
+      assert.deepEqual((await admin('SELECT name, status FROM "Product" ORDER BY name', urlOf(names[1]))), [{ name: 'Field Phone', status: 'ACTIVE' }, { name: 'Halloumi, loose', status: 'ACTIVE' }, { name: 'Koura olive oil', status: 'ACTIVE' }])
       const spoofed = await omar.send('/admin', 'GET', undefined, { 'x-company-id': idA, 'x-forwarded-host': 'cedar.example' })
       assert.match(spoofed.text, /Jasmine Foods/); assert.ok(!spoofed.text.includes(A.name))
       // Changing his own company leaves A's as it was.
