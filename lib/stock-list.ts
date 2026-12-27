@@ -15,7 +15,7 @@ const levels = (locationId: string, q: string) => {
   const here = locationId ? Prisma.sql`AND i."locationId" = ${locationId}` : Prisma.empty
   return Prisma.sql`WITH unit AS (
       SELECT * FROM ${UNITS} u UNION ALL
-      SELECT p."id", NULL, p."name", NULL, p."sku", p."barcode", false, p."status"::text, p."costPrice", p."measure" FROM "Product" p WHERE EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."productId" = p."id")
+      SELECT p."id", NULL, p."name", NULL, p."sku", p."barcode", false, p."serials", p."status"::text, p."costPrice", p."measure" FROM "Product" p WHERE EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."productId" = p."id")
     ), level AS (
       SELECT u."productId", u."variantId", u.name, u.size, u.sku, u."measure", s."onHand", s.reserved, CASE WHEN s."onHand" - s.reserved <= 0 THEN 'out' WHEN s.low THEN 'low' ELSE 'ok' END AS state
       FROM unit u CROSS JOIN LATERAL (SELECT COALESCE(sum(i."quantity"), 0)::int AS "onHand", COALESCE(sum(i."reserved"), 0)::int AS reserved, COALESCE(bool_or(i."quantity" - i."reserved" <= i."lowStockThreshold"), false) AS low
@@ -33,16 +33,17 @@ export async function stockLevels(input: { q: string; locationId: string; state?
   return { rows, counts, total, page, pages }
 }
 
-export type Found = { productId: string; variantId: string | null; name: string; size: string | null; sku: string; onHand: number; free: number; exact: boolean; measure: Measure; pack: Pack | null }
-// A scanned barcode or a whole SKU finds exactly its item, and the pack the barcode is on; otherwise names and SKUs that hold the words.
+export type Found = { productId: string; variantId: string | null; name: string; size: string | null; sku: string; onHand: number; free: number; exact: boolean; measure: Measure; pack: Pack | null; serials?: boolean; serial?: string | null }
+// A scanned barcode, a whole SKU or a serial number on a shelf finds exactly its item, and the pack the barcode is on; otherwise names and SKUs that hold the words.
 export async function findItems(raw: unknown, locationId: unknown, all = false): Promise<Found[]> {
   const q = String(raw ?? '').trim().slice(0, 120), at = String(locationId ?? '')
   if (q.length < 2) return []
-  const rows = await db.$queryRaw<Found[]>`SELECT u."productId", u."variantId", u.name, u.size, u.sku, u."measure", COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, COALESCE(u.barcode = ${q} OR lower(u.sku) = lower(${q}), false) OR c."code" IS NOT NULL AS exact,
+  const rows = await db.$queryRaw<Found[]>`SELECT u."productId", u."variantId", u.name, u.size, u.sku, u."measure", COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, COALESCE(u.barcode = ${q} OR lower(u.sku) = lower(${q}), false) OR c."code" IS NOT NULL OR n."code" IS NOT NULL AS exact, n."code" AS serial, u.serials,
       CASE WHEN k."id" IS NOT NULL THEN jsonb_build_object('name', k."name", 'size', k."size") END AS pack
     FROM ${UNITS} u LEFT JOIN "InventoryItem" i ON i."productId" = u."productId" AND i."variantId" IS NOT DISTINCT FROM u."variantId" AND i."locationId" = ${at}
       LEFT JOIN "ProductBarcode" c ON c."code" = ${q} AND c."productId" = u."productId" AND c."variantId" IS NOT DISTINCT FROM u."variantId" LEFT JOIN "ProductPack" k ON k."productId" = c."productId" AND k."name" = c."packName"
-    WHERE (u.tracked OR ${all}) AND u.status <> 'ARCHIVED' AND (u.barcode = ${q} OR c."code" IS NOT NULL OR strpos(lower(u.sku), lower(${q})) > 0 OR strpos(lower(u.name), lower(${q})) > 0)
+      LEFT JOIN "SerialNumber" n ON n."code" = upper(${q}) AND n."status" = 'ON_SHELF' AND n."deliveryId" IS NULL AND n."productId" = u."productId" AND n."variantId" IS NOT DISTINCT FROM u."variantId"
+    WHERE (u.tracked OR ${all}) AND u.status <> 'ARCHIVED' AND (u.barcode = ${q} OR c."code" IS NOT NULL OR n."code" IS NOT NULL OR strpos(lower(u.sku), lower(${q})) > 0 OR strpos(lower(u.name), lower(${q})) > 0)
     ORDER BY exact DESC, lower(u.name), u.size NULLS FIRST LIMIT 25`
   return rows[0]?.exact ? rows.filter(r => r.exact) : rows
 }

@@ -1,6 +1,8 @@
 import { arriveBatches, batchesOn, returnBatches, tookFrom, type Taken } from '@/lib/batches'
 import type { Measure } from '@/lib/measures'
 import { db } from '@/lib/prisma'
+import { readSerials } from '@/lib/serials'
+import { backSerials, outWith, takeSerials } from '@/lib/serials-server'
 import { TIMES, lockShelves, moveStock, nextNumber, openLocation, readItem, readQuantity, shelves, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
 
@@ -10,6 +12,7 @@ import { userError } from '@/lib/user-error'
 export const MAX_LINES = 500
 export type Line = Unit & { quantity: number; measure: Measure }
 export const transferRef = (id: string) => `transfer:${id}`
+async function namesOf(tx: Tx, items: { productId: string }[]) { return new Map((await tx.product.findMany({ where: { id: { in: items.map(i => i.productId) } }, select: { id: true, name: true } })).map(p => [p.id, p.name])) }
 
 export function readLines(raw: unknown): Line[] {
   if (!Array.isArray(raw)) throw userError('error.invalid')
@@ -43,12 +46,14 @@ export async function saveTransfer(id: string | null, input: { fromId?: unknown;
   }, TIMES)
 }
 
-export const sendTransfer = (actorId: string, id: string, seen: unknown) => db.$transaction(async tx => {
+// `serials`: the numbers that go, by item (`unitKey`).
+export const sendTransfer = (actorId: string, id: string, seen: unknown, serials?: unknown) => db.$transaction(async tx => {
   const transfer = await held(tx, id, seen, 'DRAFT')
   const from = await openLocation(tx, transfer.fromLocationId); await openLocation(tx, transfer.toLocationId)
   const shelf = await shelves(tx, from.id, transfer.items)
   await lockShelves(tx, [...shelf.values()])
-  const before = await batchesOn(tx, [...shelf.values()])
+  const before = await batchesOn(tx, [...shelf.values()]), names = await namesOf(tx, transfer.items), codes = (serials ?? {}) as Record<string, unknown>
+  await takeSerials(tx, { ref: transferRef(id), kind: 'SENT', to: 'AWAY', actorId }, transfer.items.map(i => ({ ...i, codes: readSerials(Object.hasOwn(codes, unitKey(i)) ? codes[unitKey(i)] : []), name: names.get(i.productId)!, inventoryId: shelf.get(unitKey(i))! })), { every: false })
   await moveStock(tx, { type: 'TRANSFER', reason: null, referenceId: transferRef(id), actorId, costed: false }, transfer.items.map(i => ({ inventoryId: shelf.get(unitKey(i))!, delta: -i.quantity })))
   const taken = tookFrom(before, await batchesOn(tx, [...shelf.values()])), lots = transfer.items.flatMap(i => { const batches = taken.get(shelf.get(unitKey(i))!); return batches ? [{ id: i.id, batches }] : [] })
   if (lots.length) await tx.$executeRaw`UPDATE "InventoryTransferItem" i SET "batches" = w.batches FROM jsonb_to_recordset(${JSON.stringify(lots)}::jsonb) AS w(id text, batches jsonb) WHERE i."id" = w.id`
@@ -57,7 +62,8 @@ export const sendTransfer = (actorId: string, id: string, seen: unknown) => db.$
 
 // `received`: how many arrived, by line; a line that isn't named arrived whole. Never more than was sent: extra pieces are found
 // stock, which is counted, not received.
-export const receiveTransfer = (actorId: string, id: string, received: unknown, seen: unknown) => db.$transaction(async tx => {
+// `lost`: which serial numbers did not arrive, by item.
+export const receiveTransfer = (actorId: string, id: string, received: unknown, seen: unknown, lost?: unknown) => db.$transaction(async tx => {
   const transfer = await held(tx, id, seen, 'IN_TRANSIT'), given = (received ?? {}) as Record<string, unknown>
   const items = transfer.items.map(i => ({ ...i, received: Object.hasOwn(given, i.id) ? readQuantity(given[i.id], 0, 'KG') : i.quantity }))
   if (items.some(i => i.received > i.quantity)) throw userError('transfers.err.more')
@@ -68,6 +74,17 @@ export const receiveTransfer = (actorId: string, id: string, received: unknown, 
   const move = { reason: null, referenceId: transferRef(id), actorId }
   await moveStock(tx, { ...move, type: 'TRANSFER', costed: false }, items.map(i => ({ inventoryId: shelf.get(unitKey(i))!, delta: i.quantity })))
   await moveStock(tx, { ...move, type: 'ADJUSTMENT', costed: true }, items.map(i => ({ inventoryId: shelf.get(unitKey(i))!, delta: i.received - i.quantity })))
+  const names = await namesOf(tx, items), gone = (lost ?? {}) as Record<string, unknown>, away = await outWith(transferRef(id), 'AWAY', tx)
+  await backSerials(tx, transferRef(id), { ref: transferRef(id), kind: 'ARRIVED', actorId }, items.flatMap(i => {
+    const sent = away.get(unitKey(i)) ?? [], not = readSerials(Object.hasOwn(gone, unitKey(i)) ? gone[unitKey(i)] : []), line = { productId: i.productId, variantId: i.variantId, name: names.get(i.productId)! }
+    if (!sent.length) return []
+    // The missing ones are named when some of those sent could be among them.
+    if (not.length > i.quantity - i.received || sent.length - not.length > i.received) throw userError('serials.err.back', 409, 'SERIALS', { name: line.name, count: Math.max(0, sent.length - i.received) })
+    const wrong = not.find(c => !sent.includes(c))
+    if (wrong) throw userError('serials.err.notFrom', 409, 'SERIALS', { code: wrong })
+    const here = sent.filter(c => !not.includes(c))
+    return [...(here.length ? [{ ...line, quantity: here.length, codes: here, onto: shelf.get(unitKey(i))! }] : []), ...(not.length ? [{ ...line, quantity: not.length, codes: not, onto: null }] : [])]
+  }), 'AWAY')
   await arriveBatches(tx, actorId, to.id, items.map(i => ({ ...i, inventoryId: shelf.get(unitKey(i))!, batches: i.batches as Taken[] | null })))
   return { transfer: done, missing: items.reduce((n, i) => n + i.quantity - i.received, 0) }
 }, TIMES)
@@ -79,6 +96,7 @@ export const cancelTransfer = (actorId: string, id: string, seen: unknown) => db
   if (transfer.status === 'IN_TRANSIT') {
     const from = await openLocation(tx, transfer.fromLocationId), shelf = await shelves(tx, from.id, transfer.items)
     await moveStock(tx, { type: 'TRANSFER', reason: null, referenceId: transferRef(id), actorId, costed: false }, transfer.items.map(i => ({ inventoryId: shelf.get(unitKey(i))!, delta: i.quantity })))
+    await backSerials(tx, transferRef(id), { ref: transferRef(id), kind: 'BACK', actorId }, transfer.items.map(i => ({ productId: i.productId, variantId: i.variantId, quantity: i.quantity, codes: [], name: '', onto: shelf.get(unitKey(i))! })), 'AWAY')
     await returnBatches(tx, actorId, from.id, transfer.items.map(i => ({ ...i, inventoryId: shelf.get(unitKey(i))!, batches: i.batches as Taken[] | null })))
   }
   return { transfer: await tx.inventoryTransfer.update({ where: { id }, data: { status: 'CANCELLED' } }), returned: transfer.status === 'IN_TRANSIT' }

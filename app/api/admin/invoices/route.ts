@@ -13,6 +13,6 @@ export const GET = route(async req => {
 export const POST = route(async req => {
   const actor = await requirePermission('receivables.manage')
   const { invoice, again } = await createInvoice(actor.id, await req.json() as Record<string, unknown>)
-  if (!again) await audit(actor.id, 'invoice.created', 'CustomerInvoice', invoice.id, { number: invoice.number, total: invoice.total, vatAmount: invoice.vatAmount })
+  if (!again) await audit(actor.id, invoice.kind === 'DEBIT_NOTE' ? 'debit_note.created' : 'invoice.created', 'CustomerInvoice', invoice.id, { number: invoice.number, total: invoice.total, vatAmount: invoice.vatAmount })
   return reply({ id: invoice.id })
 })

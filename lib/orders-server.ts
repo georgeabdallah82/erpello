@@ -6,6 +6,8 @@ import { MAX_AMOUNT, addDays } from '@/lib/payables'
 import { db } from '@/lib/prisma'
 import { sellerOf } from '@/lib/salespeople-server'
 import { findCustomers, holdCustomer, insertInvoice, openMonth, optional, owedBy, priceLines, readLines, readMoney, reasonOf, refOf, together, withinLimit } from '@/lib/receivables-server'
+import { readSerials } from '@/lib/serials'
+import { holdSerials, freeSerials } from '@/lib/serials-server'
 import { TIMES, lockShelves, nextNumber, openLocation, readQuantity, shelves, unitKey, type Tx } from '@/lib/stock'
 import type { DeliveryStatus, DeliveryView, OrderKind, OrderState, OrderView, QuoteState, QuoteView } from '@/lib/orders'
 import { userError } from '@/lib/user-error'
@@ -193,9 +195,10 @@ export async function acceptQuote(actorId: string | null, id: string, seen?: See
 
 // ---- Deliveries ----
 // Goods leave for the customer. They stay in stock, set aside, until they arrive. `now`: handed over at once.
+// Goods with serial numbers say them here, line by line; they are kept for this delivery until it arrives or comes back.
 export async function sendDelivery(actorId: string, input: Record<string, unknown>) {
   const orderId = String(input.orderId ?? ''), clientRef = refOf(input.clientRef), today = await companyToday(), leftOn = readDay(input.leftOn) ?? readDay(today)!, paid = input.now === true && input.paid ? readMoney(input.paid as Record<string, unknown>) : null
-  const wanted = (Array.isArray(input.lines) ? input.lines.slice(0, 200) as Record<string, unknown>[] : []).map(l => ({ id: String(l?.id ?? ''), quantity: readQuantity(l?.quantity, 0, 'KG') })).filter(l => l.quantity > 0)
+  const wanted = (Array.isArray(input.lines) ? input.lines.slice(0, 200) as Record<string, unknown>[] : []).map(l => ({ id: String(l?.id ?? ''), quantity: readQuantity(l?.quantity, 0, 'KG'), serials: readSerials(l?.serials) })).filter(l => l.quantity > 0)
   if (!wanted.length || new Set(wanted.map(l => l.id)).size !== wanted.length) throw userError('deliveries.err.empty')
   if (day(leftOn) > (input.now === true ? today : addDays(today, 365))) throw userError('bills.err.future')
   return db.$transaction(async tx => {
@@ -219,15 +222,16 @@ export async function sendDelivery(actorId: string, input: Record<string, unknow
     await setAside(tx, more)
     const { owed, ahead } = await owedBy(tx, customer.id), { total } = worthOf(order, await fresh(tx, orderId).then(o => wanted.map(w => ({ line: o.lines.find(l => l.id === w.id)!, quantity: w.quantity }))))
     withinLimit(customer, owed - ahead + total - (paid?.amount ?? 0), input.anyway)
-    const delivery = await tx.salesDelivery.create({ data: { number: await nextNumber(tx, 'salesDelivery', 'DN'), orderId, driverId, leftOn, address: optional(input.address, 300) ?? order.address, note: optional(input.note, 300), clientRef, createdById: actorId, lines: { create: wanted.map(w => ({ orderLineId: w.id, quantity: w.quantity })) } } })
+    const delivery = await tx.salesDelivery.create({ data: { number: await nextNumber(tx, 'salesDelivery', 'DN'), orderId, driverId, leftOn, address: optional(input.address, 300) ?? order.address, note: optional(input.note, 300), clientRef, createdById: actorId, lines: { create: wanted.map(w => ({ orderLineId: w.id, quantity: w.quantity, serials: w.serials })) } } })
+    await holdSerials(tx, actorId, delivery, wanted.map(w => { const l = order.lines.find(x => x.id === w.id)!; return { productId: l.productId ?? '', variantId: l.variantId, quantity: w.quantity, codes: w.serials, name: l.description, inventoryId: at.get(l.id)?.id ?? '' } }))
     return { delivery, invoice: input.now === true ? await arrive(tx, actorId, customer, delivery.id, leftOn, paid) : null, again: false }
   }, TIMES)
 }
 // What some of an order's lines come to. Each part takes its share, so all the parts add up to the order, to the cent.
-function worthOf(order: { vatIncluded: boolean }, parts: { line: Line; quantity: number }[]) {
-  const lines = parts.map(({ line: l, quantity }, position) => {
+function worthOf(order: { vatIncluded: boolean }, parts: { line: Line; quantity: number; serials?: string[] }[]) {
+  const lines = parts.map(({ line: l, quantity, serials = [] }, position) => {
     const part = (whole: number) => nextShare(whole, l.delivered, quantity, l.quantity)
-    return { position, description: l.description, productId: l.productId, variantId: l.variantId, packName: l.packName, packSize: l.packSize, measure: l.measure, quantity, unitPrice: l.unitPrice, discountBps: l.discountBps, vatBps: l.vatBps, total: part(l.total), vatAmount: part(l.vatAmount) }
+    return { position, description: l.description, productId: l.productId, variantId: l.variantId, packName: l.packName, packSize: l.packSize, measure: l.measure, quantity, unitPrice: l.unitPrice, discountBps: l.discountBps, vatBps: l.vatBps, total: part(l.total), vatAmount: part(l.vatAmount), serials }
   })
   return { lines, ...addLines(lines, order.vatIncluded) }
 }
@@ -235,14 +239,14 @@ function worthOf(order: { vatIncluded: boolean }, parts: { line: Line; quantity:
 async function arrive(tx: Tx, actorId: string | null, customer: { id: string; days: number }, id: string, on: Date, paid: ReturnType<typeof readMoney> | null, driverCash?: number) {
   await openMonth(tx, on)
   const d = await tx.salesDelivery.findUniqueOrThrow({ where: { id }, include: { lines: { include: { orderLine: true }, orderBy: { orderLine: { position: 'asc' } } } } }), order = await fresh(tx, d.orderId)
-  const { lines, total, vat } = worthOf(order, d.lines.map(l => ({ line: l.orderLine, quantity: l.quantity })))
+  const { lines, total, vat } = worthOf(order, d.lines.map(l => ({ line: l.orderLine, quantity: l.quantity, serials: l.serials })))
   if (total < 1) throw userError('deliveries.err.free')
   if (paid && paid.amount > total) throw userError('invoices.err.paid')
   // No longer set aside: the invoice takes them off the shelf now.
   const at = await shelvesOf(tx, order.locationId, d.lines.map(l => l.orderLine)), goods = d.lines.flatMap(({ orderLine: l, quantity }) => (at.has(l.id) ? [{ productId: l.productId!, variantId: l.variantId, measure: l.measure, quantity }] : []))
   await setAside(tx, d.lines.flatMap(l => (at.has(l.orderLineId) ? [{ line: l.orderLineId, shelf: at.get(l.orderLineId)!.id, delta: -Math.min(l.quantity, l.orderLine.reserved) }] : [])))
   for (const l of d.lines) await tx.salesOrderLine.update({ where: { id: l.orderLineId }, data: { delivered: { increment: l.quantity } } })
-  const invoice = await insertInvoice(tx, actorId, customer, { seller: await sellerOf(tx, order.salespersonId, order.salespersonId), currency: order.currency, vatBps: order.vatBps, vatIncluded: order.vatIncluded, total, vat, lines, goods, locationId: order.locationId, issuedOn: on, dueOn: null, lbpRate: await rateNow(tx), reference: order.reference, notes: order.notes, clientRef: `delivery:${id}`, paid })
+  const invoice = await insertInvoice(tx, actorId, customer, { seller: await sellerOf(tx, order.salespersonId, order.salespersonId), currency: order.currency, vatBps: order.vatBps, vatIncluded: order.vatIncluded, total, vat, lines, goods, locationId: order.locationId, issuedOn: on, dueOn: null, lbpRate: await rateNow(tx), reference: order.reference, notes: order.notes, clientRef: `delivery:${id}`, paid }, id)
   await tx.salesDelivery.update({ where: { id }, data: { status: 'DELIVERED', doneAt: new Date(), doneById: actorId, invoiceId: invoice.id, driverCash } })
   if ((await fresh(tx, d.orderId)).lines.every(l => l.delivered >= l.quantity)) await tx.salesOrder.update({ where: { id: d.orderId }, data: { status: 'DONE', endedAt: new Date(), endedById: actorId } })
   return invoice
@@ -278,6 +282,7 @@ export async function deliveryBack(actorId: string | null, id: string, raw: unkn
     const { delivery } = await heldDelivery(tx, id)
     theirs(delivery, driver)
     if (delivery.status !== 'OUT') throw userError('deliveries.err.ended', 409)
+    await freeSerials(tx, id)
     return tx.salesDelivery.update({ where: { id }, data: { status: 'BACK', doneAt: new Date(), doneById: actorId, problem } })
   }, TIMES)
 }

@@ -11,6 +11,8 @@ import { db } from '@/lib/prisma'
 import { GIVE_BACK_METHODS, MAX_LBP, MAX_LINES, MAX_RATE, MIN_RATE, RECEIVE_METHODS, centsOf, lineAmounts, runAccount } from '@/lib/receivables'
 import { TIMES, moveStock, nextNumber, openLocation, readItem, readQuantity, shelves, sizeName, unitKey, type Tx, type Unit } from '@/lib/stock'
 import { creditSale, sellerOf } from '@/lib/salespeople-server'
+import { readSerials } from '@/lib/serials'
+import { backSerials, outWith, takeSerials } from '@/lib/serials-server'
 import { userError } from '@/lib/user-error'
 import { addLines } from '@/lib/vat'
 
@@ -78,7 +80,7 @@ export async function findCustomers(raw: unknown, id = ''): Promise<FoundCustome
     ORDER BY lower(c."name"), c."id" LIMIT 25`
   return rows.map(r => ({ ...r, owed: Number(r.owed) }))
 }
-export type RawLine = { unit: ReturnType<typeof readItem> | null; description: string; quantity: number; unitPrice: number; packName: string | null; packSize: number | null; discountBps: number; vat: boolean }
+export type RawLine = { unit: ReturnType<typeof readItem> | null; description: string; quantity: number; unitPrice: number; packName: string | null; packSize: number | null; discountBps: number; vat: boolean; serials: string[] }
 export function readLines(raw: unknown): RawLine[] {
   if (!Array.isArray(raw) || !raw.length) throw userError('invoices.err.empty')
   if (raw.length > MAX_LINES) throw userError('invoices.err.tooMany', 400, undefined, { max: MAX_LINES })
@@ -86,7 +88,7 @@ export function readLines(raw: unknown): RawLine[] {
     const unit = l?.productId ? readItem(l) : null, description = text(l?.description, 200), pack = (l?.pack ?? null) as { name?: unknown; size?: unknown } | null, off = l?.discountPercent == null || l.discountPercent === '' ? 0 : Number(l.discountPercent), discountBps = Math.round(off * 100)
     if (!unit && !description) throw userError('bills.err.description')
     if (!Number.isFinite(off) || discountBps < 0 || discountBps > 10_000 || Math.abs(discountBps - off * 100) > 1e-6) throw userError('invoices.err.discount')
-    return { unit, description, quantity: readQuantity(l?.quantity, 1, unit?.measure), unitPrice: cents(l?.unitPrice, 0, MAX_CENTS), packName: unit && pack ? String(pack.name ?? '') : null, packSize: unit && pack ? Number(pack.size) : null, discountBps, vat: l?.vat === true }
+    return { unit, description, quantity: readQuantity(l?.quantity, 1, unit?.measure), unitPrice: cents(l?.unitPrice, 0, MAX_CENTS), packName: unit && pack ? String(pack.name ?? '') : null, packSize: unit && pack ? Number(pack.size) : null, discountBps, vat: l?.vat === true, serials: readSerials(l?.serials) }
   })
 }
 export function readMoney(input: Record<string, unknown>) {
@@ -131,15 +133,17 @@ export function withinLimit(customer: { name: string; limit: number }, after: nu
   if (customer.limit && after > customer.limit && anyway !== true) throw userError('invoices.err.limit', 409, 'OVER_LIMIT', { name: customer.name, limit: formatMoney(customer.limit, 'en'), owed: formatMoney(after, 'en') })
 }
 // The invoice itself, the goods it takes and what the customer owes for it. The customer is held already.
-type Made = { currency: string; vatBps: number; vatIncluded: boolean; total: number; vat: number; lines: { position: number; description: string; productId: string | null; variantId: string | null; packName: string | null; packSize: number | null; measure: string; quantity: number; unitPrice: number; discountBps: number; vatBps: number; vatAmount: number; total: number }[]; goods: (Unit & { measure: string; quantity: number })[]; locationId: unknown; issuedOn: Date; dueOn: Date | null; lbpRate: number | null; reference: string | null; notes: string | null; clientRef: string; paid: ReturnType<typeof readMoney> | null; seller: { id: string; commissionBps: number } | null }
-export async function insertInvoice(tx: Tx, actorId: string | null, customer: { id: string; days: number }, x: Made) {
+type Made = { currency: string; vatBps: number; vatIncluded: boolean; total: number; vat: number; lines: { position: number; description: string; productId: string | null; variantId: string | null; packName: string | null; packSize: number | null; measure: string; quantity: number; unitPrice: number; discountBps: number; vatBps: number; vatAmount: number; total: number; serials: string[] }[]; goods: (Unit & { measure: string; quantity: number })[]; locationId: unknown; issuedOn: Date; dueOn: Date | null; lbpRate: number | null; reference: string | null; notes: string | null; clientRef: string; paid: ReturnType<typeof readMoney> | null; seller: { id: string; commissionBps: number } | null; kind?: 'DEBIT_NOTE'; forInvoiceId?: string | null }
+// `deliveryId`: the goods were on their way with it, and their serial numbers were said when they left.
+export async function insertInvoice(tx: Tx, actorId: string | null, customer: { id: string; days: number }, x: Made, deliveryId?: string) {
   const { total, currency, issuedOn, paid } = x, id = crypto.randomUUID(), units = together(x.goods), locationId = units.length ? (await openLocation(tx, x.locationId)).id : null
   if (locationId) {
     const shelf = await shelves(tx, locationId, units)
+    await takeSerials(tx, { ref: invoiceRef(id), kind: 'SOLD', to: 'SOLD', actorId, customerId: customer.id }, x.lines.flatMap(l => (l.productId && shelf.has(unitKey({ ...l, productId: l.productId })) ? [{ productId: l.productId, variantId: l.variantId, quantity: l.quantity, codes: l.serials, name: l.description, inventoryId: shelf.get(unitKey({ ...l, productId: l.productId }))! }] : [])), { every: !deliveryId, deliveryId })
     await moveStock(tx, { type: 'SALE_FULFILLMENT', reason: null, referenceId: invoiceRef(id), actorId, costed: true }, units.map(u => ({ inventoryId: shelf.get(unitKey(u))!, delta: -u.quantity })))
   }
-  const number = await nextNumber(tx, 'customerInvoice', 'INV')
-  const invoice = await tx.customerInvoice.create({ data: { id, number, userId: customer.id, currency, total, vatAmount: x.vat, vatBps: x.vatBps, vatIncluded: x.vatIncluded, lbpRate: x.lbpRate, locationId, issuedOn, dueOn: x.dueOn ?? readDay(addDays(day(issuedOn), customer.days))!, reference: x.reference, notes: x.notes, createdById: actorId, clientRef: x.clientRef, lines: { create: x.lines } } })
+  const number = x.kind ? await nextNumber(tx, 'debitNote', 'DB') : await nextNumber(tx, 'customerInvoice', 'INV')
+  const invoice = await tx.customerInvoice.create({ data: { id, number, kind: x.kind ?? 'INVOICE', forInvoiceId: x.forInvoiceId ?? null, userId: customer.id, currency, total, vatAmount: x.vat, vatBps: x.vatBps, vatIncluded: x.vatIncluded, lbpRate: x.lbpRate, locationId, issuedOn, dueOn: x.dueOn ?? readDay(addDays(day(issuedOn), customer.days))!, reference: x.reference, notes: x.notes, createdById: actorId, clientRef: x.clientRef, lines: { create: x.lines } } })
   await tx.customerAccountEntry.create({ data: { type: 'CHARGE', userId: customer.id, invoiceId: id, amount: total, currency, onDay: issuedOn, actorId, clientRef: `inv:${id}` } })
   await creditSale(tx, x.seller, { invoiceId: id })
   if (paid) await writePayment(tx, actorId, { ...paid, userId: customer.id, invoiceId: id, onDay: issuedOn, currency, clientRef: `invpaid:${id}` })
@@ -148,7 +152,10 @@ export async function insertInvoice(tx: Tx, actorId: string | null, customer: { 
 
 // `total`: what the page showed. If the VAT rate changed meanwhile, the person looks again. `paid`: money taken at once.
 // `anyway`: over the customer's credit limit, on purpose.
+// `kind` DEBIT_NOTE: more to pay with no goods, and why (`notes`); `forInvoiceId`: the invoice it is about, if there is one.
 export async function createInvoice(actorId: string, input: Record<string, unknown>) {
+  const debit = input.kind === 'DEBIT_NOTE'
+  if (debit) reasonOf(input.notes)
   const issuedOn = await pastDay(input.issuedOn), due = readDay(input.dueOn), clientRef = refOf(input.clientRef), raw = readLines(input.lines), rate = input.lbpRate == null ? null : input.lbpRate as number
   if (rate !== null && (!Number.isInteger(rate) || rate < MIN_RATE || rate > MAX_RATE)) throw userError('receive.err.rate')
   if (due && (due < issuedOn || day(due) > addDays(day(issuedOn), 3660))) throw userError('bills.err.due')
@@ -160,14 +167,17 @@ export async function createInvoice(actorId: string, input: Record<string, unkno
     await openMonth(tx, issuedOn)
     const { currency, vatBps, pricesWithVat: vatIncluded } = await tx.companyProfile.findUniqueOrThrow({ where: { id: 1 } })
     const { lines, goods } = await priceLines(tx, raw, vatBps, vatIncluded)
+    if (debit && lines.some(l => l.productId)) throw userError('debits.err.goods')
+    const forInvoice = debit && input.forInvoiceId ? await tx.customerInvoice.findUnique({ where: { id: String(input.forInvoiceId) }, select: { id: true, userId: true, voidedAt: true, credit: { select: { salespersonId: true } } } }) : null
+    if (debit && input.forInvoiceId && (forInvoice?.userId !== customer.id || forInvoice.voidedAt)) throw userError('invoices.err.gone', 404)
     const { total, vat } = addLines(lines, vatIncluded)
     if (total < 1 || total > MAX_AMOUNT) throw userError('bills.err.total')
     if (total !== input.total) throw userError('invoices.err.changed', 409)
     if (paid && paid.amount > total) throw userError('invoices.err.paid')
     const { owed, ahead } = await owedBy(tx, customer.id)
     withinLimit(customer, owed - ahead + total - (paid?.amount ?? 0), input.anyway)
-    const seller = await sellerOf(tx, input.salespersonId, (await tx.customer.findUniqueOrThrow({ where: { id: customer.id }, select: { salespersonId: true } })).salespersonId)
-    const invoice = await insertInvoice(tx, actorId, customer, { seller, currency, vatBps, vatIncluded, total, vat, lines, goods, locationId: input.locationId, issuedOn, dueOn: due, lbpRate: rate, reference: optional(input.reference, 60), notes: optional(input.notes, 500), clientRef, paid })
+    const seller = await sellerOf(tx, input.salespersonId, forInvoice?.credit?.salespersonId ?? (await tx.customer.findUniqueOrThrow({ where: { id: customer.id }, select: { salespersonId: true } })).salespersonId)
+    const invoice = await insertInvoice(tx, actorId, customer, { seller, currency, vatBps, vatIncluded, total, vat, lines: lines.map((l, i) => ({ ...l, serials: raw[i].serials })), goods, locationId: input.locationId, issuedOn, dueOn: due, lbpRate: rate, reference: optional(input.reference, 60), notes: optional(input.notes, 500), clientRef, paid, ...(debit ? { kind: 'DEBIT_NOTE' as const, forInvoiceId: forInvoice?.id } : {}) })
     return { again: false, invoice }
   }, TIMES)
 }
@@ -196,6 +206,8 @@ export async function voidInvoice(actorId: string, id: string, raw: unknown) {
       // Exactly the shelves it took from, whatever the products became since.
       const took = await tx.inventoryMovement.groupBy({ by: ['inventoryId'], where: { referenceId: invoiceRef(id) }, _sum: { quantity: true } })
       await moveStock(tx, { type: 'RETURN', reason: voidReason, referenceId: invoiceRef(id), actorId, costed: true }, took.map(m => ({ inventoryId: m.inventoryId, delta: -m._sum.quantity! })))
+      const from = await tx.inventoryItem.findMany({ where: { id: { in: took.map(m => m.inventoryId) } }, select: { id: true, productId: true, variantId: true } })
+      await backSerials(tx, invoiceRef(id), { ref: invoiceRef(id), kind: 'BACK', actorId, note: voidReason }, from.map(f => ({ productId: f.productId, variantId: f.variantId, onto: f.id, quantity: -took.find(m => m.inventoryId === f.id)!._sum.quantity!, codes: [], name: '' })))
     }
     return invoice
   }, TIMES)
@@ -217,6 +229,7 @@ export async function createCreditNote(actorId: string, invoiceId: string, input
   const reason = reasonOf(input.reason), clientRef = refOf(input.clientRef), payout = input.payout == null ? 0 : cents(input.payout, 0), method = payout ? GIVE_BACK_METHODS.find(m => m === input.method) : null, issuedOn = readDay(await companyToday())!
   if (method === undefined) throw userError('bills.err.method')
   const amount = input.amount == null ? null : cents(input.amount), wanted = new Map((Array.isArray(input.lines) ? input.lines.slice(0, MAX_LINES) as Record<string, unknown>[] : []).map(l => [String(l?.id ?? ''), readQuantity(l?.quantity, 0, 'KG')] as const).filter(([, n]) => n > 0))
+  const codes = new Map((Array.isArray(input.lines) ? input.lines.slice(0, MAX_LINES) as Record<string, unknown>[] : []).map(l => [String(l?.id ?? ''), readSerials(l?.serials)] as const))
   if (amount === null && !wanted.size) throw userError('credits.err.nothing')
   return db.$transaction(async tx => {
     const found = await tx.customerInvoice.findUnique({ where: { id: invoiceId }, select: { userId: true } })
@@ -246,7 +259,8 @@ export async function createCreditNote(actorId: string, invoiceId: string, input
       // Only what this invoice took out can come back, to the shelf it left.
       const took = await tx.$queryRaw<(Unit & { inventoryId: string })[]>`SELECT DISTINCT i."productId", i."variantId", i."id" AS "inventoryId" FROM "InventoryMovement" m JOIN "InventoryItem" i ON i."id" = m."inventoryId" WHERE m."referenceId" = ${invoiceRef(invoiceId)}`, at = new Map(took.map(m => [unitKey(m), m.inventoryId]))
       const back = units.flatMap(u => (at.has(unitKey(u)) ? [{ inventoryId: at.get(unitKey(u))!, delta: u.quantity }] : []))
-      if (back.length) { locationId = invoice.locationId; await moveStock(tx, { type: 'RETURN', reason, referenceId: creditRef(id), actorId, costed: true }, back) }
+      if (back.length) { locationId = invoice.locationId; await moveStock(tx, { type: 'RETURN', reason, referenceId: creditRef(id), actorId, costed: true }, back)
+        await backSerials(tx, invoiceRef(invoiceId), { ref: creditRef(id), kind: 'BACK', actorId, note: reason }, lines.flatMap(l => { const onto = l.productId && at.get(unitKey({ productId: l.productId, variantId: l.variantId })); return onto ? [{ productId: l.productId!, variantId: l.variantId, quantity: l.quantity, codes: codes.get(l.invoiceLineId) ?? [], name: l.description, onto }] : [] })) }
     }
     const number = await nextNumber(tx, 'creditNote', 'CN'), own = { userId: customer.id, currency: invoice.currency, onDay: issuedOn, actorId }
     const note = await tx.creditNote.create({ data: { id, number, invoiceId, userId: customer.id, currency: invoice.currency, total, vatBps: invoice.vatBps, vatAmount, reason, issuedOn, locationId, payoutMethod: method, payoutAmount: payout, createdById: actorId, clientRef, lines: { create: amount === null ? lines : [{ description: reason, quantity: 1, unitPrice: amount, total: amount, vatAmount }] } } })
@@ -308,28 +322,28 @@ export async function saveTerms(actorId: string, customerId: string, input: Reco
 }
 
 // ---- Reading ----
-export type InvoiceRow = { id: string; number: string; customerId: string; customer: string; reference: string | null; issuedOn: Date; dueOn: Date; total: number; paid: number; status: BillStatus }
+export type InvoiceRow = { id: string; kind: string; number: string; customerId: string; customer: string; reference: string | null; issuedOn: Date; dueOn: Date; total: number; paid: number; status: BillStatus }
 const STATUS = Prisma.sql`CASE WHEN i."voidedAt" IS NOT NULL THEN 'VOID' WHEN p.paid >= i."total" THEN 'PAID' WHEN p.paid > 0 THEN 'PART_PAID' ELSE 'OPEN' END`
-export async function invoiceList(input: { q: string; customerId: string; view: BillView; today: string; page: number; size: number }) {
+export async function invoiceList(input: { kind?: 'DEBIT_NOTE'; q: string; customerId: string; view: BillView; today: string; page: number; size: number }) {
   const { q, today, customerId } = input, open = Prisma.sql`AND i."voidedAt" IS NULL AND p.paid < i."total"`
   const only = { open, overdue: Prisma.sql`${open} AND i."dueOn" < ${today}::date`, paid: Prisma.sql`AND i."voidedAt" IS NULL AND p.paid >= i."total"`, void: Prisma.sql`AND i."voidedAt" IS NOT NULL`, all: Prisma.empty }[input.view]
   const from = Prisma.sql`FROM "CustomerInvoice" i JOIN "Customer" c ON c."id" = i."userId" LEFT JOIN ${PAID(customerId)} p ON p."invoiceId" = i."id"
-    WHERE (${customerId} = '' OR i."userId" = ${customerId}) AND (${q} = '' OR strpos(lower(i."number"), lower(${q})) > 0 OR strpos(lower(COALESCE(i."reference", '')), lower(${q})) > 0 OR strpos(lower(c."name"), lower(${q})) > 0) ${only}`
+    WHERE (${input.kind ?? ''} = '' OR i."kind" = ${input.kind ?? ''}) AND (${customerId} = '' OR i."userId" = ${customerId}) AND (${q} = '' OR strpos(lower(i."number"), lower(${q})) > 0 OR strpos(lower(COALESCE(i."reference", '')), lower(${q})) > 0 OR strpos(lower(c."name"), lower(${q})) > 0) ${only}`
   const [{ n }] = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n ${from}`, pages = Math.max(1, Math.ceil(n / input.size)), page = Math.min(pages, Math.max(1, input.page))
   const order = input.view === 'open' || input.view === 'overdue' ? Prisma.sql`i."dueOn", i."number"` : Prisma.sql`i."issuedOn" DESC, i."createdAt" DESC, i."id"`
-  const rows = await db.$queryRaw<(Omit<InvoiceRow, 'paid'> & { paid: bigint | null })[]>`SELECT i."id", i."number", i."userId" AS "customerId", c."name" AS customer, i."reference", i."issuedOn", i."dueOn", i."total", p.paid, ${STATUS} AS status ${from} ORDER BY ${order} LIMIT ${input.size} OFFSET ${(page - 1) * input.size}`
+  const rows = await db.$queryRaw<(Omit<InvoiceRow, 'paid'> & { paid: bigint | null })[]>`SELECT i."id", i."kind", i."number", i."userId" AS "customerId", c."name" AS customer, i."reference", i."issuedOn", i."dueOn", i."total", p.paid, ${STATUS} AS status ${from} ORDER BY ${order} LIMIT ${input.size} OFFSET ${(page - 1) * input.size}`
   return { rows: rows.map(r => ({ ...r, paid: Number(r.paid ?? 0) })), total: n, page, pages }
 }
 export async function invoicePage(id: string) {
   const found = await creditable(id)
   if (!found) return null
-  const { userId, locationId } = found.invoice
+  const { userId, locationId } = found.invoice, [forInvoice, debits, out] = await Promise.all([found.invoice.forInvoiceId ? db.customerInvoice.findUnique({ where: { id: found.invoice.forInvoiceId }, select: { id: true, number: true } }) : null, db.customerInvoice.findMany({ where: { forInvoiceId: id }, orderBy: { createdAt: 'asc' }, select: { id: true, number: true, issuedOn: true, notes: true, total: true, voidedAt: true } }), outWith(invoiceRef(id))])
   const [[state], customer, location, payments, balance] = await Promise.all([
     db.$queryRaw<{ paid: bigint | null; status: BillStatus }[]>`SELECT p.paid, ${STATUS} AS status FROM "CustomerInvoice" i LEFT JOIN ${PAID(userId)} p ON p."invoiceId" = i."id" WHERE i."id" = ${id}`,
     db.customer.findUniqueOrThrow({ where: { id: userId }, include: { addresses: { where: { isDefault: true }, take: 1 } } }), locationId ? db.storeLocation.findUnique({ where: { id: locationId }, select: { name: true } }) : null,
     db.customerAccountEntry.findMany({ where: { invoiceId: id, type: 'PAYMENT' }, orderBy: [{ onDay: 'asc' }, { createdAt: 'asc' }] }), owedBy(db, userId),
   ])
-  return { ...found, customer, location: location?.name ?? null, payments, balance, paid: Number(state.paid ?? 0), status: state.status }
+  return { ...found, forInvoice, debits, out, customer, location: location?.name ?? null, payments, balance, paid: Number(state.paid ?? 0), status: state.status }
 }
 // What is paid of some of one customer's invoices.
 export async function paidOf(customerId: string, ids: string[]) {
@@ -356,9 +370,9 @@ export async function owingList(today: string): Promise<Owing[]> {
 export async function customerStatement(customerId: string, from: Date, to: Date) {
   const [[before], entries] = await Promise.all([
     db.$queryRaw<{ n: bigint }[]>`SELECT COALESCE(sum("amount"), 0)::bigint AS n FROM "CustomerAccountEntry" WHERE "userId" = ${customerId} AND "voidedAt" IS NULL AND "onDay" < ${from}::date`,
-    db.customerAccountEntry.findMany({ where: { userId: customerId, onDay: { gte: from, lte: to } }, include: { invoice: { select: { number: true, reference: true } } } }),
+    db.customerAccountEntry.findMany({ where: { userId: customerId, onDay: { gte: from, lte: to } }, include: { invoice: { select: { number: true, reference: true, kind: true } } } }),
   ])
-  return runAccount(Number(before.n), entries.map(e => ({ id: e.id, type: e.type, day: day(e.onDay), createdAt: e.createdAt, amount: e.amount, number: e.type === 'CHARGE' ? e.invoice?.number ?? e.reference : e.number ?? e.reference, method: e.method, reference: e.type === 'CHARGE' ? e.invoice?.reference ?? null : e.number ? e.reference : null, note: e.note, lbp: e.lbp, rate: e.rate, saleId: e.orderId, invoiceId: e.invoiceId, invoice: e.invoice?.number ?? null, voided: !!e.voidedAt, voidReason: e.voidReason })))
+  return runAccount(Number(before.n), entries.map(e => ({ id: e.id, type: e.type, debit: e.type === 'CHARGE' && e.invoice?.kind === 'DEBIT_NOTE', day: day(e.onDay), createdAt: e.createdAt, amount: e.amount, number: e.type === 'CHARGE' ? e.invoice?.number ?? e.reference : e.number ?? e.reference, method: e.method, reference: e.type === 'CHARGE' ? e.invoice?.reference ?? null : e.number ? e.reference : null, note: e.note, lbp: e.lbp, rate: e.rate, saleId: e.orderId, invoiceId: e.invoiceId, invoice: e.invoice?.number ?? null, voided: !!e.voidedAt, voidReason: e.voidReason })))
 }
 // The day's rate, set for the till; without one, the rate used last, so nobody types it twice a day.
 export async function lastRate(): Promise<number | null> {

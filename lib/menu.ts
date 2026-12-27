@@ -34,6 +34,7 @@ export const MENU: MenuArea[] = [
   ] }] },
   { id: 'invoices', label: 'page.invoices', icon: 'invoices', groups: [{ items: [
     { href: '/admin/invoices', label: 'page.invoices', permission: 'receivables.view', icon: 'invoices', also: ['/admin/credit-notes', '/admin/receipts'] },
+    { href: '/admin/debit-notes', label: 'page.debits', permission: 'receivables.view', icon: 'debits' },
     { href: '/admin/receivables', label: 'page.receivables', permission: 'receivables.view', icon: 'receivables' },
   ] }] },
   { id: 'customers', label: 'page.customers', icon: 'customers', groups: [{ items: [
@@ -53,6 +54,7 @@ export const MENU: MenuArea[] = [
     { href: '/admin/transfers', label: 'page.transfers', permission: 'transfers.view', icon: 'transfers' },
     { href: '/admin/stock-takes', label: 'page.takes', permission: 'inventory.view', icon: 'takes' },
     { href: '/admin/batches', label: 'page.batches', permission: 'inventory.view', icon: 'batches' },
+    { href: '/admin/serials', label: 'page.serials', permission: 'inventory.view', icon: 'serials' },
     { href: '/admin/labels', label: 'page.labels', permission: 'inventory.view', icon: 'labels' },
     { href: '/admin/stock-value', label: 'page.stockValue', permission: 'stockValue.view', icon: 'stockValue' },
     { href: '/admin/locations', label: 'page.locations', permission: 'inventory.view', icon: 'locations' },
@@ -64,6 +66,7 @@ export const MENU: MenuArea[] = [
   ] }] },
   { id: 'bills', label: 'area.bills', icon: 'bills', groups: [{ items: [
     { href: '/admin/bills', label: 'page.bills', permission: 'payables.view', icon: 'bills' },
+    { href: '/admin/supplier-debit-notes', label: 'page.supplierDebits', permission: 'payables.view', icon: 'debits' },
     { href: '/admin/payables', label: 'page.owed', permission: 'payables.view', icon: 'owed' },
   ] }] },
   { id: 'books', label: 'group.books', icon: 'books', groups: [{ items: [
@@ -72,6 +75,7 @@ export const MENU: MenuArea[] = [
   ] }] },
   { id: 'settings', label: 'area.settings', icon: 'settings', groups: [{ items: [
     { href: '/admin/settings', label: 'page.company', permission: 'settings.view', icon: 'company' },
+    { href: '/admin/settings/papers', label: 'page.papers', permission: 'settings.view', icon: 'papers' },
     { href: '/admin/settings/online-payment', label: 'page.onlinePayment', permission: 'receivables.manage', icon: 'cards' },
     { href: '/admin/users', label: 'page.users', permission: 'users.view', icon: 'users' },
     { href: '/admin/activity', label: 'page.activity', permission: 'activity.view', icon: 'activity' },

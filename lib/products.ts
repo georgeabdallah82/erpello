@@ -99,6 +99,7 @@ export async function updateProduct(id: string, p: ProductInput, seen: unknown) 
     const before = await tx.product.findUnique({ where: { id }, include: { variants: true, images: true, packs: true, codes: true } })
     if (!before) throw userError('products.err.gone', 404)
     if (before.updatedAt.toISOString() !== seen) throw userError('products.err.changed', 409)
+    if (before.serials && !p.serials && await tx.serialNumber.count({ where: { productId: id, status: { in: ['ON_SHELF', 'AWAY'] } } })) throw userError('serials.err.inUse', 409)
     // Only codes this save changes are checked, so an old clash never blocks an unrelated edit.
     const had = new Set(codesOf(before))
     await assertCodesFree(tx, codesOf(p).filter(c => !had.has(c)), id)

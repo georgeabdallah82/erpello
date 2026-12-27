@@ -3,9 +3,12 @@ import { companyToday, day, readDay } from '@/lib/batches'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { addLanded, holdLanded, readLanded, removeLanded } from '@/lib/landed-server'
 import { inUnits } from '@/lib/measures'
-import { nextShare } from '@/lib/packs'
+import { formatMoney } from '@/lib/money'
+import { nextShare, share } from '@/lib/packs'
 import { MAX_AMOUNT, MAX_BILL_LINES, PAYMENT_METHODS, REFUND_METHODS, addDays, returnVat, statement, type BillStatus, type BillView, type StatementRow } from '@/lib/payables'
 import { db } from '@/lib/prisma'
+import { readSerials } from '@/lib/serials'
+import { takeSerials } from '@/lib/serials-server'
 import { TIMES, lockShelves, moveStock, nextNumber, readQuantity, shelves, unitKey, type Tx } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
 
@@ -155,6 +158,7 @@ export async function returnGoods(actorId: string, billId: string, input: Record
   if (reason.length < 3) throw userError('bills.err.why')
   if (refundMethod === undefined) throw userError('bills.err.method')
   if (!Array.isArray(input.lines) || input.lines.length > 500) throw userError('error.invalid')
+  const codes = new Map((input.lines as Record<string, unknown>[]).map(l => [String(l?.id ?? ''), readSerials(l?.serials)] as const))
   const wanted = new Map((input.lines as Record<string, unknown>[]).map(l => [String(l?.id ?? ''), readQuantity(l?.quantity, 0, 'KG')] as const).filter(([, n]) => n > 0))
   if (!wanted.size) throw userError('bills.err.nothing')
   return db.$transaction(async tx => {
@@ -175,11 +179,15 @@ export async function returnGoods(actorId: string, billId: string, input: Record
     const value = lines.reduce((n, l) => n + l.total, 0)
     if (!value) throw userError('bills.err.free')
     const vatAmount = returnVat({ billTotal: bill.total, billVat: bill.vatAmount, vatReturned, goods: value }), total = value + vatAmount, id = crypto.randomUUID()
+    // An amount taken off before leaves less for the goods.
+    const rest = leftOf(bill)
+    if (total > rest) throw userError('debits.err.more', 409, undefined, { left: formatMoney(rest, 'en') })
     if (refundAmount > total) throw userError('bills.err.refund')
     const locationId = bill.receiptId ? (await tx.purchaseOrder.findUniqueOrThrow({ where: { id: bill.purchaseOrderId! }, select: { locationId: true } })).locationId! : null
     if (locationId) {
       const units = lines.map(l => ({ productId: l.productId!, variantId: l.variantId, quantity: l.quantity })), shelf = await shelves(tx, locationId, units), at = (u: typeof units[number]) => shelf.get(unitKey(u))!
       await lockShelves(tx, units.map(at))
+      await takeSerials(tx, { ref: returnRef(id), kind: 'SUPPLIER', to: 'OFF', actorId, note: reason }, lines.map(l => ({ productId: l.productId!, variantId: l.variantId, quantity: l.quantity, codes: codes.get(l.billLineId) ?? [], name: l.description, inventoryId: at({ productId: l.productId!, variantId: l.variantId, quantity: 0 }) })), { every: true })
       // Their own lot first. What the lot no longer holds comes from the rest, as for anything that leaves a shelf.
       await tx.$executeRaw`UPDATE "StockBatch" b SET "remaining" = b."remaining" - w.take FROM (
         SELECT b."id", LEAST(b."remaining", u.quantity - COALESCE(sum(b."remaining") OVER (PARTITION BY b."inventoryId" ORDER BY b."receivedOn" DESC, b."id" ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)) AS take
@@ -191,6 +199,27 @@ export async function returnGoods(actorId: string, billId: string, input: Record
     const number = await nextNumber(tx, 'supplierReturn', 'RET'), credit = total - refundAmount
     const payment = credit ? await tx.supplierPayment.create({ data: { number: await nextNumber(tx, 'supplierPayment', 'PAY'), supplierId: supplier.id, billId, amount: credit, currency: bill.currency, method: 'RETURN', paidOn: issuedOn, reference: number, notes: reason, createdById: actorId } }) : null
     return { again: false, goods: await tx.supplierReturn.create({ data: { id, number, billId, supplierId: supplier.id, currency: bill.currency, total, vatAmount, reason, issuedOn, locationId, refundMethod: refundMethod ?? null, refundAmount, paymentId: payment?.id ?? null, createdById: actorId, clientRef, lines: { create: lines } } }) }
+  }, TIMES)
+}
+const leftOf = (bill: { total: number; returns: { total: number }[] }) => bill.total - bill.returns.reduce((n, r) => n + r.total, 0)
+// A debit note: an amount off a bill, with no goods sent back (a wrong price, something missing). `amount` has its part of the bill's VAT inside.
+export async function debitBill(actorId: string, billId: string, input: Record<string, unknown>) {
+  const reason = text(input.reason, 300), clientRef = refOf(input.clientRef), total = cents(input.amount), issuedOn = readDay(await companyToday())!
+  if (reason.length < 3) throw userError('bills.err.why')
+  return db.$transaction(async tx => {
+    const found = await tx.supplierBill.findUnique({ where: { id: billId }, select: { supplierId: true } })
+    if (!found) throw userError('bills.err.gone', 404)
+    const supplier = await holdSupplier(tx, found.supplierId), same = await tx.supplierReturn.findUnique({ where: { clientRef } })
+    if (same) return { note: same, again: true }
+    await openMonth(tx, issuedOn)
+    const { bill, vatReturned } = (await returnable(billId, tx))!, rest = leftOf(bill)
+    if (bill.voidedAt) throw userError('bills.err.voided', 409)
+    if (bill.landedBy) throw userError('landed.err.return', 409)
+    if (total > rest) throw userError('debits.err.more', 409, undefined, { left: formatMoney(rest, 'en') })
+    // The last of a bill takes the last of its VAT.
+    const vatLeft = bill.vatAmount - vatReturned, vatAmount = Math.min(vatLeft, total === rest ? vatLeft : share(bill.vatAmount, total, bill.total))
+    const number = await nextNumber(tx, 'supplierDebit', 'SDN'), payment = await tx.supplierPayment.create({ data: { number: await nextNumber(tx, 'supplierPayment', 'PAY'), supplierId: supplier.id, billId, amount: total, currency: bill.currency, method: 'RETURN', paidOn: issuedOn, reference: number, notes: reason, createdById: actorId } })
+    return { again: false, note: await tx.supplierReturn.create({ data: { number, kind: 'AMOUNT', billId, supplierId: supplier.id, currency: bill.currency, total, vatAmount, reason, issuedOn, paymentId: payment.id, createdById: actorId, clientRef } }) }
   }, TIMES)
 }
 export const returnRef = (id: string) => `supplierreturn:${id}`
@@ -216,7 +245,7 @@ export async function billPage(id: string) {
   const { supplierId } = found.bill
   const [[state], supplier, order, receipt, payments, balance] = await Promise.all([
     db.$queryRaw<{ paid: bigint | null; status: BillStatus }[]>`SELECT p.paid, ${STATUS} AS status FROM "SupplierBill" b LEFT JOIN ${PAID(supplierId)} p ON p."id" = b."id" WHERE b."id" = ${id}`,
-    db.supplier.findUniqueOrThrow({ where: { id: supplierId } }), found.bill.purchaseOrderId ? db.purchaseOrder.findUnique({ where: { id: found.bill.purchaseOrderId }, select: { id: true, number: true, location: { select: { name: true } } } }) : null,
+    db.supplier.findUniqueOrThrow({ where: { id: supplierId } }), found.bill.purchaseOrderId ? db.purchaseOrder.findUnique({ where: { id: found.bill.purchaseOrderId }, select: { id: true, number: true, location: { select: { id: true, name: true } } } }) : null,
     found.bill.receiptId ? db.purchaseReceipt.findUnique({ where: { id: found.bill.receiptId }, select: { number: true } }) : null, db.supplierPayment.findMany({ where: { billId: id }, orderBy: [{ paidOn: 'asc' }, { createdAt: 'asc' }] }), balanceOf(db, supplierId),
   ])
   return { ...found, supplier, order, receipt, payments, balance, paid: Number(state.paid ?? 0), status: state.status }
@@ -245,4 +274,9 @@ export async function supplierStatement(supplierId: string, from: Date, to: Date
     ...payments.map(p => ({ kind: 'PAYMENT' as const, id: p.id, number: p.number, day: day(p.paidOn), createdAt: p.createdAt, amount: p.amount, method: p.method, reference: p.reference, billId: p.billId, voidReason: p.voidReason, voided: !!p.voidedAt })),
   ]
   return statement(Number(before.n), rows)
+}
+// What went back or came off a supplier's bill, newest first.
+export async function supplierDebits(q: string, wanted: number, size = 50) {
+  const has = { contains: q, mode: 'insensitive' as const }, where = q ? { OR: [{ number: has }, { reason: has }, { supplier: { name: has } }, { bill: { number: has } }] } : {}, total = await db.supplierReturn.count({ where }), pages = Math.max(1, Math.ceil(total / size)), page = Math.min(pages, Math.max(1, wanted))
+  return { page, pages, rows: await db.supplierReturn.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * size, take: size, include: { supplier: { select: { name: true } }, bill: { select: { number: true } } } }) }
 }

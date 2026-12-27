@@ -20,7 +20,7 @@ export function lineAmounts(l: { quantity: number; unitPrice: number; pack: Pack
 
 // A customer's statement: every line with what they owed after it. Less than zero: they have paid ahead. A voided line is
 // listed but changes nothing.
-export type AccountRow = { id: string; type: string; day: string; createdAt: Date; amount: number; number: string | null; method: string | null; reference: string | null; note: string | null; lbp: number | null; rate: number | null; saleId: string | null; invoiceId: string | null; invoice: string | null; voided: boolean; voidReason: string | null }
+export type AccountRow = { id: string; type: string; debit?: boolean; day: string; createdAt: Date; amount: number; number: string | null; method: string | null; reference: string | null; note: string | null; lbp: number | null; rate: number | null; saleId: string | null; invoiceId: string | null; invoice: string | null; voided: boolean; voidReason: string | null }
 export function runAccount(opening: number, rows: AccountRow[]) {
   let balance = opening, charged = 0, paid = 0
   const lines = [...rows].sort((a, b) => a.day.localeCompare(b.day) || +a.createdAt - +b.createdAt || a.id.localeCompare(b.id)).map(r => {
