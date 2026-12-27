@@ -46,6 +46,7 @@ model CustomerInvoice {
   creditNotes CreditNote[]
   delivery    SalesDelivery?
 
+  credit SalesCredit?
   @@index([userId, issuedOn])
   @@index([dueOn])
 }

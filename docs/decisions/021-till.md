@@ -16,6 +16,6 @@ Copied from the source's point of sale and changed where said.
 - The sale in progress and those put aside are kept in that browser until the till is closed.
 - It is a module of its own, which needs Stock and Selling.
 
-Discount codes, gift cards and working without internet: 026.
+Discount codes, gift cards and working without internet: 026. Promotions, loyalty points and who made a sale: 027.
 
-Not here yet: promotions, points, salespeople, scale barcodes, serial numbers, a list of items removed before paying, exchanging in one step (make a return, then a sale), exporting till reports, and opening the drawer or printing without the browser's print window.
+Not here yet: scale barcodes, serial numbers, a list of items removed before paying, exchanging in one step (make a return, then a sale), exporting till reports, and opening the drawer or printing without the browser's print window.

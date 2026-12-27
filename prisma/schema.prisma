@@ -92,6 +92,7 @@ model User {
   auditLogs        AuditLog[]
   orderNotes       OrderNote[]
   notifications    Notification[]
+  salesperson Salesperson?
   @@index([staffRoleId])
 }
 
@@ -130,6 +131,7 @@ model Collection {
   products    CollectionProduct[]
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
+  promotions PromotionItem[]
 }
 
 model CollectionProduct {
@@ -200,6 +202,7 @@ model Product {
   supplier           Supplier?            @relation(fields: [vendor], references: [name], onDelete: Restrict)
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
+  promotions PromotionItem[]
   @@index([status])
   @@index([featured])
   @@index([vendor])
@@ -425,6 +428,8 @@ model Order {
   paymentTransactions PaymentTransaction[]
   paymentProofs       PaymentProof[]
   driver              Driver?              @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  credit SalesCredit?
+  points PointEntry?
   @@index([createdAt])
   @@index([driverId])
   @@index([status])
@@ -460,6 +465,12 @@ model OrderItem {
   order      Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product    Product          @relation(fields: [productId], references: [id])
   variant    ProductVariant?  @relation(fields: [variantId], references: [id])
+  // What a promotion took off the line, and its name then. `totalPrice` is after it.
+  promotionId String?
+  promotion Promotion? @relation(fields: [promotionId], references: [id], onDelete: Restrict)
+  promoName String?
+  promoOff Int @default(0)
+  @@index([promotionId])
   @@index([orderId])
 }
 
@@ -862,6 +873,10 @@ model TillPayment {
   amount    Int
   lbp       Int?
   createdAt DateTime       @default(now())
+  // Whose points, for the method POINTS.
+  pointsOfId String?
+  pointsOf Customer? @relation(fields: [pointsOfId], references: [id], onDelete: Restrict)
+  @@index([pointsOfId])
   @@index([shiftId])
   @@index([orderId])
   @@index([returnId])

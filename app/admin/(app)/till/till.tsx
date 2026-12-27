@@ -1,5 +1,5 @@
 'use client'
-import { Banknote, Coins, CreditCard, Delete, Gift, Landmark, Maximize, Menu, NotebookPen, Plus, ReceiptText, Search, ShoppingBasket, UserRound, X } from 'lucide-react'
+import { Banknote, Coins, CreditCard, Delete, Gift, Landmark, Maximize, Menu, NotebookPen, Plus, ReceiptText, Search, ShoppingBasket, Star, UserRound, X } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -10,6 +10,7 @@ import { MoneyInput, NumInput, QtyInput } from '@/components/num-input'
 import { PrintSheet } from '@/components/print-sheet'
 import { Receipt } from '@/components/receipt'
 import { KeptNotes, isDown, useKept } from '@/components/till-kept'
+import { SellerSelect } from '@/components/seller'
 import { useApproval, type Manager } from '@/components/use-approval'
 import { shownCompany } from '@/components/use-send'
 import { cleanCard, cleanCode } from '@/lib/codes'
@@ -17,8 +18,10 @@ import { useI18n } from '@/lib/i18n/client'
 import { per, qty, scaleOf } from '@/lib/measures'
 import { formatMoney } from '@/lib/money'
 import type { Pack } from '@/lib/packs'
+import { clockIn, promote, type Promo } from '@/lib/promotions'
 import { lbpText } from '@/lib/receivables'
 import type { FoundCustomer } from '@/lib/receivables-server'
+import type { Seller } from '@/lib/salespeople-server'
 import { CHANGE, TENDERS, poundsDue, priceSale, settle, type Change, type Off, type Paid, type Settled, type Tender } from '@/lib/till'
 import { keepList, keepPage, keptList, type KeptSale } from '@/lib/till-device'
 import { LATE_METHODS, findKept, lateNumber, type KeptItem, type KeptList } from '@/lib/till-offline'
@@ -28,11 +31,11 @@ import { writeSlip, type Slip, type SlipCompany } from '@/lib/till-slip'
 import { CashButton, PaidButton } from './drawer'
 
 type Line = { key: string; item: TillItem; pack: Pack | null; quantity: number; price: number | null }
-// `n`: the number on its tab. `at`: the line the number keys change.
-type Cart = { ref: string; n: number; at: string; lines: Line[]; customer: FoundCustomer | null; off: Off; code?: { code: string; off: Off } | null }
+// `n`: the number on its tab. `at`: the line the number keys change. `seller`: who makes the sale, once someone chose.
+type Cart = { ref: string; n: number; at: string; lines: Line[]; customer: FoundCustomer | null; off: Off; code?: { code: string; off: Off } | null; seller?: string }
 type Card = { code: string; last4: string; left: number }
-type Done = { id: string | null; card: { last4: string; left: number } | null; number: string; receipt: Slip; change: Settled['change'] }
-type Paying = { paid: Paid; at: Tender; text: string; touched: boolean; change: Change; card: Card | null; balance: { owed: number; ahead: number } | null }
+type Done = { id: string | null; card: { last4: string; left: number } | null; number: string; receipt: Slip; change: Settled['change']; points?: number | null }
+type Paying = { paid: Paid; at: Tender; text: string; touched: boolean; change: Change; card: Card | null; balance: { owed: number; ahead: number; points: number } | null }
 type Mode = 'count' | 'off' | 'price'
 const fresh = (n: number): Cart => ({ ref: crypto.randomUUID(), n, at: '', lines: [], customer: null, off: null })
 const unit = (i: { productId: string; variantId: string | null }) => `${i.productId}:${i.variantId ?? ''}`
@@ -46,7 +49,7 @@ function read(key: string): { sales: Cart[]; on: string } | null {
     return sales.length ? { sales, on: was.on ?? sales[0].ref } : null
   } catch { return null }
 }
-const METHODS: Record<Tender, typeof Banknote> = { CASH: Banknote, CASH_LBP: Coins, CARD: CreditCard, BANK_TRANSFER: Landmark, ACCOUNT: NotebookPen, GIFT_CARD: Gift }
+const METHODS: Record<Tender, typeof Banknote> = { CASH: Banknote, CASH_LBP: Coins, CARD: CreditCard, BANK_TRANSFER: Landmark, ACCOUNT: NotebookPen, GIFT_CARD: Gift, POINTS: Star }
 const EMPTY: Cart = { ref: '', n: 1, at: '', lines: [], customer: null, off: null }
 
 // A photo that can't be loaded, as without internet, leaves the two letters.
@@ -59,8 +62,9 @@ function Keys({ onKey, dot, side }: { onKey: (k: Key) => void; dot: boolean; sid
   return <div className="pad" role="group" aria-label={t('till.keys')}>{[0, 3, 6].map((from, i) => <div key={from}>{PAD_KEYS.slice(from, from + 3).map(key)}{side[i]}</div>)}<div>{key('.')}{key('0')}{key('back')}{side[3]}</div></div>
 }
 
-// `rules.off`: the most this cashier may take off without a manager, in %.
-export function Till({ shift, cashier, company, rate, rules, managers, start, categories, canSetUp }: { shift: { id: string; number: string; register: string; location: string }; cashier: { id: string; name: string }; company: SlipCompany; rate: number | null; rules: { step: number; vatBps: number; included: boolean; off: number; codes: boolean; giftCards: boolean }; managers: Manager[]; start: TillItem[]; categories: { id: string; name: string }[]; canSetUp: boolean }) {
+// `rules.off`: the most this cashier may take off without a manager, in %. `rules.points`: the fewest points that can be used at once, if the
+// company has points.
+export function Till({ shift, cashier, company, rate, rules, managers, start, categories, promos, people, canSetUp }: { shift: { id: string; number: string; register: string; location: string }; cashier: { id: string; name: string }; company: SlipCompany; rate: number | null; rules: { step: number; vatBps: number; included: boolean; off: number; codes: boolean; giftCards: boolean; points: number | null }; managers: Manager[]; start: TillItem[]; categories: { id: string; name: string }[]; promos: Promo[]; people: Seller[]; canSetUp: boolean }) {
   const { t, locale } = useI18n(), router = useRouter(), { send, busy, approval } = useApproval(managers), money = (n: number) => formatMoney(n, locale), store = `erpello-till-${shift.id}`
   const [sales, setSales] = useState<Cart[]>([EMPTY]), [on, setOn] = useState(''), [ready, setReady] = useState(false), [text, setText] = useState(''), [items, setItems] = useState(start), [category, setCategory] = useState(''), [none, setNone] = useState(false), [error, setError] = useState('')
   const [editing, setEditing] = useState<Line | null>(null), [offer, setOffer] = useState<{ percent: number | null; amount: number | null; code: string } | null>(null), [scan, setScan] = useState<string | null>(null), [who, setWho] = useState(false), [paying, setPaying] = useState<Paying | null>(null), [done, setDone] = useState<Done | null>(null)
@@ -71,7 +75,7 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
   const setCart = (next: (c: Cart) => Cart) => setSales(all => all.map(c => (c.ref === cart.ref ? next(c) : c)))
   useEffect(() => { const was = read(store); for (const k of Object.keys(localStorage)) if (k.startsWith('erpello-till-') && k !== store) localStorage.removeItem(k); const all = was?.sales ?? [fresh(1)]; setSales(all); setOn(was?.on ?? all[0].ref); setReady(true); return () => clearTimeout(timer.current) }, [store])
   // What the till needs without internet: its page whenever that changed, and everything on sale, every quarter of an hour.
-  const page = JSON.stringify([shift, rate, rules, company, managers, categories])
+  const page = JSON.stringify([shift, rate, rules, company, managers, categories, promos, people])
   useEffect(() => { void keepPage() }, [page])
   useEffect(() => {
     let over = false; const have = (l: KeptList | null) => { if (l && !over) { list.current = l; setListed(l.at) } }
@@ -85,7 +89,12 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
   useEffect(() => { if (ready) localStorage.setItem(store, JSON.stringify({ sales, on })) }, [ready, store, sales, on])
   useEffect(() => { const out = (e: MouseEvent) => { if (!more.current?.contains(e.target as Node)) setMenu(false) }; document.addEventListener('mousedown', out); return () => document.removeEventListener('mousedown', out) }, [])
 
-  const sums = useMemo(() => priceSale(cart.lines.map(l => ({ quantity: l.quantity, unitPrice: l.price ?? listed(l), listPrice: listed(l), pack: l.pack, measure: l.item.measure, vatBps: l.item.taxable ? rules.vatBps : 0 })), cart.code?.off ?? cart.off, rules.included), [cart, rules])
+  // Promotions begin and end by themselves, so the time is looked at again and again.
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => { const again = setInterval(() => setNow(new Date()), 15_000); return () => clearInterval(again) }, [])
+  const cuts = useMemo(() => promote(cart.lines.map(l => ({ productId: l.item.productId, categories: l.item.categories ?? [], quantity: l.quantity, unitPrice: l.price ?? listed(l), pack: l.pack, measure: l.item.measure, lowered: l.price !== null })), promos, clockIn(company.timeZone, now)), [cart, promos, now, company.timeZone])
+  const usual = cart.customer?.salespersonId, seller = cart.seller ?? (people.some(p => p.id === usual) ? usual! : people.find(p => p.userId === cashier.id)?.id ?? '')
+  const sums = useMemo(() => priceSale(cart.lines.map((l, i) => ({ cut: cuts[i]?.cut,  quantity: l.quantity, unitPrice: l.price ?? listed(l), listPrice: listed(l), pack: l.pack, measure: l.item.measure, vatBps: l.item.taxable ? rules.vatBps : 0 })), cart.code?.off ?? cart.off, rules.included), [cart, cuts, rules])
   const get = async (query: URLSearchParams): Promise<TillItem[] | null> => {
     try { const res = await fetch(`/api/admin/till/items?${query}`, { headers: shownCompany() }), data = await res.json(); if (res.ok) return data.items; if (isDown(res.status)) return setDown(true), offline(query); if (data.code === 'NO_SHIFT') router.refresh(); setError(data.error || t('error.generic')) } catch { setDown(true); return offline(query) }
     return null
@@ -147,21 +156,21 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
   if (paying) try { plan = settle(sums.total, paying.paid, { rate, step: rules.step, change: paying.change }) } catch { trouble = t('till.err.over') }
   const sell = async (e: React.FormEvent) => {
     e.preventDefault(); if (!paying || !plan || plan.left) return
-    const byCard = paying.paid.GIFT_CARD ? paying.card : null, body = { clientRef: cart.ref, customerId: cart.customer?.id ?? null, ...(cart.code ? { coupon: cart.code.code } : { discount: cart.off }), ...(byCard ? { giftCard: byCard.code } : {}), total: sums.total, rate, paid: paying.paid, change: paying.change, lines: cart.lines.map(l => ({ productId: l.item.productId, variantId: l.item.variantId, measure: l.item.measure, pack: l.pack, quantity: l.quantity, unitPrice: l.price ?? listed(l), lowered: l.price !== null })) }
+    const byCard = paying.paid.GIFT_CARD ? paying.card : null, body = { clientRef: cart.ref, customerId: cart.customer?.id ?? null, salespersonId: seller || null, ...(cart.code ? { coupon: cart.code.code } : { discount: cart.off }), ...(byCard ? { giftCard: byCard.code } : {}), total: sums.total, rate, paid: paying.paid, change: paying.change, lines: cart.lines.map((l, i) => ({ productId: l.item.productId, variantId: l.item.variantId, measure: l.item.measure, pack: l.pack, quantity: l.quantity, unitPrice: l.price ?? listed(l), lowered: l.price !== null, promo: cuts[i] })) }
     if (down) return keep(body, plan)
     const res = await send('/api/admin/till/sales', 'POST', body)
     // Nobody knows whether it arrived. For cash it is kept and sent again: the same sale is never recorded twice.
     if (isDown(res.status)) { setDown(true); return whyNot() ? setError(res.status ? res.error ?? '' : t('error.network')) : keep(body, plan) }
     if (res.ok) { setPaying(null); setDone({ ...res.data, change: plan.change, card: byCard && { last4: byCard.last4, left: byCard.left - paying.paid.GIFT_CARD! } }); drop(); setShowSale(false); return router.refresh() }
     setError(res.error ?? '')
-    if (res.code === 'CHANGED') { setPaying(null); void reprice(cart).then(() => setError(res.error ?? '')); router.refresh() }
+    if (res.code === 'CHANGED') { setPaying(null); setNow(new Date()); void reprice(cart).then(() => setError(res.error ?? '')); router.refresh() }
     if (res.code === 'NO_SHIFT') router.refresh()
   }
   // Why this sale can't be made without internet, if it can't.
   const whyNot = () => cart.customer ? t('till.offline.who') : cart.code ? t('till.offline.code') : sums.given > 0 && sums.given * 100 > sums.list * rules.off ? t('till.offline.discount') : TENDERS.some(m => paying?.paid[m] && !LATE_METHODS.some(k => k === m)) ? t('till.offline.cash') : ''
   const keep = (body: Record<string, unknown>, plan: Settled) => {
     const why = whyNot(); if (why) return setError(why)
-    const at = new Date(), number = lateNumber(cart.ref), named = cart.lines.map((l, i) => ({ name: l.item.size ? `${l.item.name} (${l.item.size})` : l.item.name, quantity: l.quantity, measure: l.item.measure, packName: l.pack?.name ?? null, packSize: l.pack?.size ?? null, unitPrice: l.price ?? listed(l), totalPrice: sums.lines[i].total, discount: sums.lines[i].discount }))
+    const at = new Date(), number = lateNumber(cart.ref), named = cart.lines.map((l, i) => ({ name: l.item.size ? `${l.item.name} (${l.item.size})` : l.item.name, quantity: l.quantity, measure: l.item.measure, packName: l.pack?.name ?? null, packSize: l.pack?.size ?? null, unitPrice: l.price ?? listed(l), totalPrice: sums.lines[i].total, discount: sums.lines[i].discount, promoName: cuts[i]?.name, promoOff: cuts[i]?.cut }))
     const receipt = writeSlip({ t, locale }, { ...company, logoFile: null }, { number, at, facts: [[t('till.cashier'), cashier.name], [t('till.register'), shift.register]], lines: named, discount: sums.discount, code: null, total: sums.total, vat: sums.vat, vatBps: rules.vatBps, rate, paid: plan.rows, note: t('till.kept.slip') })
     const sale: KeptSale = { ref: cart.ref, cashierId: cashier.id, shiftId: shift.id, madeAt: at.toISOString(), total: sums.total, lines: named.map(({ name, quantity }) => ({ name, quantity })), slip: receipt, body: { ...body, offline: { madeAt: at.toISOString(), shiftId: shift.id, vatBps: rules.vatBps, included: rules.included, step: rules.step } } }
     if (!kept.keep(sale)) return setError(t('till.offline.full'))
@@ -187,17 +196,17 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
   const pay = (next: Partial<Paying>) => { setError(''); setPaying(p => p && { ...p, ...next }) }
   const amountIn = (m: Tender, cents: number) => (m === 'CASH_LBP' ? poundsDue(cents, rate!, rules.step) : cents)
   // A way to pay takes all of it; once an amount was typed, what is still to pay.
-  const payBy = (m: Tender) => { if (m === 'GIFT_CARD' && paying!.paid.GIFT_CARD == null) { setError(''); return setScan('') } const p = paying!; if (p.touched && p.paid[m] != null) return pay({ at: m, text: '' }); const rest = p.touched && plan?.left; pay(rest ? { at: m, text: '', paid: { ...p.paid, [m]: amountIn(m, rest) } } : { at: m, text: '', touched: false, paid: { [m]: amountIn(m, sums.total) } }) }
+  const payBy = (m: Tender) => { if (m === 'GIFT_CARD' && paying!.paid.GIFT_CARD == null) { setError(''); return setScan('') } const p = paying!; if (m === 'POINTS' && p.paid.POINTS == null) return pay({ at: m, text: '', touched: true, paid: { ...(p.touched ? p.paid : {}), POINTS: Math.min(p.balance!.points, p.touched && plan?.left ? plan.left : sums.total) } }); if (p.touched && p.paid[m] != null) return pay({ at: m, text: '' }); const rest = p.touched && plan?.left; pay(rest ? { at: m, text: '', paid: { ...p.paid, [m]: amountIn(m, rest) } } : { at: m, text: '', touched: false, paid: { [m]: amountIn(m, sums.total) } }) }
   const type = (k: Key) => { const p = paying!, text = pressKey(p.text, k, p.at === 'CASH_LBP' ? 0 : 2); pay({ text, touched: true, paid: { ...p.paid, [p.at]: p.at === 'CASH_LBP' ? Number(text || 0) : centsTyped(text) } }) }
   const hand = (n: number) => { const p = paying!; pay({ text: '', touched: true, paid: { ...p.paid, [p.at]: (p.touched ? p.paid[p.at] ?? 0 : 0) + n } }) }
   const unpay = (m: Tender) => { const paid = { ...paying!.paid }; delete paid[m]; pay({ paid, touched: true, text: '', at: TENDERS.find(x => paid[x] != null) ?? 'CASH' }) }
 
   const label = (i: TillItem) => <><bdi>{i.name}</bdi>{i.size && <> · <bdi>{i.size}</bdi></>}</>, name = (c: Cart) => (c.customer ? <bdi>{c.customer.name}</bdi> : t('till.saleN', { n: c.n })), colour = (id: string | null) => { const i = categories.findIndex(c => c.id === id); return i < 0 ? 'none' : String(i % 7) }
   const inSale = (i: TillItem) => cart.lines.filter(l => unit(l.item) === unit(i)).reduce((n, l) => n + l.quantity, 0)
-  const ways = TENDERS.filter(m => (m !== 'CASH_LBP' || rate) && (m !== 'ACCOUNT' || cart.customer) && (m !== 'GIFT_CARD' || rules.giftCards) && (!down || LATE_METHODS.some(k => k === m))), changeText = (c: { usd: number; lbp: number }) => [...(c.usd ? [money(c.usd)] : []), ...(c.lbp ? [lbpText(c.lbp)] : [])].join(' + ') || money(0)
+  const ways = TENDERS.filter(m => (m !== 'CASH_LBP' || rate) && (m !== 'ACCOUNT' || cart.customer) && (m !== 'GIFT_CARD' || rules.giftCards) && (m !== 'POINTS' || (rules.points && (paying?.balance?.points ?? 0) >= rules.points)) && (!down || LATE_METHODS.some(k => k === m))), changeText = (c: { usd: number; lbp: number }) => [...(c.usd ? [money(c.usd)] : []), ...(c.lbp ? [lbpText(c.lbp)] : [])].join(' + ') || money(0)
   const bad = error && <p className="note note-bad" role="alert">{error}</p>, mode = (m: Mode, text: string) => <button type="button" key={m} className="fn" aria-pressed={pad.mode === m} onClick={() => setPad({ mode: m, text: '' })}>{text}</button>
   const lines = (small?: boolean) => <ul className="till-lines">{cart.lines.map((l, i) => { const at = sums.lines[i], chosen = !small && l.key === line?.key; return <li key={l.key} data-on={chosen ? '' : undefined}>
-    <button type="button" className="till-line" disabled={small} aria-pressed={small ? undefined : chosen} onClick={() => { setCart(c => ({ ...c, at: l.key })); setPad({ mode: 'count', text: '' }) }}><strong>{label(l.item)}</strong><strong>{money(at.total + at.discount)}</strong><small>{l.pack ? <>{l.quantity / l.pack.size} <bdi>{l.pack.name}</bdi></> : qty(t, l.quantity, l.item.measure)}{' \u00d7 '}{money(l.price ?? listed(l))}{!l.pack && <> {per(t, l.item.measure)}</>}{l.price !== null && <> · {t('till.was', { price: money(listed(l)) })}</>}</small></button>
+    <button type="button" className="till-line" disabled={small} aria-pressed={small ? undefined : chosen} onClick={() => { setCart(c => ({ ...c, at: l.key })); setPad({ mode: 'count', text: '' }) }}><strong>{label(l.item)}</strong><strong>{money(at.total + at.discount)}</strong><small>{l.pack ? <>{l.quantity / l.pack.size} <bdi>{l.pack.name}</bdi></> : qty(t, l.quantity, l.item.measure)}{' \u00d7 '}{money(l.price ?? listed(l))}{!l.pack && <> {per(t, l.item.measure)}</>}{l.price !== null && <> · {t('till.was', { price: money(listed(l)) })}</>}</small>{cuts[i] && <small className="promo"><bdi>{cuts[i].name}</bdi>{' '}<span className="ltr">{money(-cuts[i].cut)}</span></small>}</button>
     {chosen && <div className="till-count"><button type="button" aria-label={`${t('till.less')}: ${l.item.name}`} onClick={() => { setPad({ ...pad, text: '' }); change(l.key, { quantity: Math.max(0, l.quantity - step(l)) }) }}>{'\u2212'}</button><button type="button" aria-label={`${t('till.more')}: ${l.item.name}`} onClick={() => { setPad({ ...pad, text: '' }); change(l.key, { quantity: l.quantity + step(l) }) }}>{'+'}</button><button type="button" className="text" aria-label={`${t('common.edit')}: ${l.item.name}`} onClick={() => setEditing(l)}>{t('common.edit')}</button></div>}</li> })}</ul>
 
   return <div className="till-app">
@@ -213,7 +222,7 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
     <KeptNotes kept={kept} managers={managers} at={listAt} timeZone={company.timeZone} />
 
     {paying ? <form className="till-paying" onSubmit={sell}>
-      <section><h2>{t('till.pick')}</h2><div className="till-ways">{ways.map(m => { const I = METHODS[m]; return <button key={m} type="button" aria-pressed={paying.at === m && paying.paid[m] != null} onClick={() => payBy(m)}><I size={24} aria-hidden="true" /><span>{t(`till.method.${m}`)}{m === 'ACCOUNT' && paying.balance && <small>{paying.balance.ahead ? t('receivables.ahead', { amount: money(paying.balance.ahead) }) : t('receivables.owes', { amount: money(paying.balance.owed) })}</small>}{m === 'GIFT_CARD' && paying.card && paying.paid.GIFT_CARD != null && <small>{t('gifts.has', { last4: paying.card.last4, amount: money(paying.card.left) })}</small>}</span></button> })}</div></section>
+      <section><h2>{t('till.pick')}</h2><div className="till-ways">{ways.map(m => { const I = METHODS[m]; return <button key={m} type="button" aria-pressed={paying.at === m && paying.paid[m] != null} onClick={() => payBy(m)}><I size={24} aria-hidden="true" /><span>{t(`till.method.${m}`)}{m === 'ACCOUNT' && paying.balance && <small>{paying.balance.ahead ? t('receivables.ahead', { amount: money(paying.balance.ahead) }) : t('receivables.owes', { amount: money(paying.balance.owed) })}</small>}{m === 'POINTS' && <small>{t('points.has', { points: paying.balance!.points.toLocaleString('en-US'), amount: money(paying.balance!.points) })}</small>}{m === 'GIFT_CARD' && paying.card && paying.paid.GIFT_CARD != null && <small>{t('gifts.has', { last4: paying.card.last4, amount: money(paying.card.left) })}</small>}</span></button> })}</div></section>
       <section><p className="till-due"><span>{t('till.due')}</span><strong>{money(sums.total)}</strong>{rate && <span className="ltr">{lbpText(poundsDue(sums.total, rate, rules.step))}</span>}</p>
         <ul className="till-paid">{ways.filter(m => paying.paid[m] != null).map(m => { const I = METHODS[m], own = { id: `pay-${m}`, 'aria-label': t(`till.method.${m}`), onFocus: () => pay({ at: m, text: '' }) }; return <li key={m} data-on={m === paying.at ? '' : undefined}><I size={22} aria-hidden="true" /><span>{t(`till.method.${m}`)}</span>{m === 'CASH_LBP' ? <NumInput {...own} value={paying.paid[m]} onValue={n => pay({ touched: true, at: m, text: '', paid: { ...paying.paid, [m]: n ?? 0 } })} /> : <MoneyInput {...own} cents={paying.paid[m]} onCents={n => pay({ touched: true, at: m, text: '', paid: { ...paying.paid, [m]: n ?? 0 } })} />}<button type="button" aria-label={`${t('till.remove')}: ${t(`till.method.${m}`)}`} onClick={() => unpay(m)}><X size={18} aria-hidden="true" /></button></li> })}</ul>
         <p role="status" className="till-left" data-state={trouble || plan?.left ? 'left' : plan?.change ? 'change' : 'exact'}>{trouble || (plan?.left ? t('till.left', { amount: money(plan.left) }) : plan?.change ? <><span>{t('till.change')}</span><strong>{changeText(plan.change)}</strong></> : t('till.exact'))}</p>
@@ -227,6 +236,7 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
       <section className="till-shelf">{!paying && bad}{none ? <p role="status">{t('stock.find.none')}</p> : <ul className="till-items" aria-label={t('till.items')}>{items.map(i => { const count = inSale(i); return <li key={unit(i) + (i.pack?.name ?? '')}><button type="button" data-on={count ? '' : undefined} data-out={i.tracked && i.free <= 0 ? '' : undefined} onClick={() => add(i)}><span className="pic" data-colour={colour(i.category)} aria-hidden="true"><Photo key={String(down)} file={i.photo} letters={[...i.name.trim()].slice(0, 2).join('')} /></span>{count > 0 && <b className="ltr">{qty(t, count, i.measure)}</b>}<strong>{label(i)}{i.pack && <> · <bdi>{i.pack.name}</bdi></>}</strong><span className="foot"><strong>{money(i.prices.find(p => p.size === (i.pack ? i.packs.find(k => k.name === i.pack!.name)?.size : null))?.price ?? 0)}</strong>{i.tracked && <small>{i.free > 0 ? t('till.stock', { n: qty(t, i.free, i.measure) }) : t('till.stock.none')}</small>}</span></button></li> })}</ul>}</section>
       <section className="till-cart" aria-label={t('till.sale')}>
         <div className="till-who"><span aria-hidden="true"><UserRound size={20} /></span><div>{cart.customer ? <><strong><bdi>{cart.customer.name}</bdi></strong><small>{cart.customer.owed > 0 ? t('receivables.owes', { amount: money(cart.customer.owed) }) : <span className="ltr">{cart.customer.code}</span>}</small></> : <strong>{t('till.walkIn')}</strong>}</div><button type="button" className="btn btn-small" onClick={() => setWho(true)}>{t(cart.customer ? 'till.changeCustomer' : 'till.addCustomer')}</button></div>
+        {people.length > 0 && <div className="till-seller"><label htmlFor="till-seller">{t('people.one')}</label><SellerSelect id="till-seller" people={people} value={seller} onPick={seller => setCart(c => ({ ...c, seller }))} /></div>}
         {cart.lines.length ? lines() : <div className="till-empty"><ShoppingBasket size={36} aria-hidden="true" /><p>{t('till.empty')}</p></div>}
         <dl className="totals">{(sums.discount > 0 || (sums.vat > 0 && !rules.included)) && <div><dt>{t('till.subtotal')}</dt><dd>{money(sums.subtotal)}</dd></div>}{sums.discount > 0 && <div><dt>{cart.code ? t('coupons.inSale', { code: cart.code.code }) : t('till.discount')}</dt><dd>{money(-sums.discount)}</dd></div>}{cart.code && !sums.discount && sums.subtotal > 0 && <div><dt>{t('coupons.needs', { code: cart.code.code, amount: money(cart.code.off?.min ?? 0) })}</dt><dd>{money(0)}</dd></div>}{sums.vat > 0 && <div><dt>{t(rules.included ? 'till.vatInside' : 'invoices.vat', { percent: rules.vatBps / 100 })}</dt><dd>{money(sums.vat)}</dd></div>}{rate && sums.total > 0 && <div><dt>{t('invoices.inPounds')}</dt><dd className="ltr">{lbpText(poundsDue(sums.total, rate, rules.step))}</dd></div>}</dl>
         <div className="till-acts"><button type="button" disabled={!cart.lines.length} onClick={() => { setError(''); setOffer({ percent: cart.off?.percent ?? null, amount: cart.off?.amount ?? null, code: cart.code?.code ?? '' }) }}>{t('till.discount')}</button><Link href="/admin/till/sales"><ReceiptText size={16} aria-hidden="true" />{t('till.return')}</Link><button type="button" disabled={!cart.lines.length} onClick={another}>{t('till.hold')}</button><button type="button" disabled={!cart.lines.length && !cart.customer && sales.length < 2} onClick={drop}>{t('till.clear')}</button></div>
@@ -247,7 +257,7 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
       <div className="row"><button className="btn btn-main">{t('common.save')}</button><button type="button" className="btn" onClick={() => { setError(''); setOffer(null) }}>{t('common.cancel')}</button></div></form></Dialog>}
     {scan !== null && <Dialog title={t('till.method.GIFT_CARD')} onClose={() => { setError(''); setScan(null) }}><form className="stack" onSubmit={e => { e.preventDefault(); void tryCard(scan) }}><div className="field"><label htmlFor="gift-scan">{t('gifts.code')}</label><input id="gift-scan" dir="ltr" autoComplete="off" autoFocus required maxLength={60} value={scan} onChange={e => setScan(e.target.value)} /></div>{bad}
       <div className="row"><button className="btn btn-main">{t('gifts.check')}</button><button type="button" className="btn" onClick={() => { setError(''); setScan(null) }}>{t('common.cancel')}</button></div></form></Dialog>}
-    {done && <Dialog title={done.id ? t('till.done', { number: done.number }) : t('till.kept')} onClose={() => setDone(null)}>{done.change && <p className="till-left" data-state="change"><span>{t('till.change')}</span><strong>{changeText(done.change)}</strong></p>}{!done.id && <p><strong className="ltr">{done.number}</strong> {t('till.kept.hint')}</p>}{done.card && <p>{t('gifts.has', { last4: done.card.last4, amount: money(done.card.left) })}</p>}
+    {done && <Dialog title={done.id ? t('till.done', { number: done.number }) : t('till.kept')} onClose={() => setDone(null)}>{done.change && <p className="till-left" data-state="change"><span>{t('till.change')}</span><strong>{changeText(done.change)}</strong></p>}{!done.id && <p><strong className="ltr">{done.number}</strong> {t('till.kept.hint')}</p>}{done.card && <p>{t('gifts.has', { last4: done.card.last4, amount: money(done.card.left) })}</p>}{!!done.points && <p>{t('points.now', { points: done.points.toLocaleString('en-US'), amount: money(done.points) })}</p>}
       <div className="till-after"><button type="button" className="btn btn-main" autoFocus onClick={() => { setDone(null); setTimeout(() => box.current?.focus()) }}>{t('till.next')}</button><PrintSheet label={t('till.print')}><Receipt slip={done.receipt} /></PrintSheet>{done.id && <Link className="btn" href={`/admin/till/sales/${done.id}`}>{t('till.see')}</Link>}</div></Dialog>}
     {approval}
   </div>

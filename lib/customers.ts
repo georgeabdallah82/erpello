@@ -9,12 +9,13 @@ import { db } from '@/lib/prisma'
 import { fold } from '@/lib/product-sheet'
 import { TIMES, nextNumber, type Tx } from '@/lib/stock'
 import type { Table } from '@/lib/table-file'
+import { sellerOf } from '@/lib/salespeople-server'
 import { userError } from '@/lib/user-error'
 import { buildXlsx, type Cell } from '@/lib/xlsx'
 
 // Who the company sells to (docs/decisions/019-customers.md).
 export const MAX_GROUPS = 20, MAX_ADDRESSES = 50, MAX_CUSTOMERS = 5000
-type Input = { code: string | null; name: string; contact: string | null; phone: string | null; phoneKey: string | null; email: string | null; vatNumber: string | null; language: Locale; notes: string | null; active: boolean; priceListId: string | null; groups: string[] }
+type Input = { code: string | null; name: string; contact: string | null; phone: string | null; phoneKey: string | null; email: string | null; vatNumber: string | null; language: Locale; notes: string | null; active: boolean; priceListId: string | null; salespersonId: string | null; groups: string[] }
 const words = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max).trim() || null
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 function readGroups(raw: unknown): string[] {
@@ -27,7 +28,7 @@ export function readCustomer(raw: unknown, country: string): Input {
   if (!name) throw userError('customers.err.name')
   if (email && !EMAIL.test(email)) throw userError('suppliers.err.email')
   if (groups.length > MAX_GROUPS) throw userError('customers.err.groups', 400, undefined, { max: MAX_GROUPS })
-  return { code: words(x.code, 30), name, contact: words(x.contact, 120), phone, phoneKey: internationalPhone(phone, country) || null, email, vatNumber: words(x.vatNumber, 60), language: isLocale(x.language) ? x.language : 'en', notes: String(x.notes ?? '').trim().slice(0, 1000) || null, active: x.active !== false, priceListId: String(x.priceListId ?? '') || null, groups }
+  return { code: words(x.code, 30), name, contact: words(x.contact, 120), phone, phoneKey: internationalPhone(phone, country) || null, email, vatNumber: words(x.vatNumber, 60), language: isLocale(x.language) ? x.language : 'en', notes: String(x.notes ?? '').trim().slice(0, 1000) || null, active: x.active !== false, priceListId: String(x.priceListId ?? '') || null, salespersonId: String(x.salespersonId ?? '') || null, groups }
 }
 export const companyCountry = async () => (await getCompanyProfile()).country
 
@@ -68,6 +69,7 @@ function allowed(may: May, input: Input, before: { priceListId: string | null; g
 }
 export const createCustomer = (input: Input, may: May, anyway = false) => db.$transaction(async tx => {
   allowed(may, input, { priceListId: null, groups: [] })
+  await sellerOf(tx, input.salespersonId)
   if (!anyway) await sameAs(tx, input, '')
   const { groups, ...data } = input, customer = await tx.customer.create({ data: { ...data, code: input.code ?? await freeCode(tx) } })
   await putInGroups(tx, customer.id, groups)
@@ -76,11 +78,12 @@ export const createCustomer = (input: Input, may: May, anyway = false) => db.$tr
 export const updateCustomer = (id: string, input: Input, may: May, anyway = false) => db.$transaction(async tx => {
   const { groups: had, ...before } = await held(tx, id), was = had.map(g => g.tag.value)
   allowed(may, input, { priceListId: before.priceListId, groups: was })
+  await sellerOf(tx, input.salespersonId, before.salespersonId)
   // Asked only when the phone or email is a new one.
   if (!anyway && (input.phoneKey !== before.phoneKey || input.email?.toLowerCase() !== before.email?.toLowerCase())) await sameAs(tx, { ...input, phoneKey: input.phoneKey === before.phoneKey ? null : input.phoneKey, email: input.email?.toLowerCase() === before.email?.toLowerCase() ? null : input.email }, id)
   const { groups, ...data } = input, now = await tx.customer.update({ where: { id }, data: { ...data, code: input.code ?? before.code } })
   if (!sameGroups(groups, was)) await putInGroups(tx, id, groups)
-  const changed = (['code', 'name', 'contact', 'phone', 'email', 'vatNumber', 'language', 'notes', 'active', 'priceListId'] as const).filter(k => before[k] !== now[k])
+  const changed = (['code', 'name', 'contact', 'phone', 'email', 'vatNumber', 'language', 'notes', 'active', 'priceListId', 'salespersonId'] as const).filter(k => before[k] !== now[k])
   return { customer: now, changed: [...changed, ...(sameGroups(groups, was) ? [] : ['groups'])] }
 }, TIMES).catch(e => refuse(e, input.code))
 // Only one with no history: the database holds on to any other, and it can be turned off.
@@ -123,7 +126,7 @@ function matching({ q, groupId, off }: Filter) {
   const digits = digitsOf(q), has = { contains: q, mode: 'insensitive' as const }
   return { ...(off === undefined ? {} : { active: !off }), ...(groupId ? { groups: { some: { tagId: groupId } } } : {}), ...(q ? { OR: [{ name: has }, { code: has }, { contact: has }, { email: has }, { vatNumber: has }, { phone: has }, ...(digits.length >= 3 ? [{ phoneKey: { contains: digits } }] : [])] } : {}) } satisfies Prisma.CustomerWhereInput
 }
-const FULL = { groups: { select: { tag: { select: { id: true, value: true } } }, orderBy: { tag: { value: 'asc' } } }, priceList: { select: { id: true, name: true } }, addresses: { orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }] } } satisfies Prisma.CustomerInclude
+const FULL = { groups: { select: { tag: { select: { id: true, value: true } } }, orderBy: { tag: { value: 'asc' } } }, priceList: { select: { id: true, name: true } }, salesperson: { select: { id: true, name: true } }, addresses: { orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }] } } satisfies Prisma.CustomerInclude
 export async function customerList(input: Filter & { page: number; size: number }) {
   const where = matching(input), total = await db.customer.count({ where }), pages = Math.max(1, Math.ceil(total / input.size)), page = Math.min(pages, Math.max(1, input.page))
   const rows = await db.customer.findMany({ where, orderBy: [{ active: 'desc' }, { name: 'asc' }, { id: 'asc' }], skip: (page - 1) * input.size, take: input.size, include: { ...FULL, addresses: { where: { isDefault: true }, select: { city: true } } } })
@@ -142,7 +145,7 @@ export async function customerSheet(filter: Filter, t: Translate) {
   const file = await buildXlsx([{ name: t('page.customers'), rows: [NAMES.map(c => t(COLUMNS[c])), ...rows.map((r): Cell[] => { const a = r.addresses.find(x => x.isDefault); return [r.code, r.name, r.contact, r.phone, r.email, r.vatNumber, r.groups.map(g => g.tag.value).join(', '), LANGUAGE_NAMES[isLocale(r.language) ? r.language : 'en'], a?.line1 ?? null, a?.city ?? null, r.notes, t(r.active ? 'common.yes' : 'common.no')] })], widths: [12, 30, 22, 18, 28, 18, 24, 12, 36, 18, 30, 10], textColumns: [0, 3, 5] }])
   return { file, count: rows.length }
 }
-type Change = { id: string; line: number; isNew: boolean; code: string | null; data: Omit<Input, 'code' | 'groups' | 'priceListId'>; groups: string[] | null; line1: string; city: string }
+type Change = { id: string; line: number; isNew: boolean; code: string | null; data: Omit<Input, 'code' | 'groups' | 'priceListId' | 'salespersonId'>; groups: string[] | null; line1: string; city: string }
 export type ImportResult = { done: { added: number; changed: number; same: number } | null; problems: SheetProblem[]; hasGroups: boolean }
 // A row with the code of a customer changes them, any other adds one. Columns that aren't in the file, and empty cells, change
 // nothing. One wrong row stops the whole file, and each is named.

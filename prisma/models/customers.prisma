@@ -31,6 +31,11 @@ model Customer {
   salesOrders SalesOrder[]
   giftCards GiftCard[]
   segments CustomerSegmentMember[]
+  salespersonId String?
+  salesperson Salesperson? @relation(fields: [salespersonId], references: [id], onDelete: Restrict)
+  points PointEntry[]
+  pointsUsed TillPayment[]
+  @@index([salespersonId])
   @@index([phoneKey])
   @@index([priceListId])
 }

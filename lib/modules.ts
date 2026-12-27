@@ -11,9 +11,9 @@ export const MODULES: Record<ModuleId, { needs: ModuleId[]; permissions: Permiss
   stock: { needs: [], permissions: ['inventory.view', 'inventory.manage', 'stockValue.view', 'transfers.view', 'transfers.manage'] },
   buying: { needs: ['stock'], permissions: ['purchaseOrders.view', 'purchaseOrders.manage', 'payables.view', 'payables.manage'] },
   // Customers, their prices, quotes, orders, deliveries, invoices and what they owe.
-  selling: { needs: ['stock'], permissions: ['orders.view', 'orders.manage', 'fulfillments.view', 'fulfillments.manage', 'returns.view', 'returns.manage', 'receivables.view', 'receivables.manage', 'customers.view', 'customers.manage', 'customerTags.view', 'customerTags.manage', 'priceLists.view', 'priceLists.manage'] },
+  selling: { needs: ['stock'], permissions: ['orders.view', 'orders.manage', 'fulfillments.view', 'fulfillments.manage', 'returns.view', 'returns.manage', 'receivables.view', 'receivables.manage', 'customers.view', 'customers.manage', 'customerTags.view', 'customerTags.manage', 'priceLists.view', 'priceLists.manage', 'salespeople.view', 'salespeople.manage'] },
   // Selling at the counter. Customers and what they owe come with Selling.
-  till: { needs: ['stock', 'selling'], permissions: ['pos.sell', 'pos.discount', 'pos.approve', 'pos.rates', 'coupons.view', 'coupons.manage', 'giftCards.view', 'giftCards.manage'] },
+  till: { needs: ['stock', 'selling'], permissions: ['pos.sell', 'pos.discount', 'pos.approve', 'pos.rates', 'coupons.view', 'coupons.manage', 'giftCards.view', 'giftCards.manage', 'promotions.view', 'promotions.manage', 'loyalty.view', 'loyalty.manage'] },
   // The books are kept for every company, so whoever gets this later finds them complete.
   accounting: { needs: [], permissions: ['accounting.view', 'accounting.manage', 'accounting.reopen'] },
 }

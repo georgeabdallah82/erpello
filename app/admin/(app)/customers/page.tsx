@@ -7,6 +7,7 @@ import { getI18n } from '@/lib/i18n/server'
 import { pageUser } from '@/lib/page'
 import { hasPermission } from '@/lib/permissions'
 import { priceLists } from '@/lib/price-lists'
+import { sellers } from '@/lib/salespeople-server'
 import { AddCustomer } from './add-customer'
 
 type Query = { q?: string; group?: string; state?: string; page?: string }
@@ -15,10 +16,10 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   const user = await pageUser('customers.view')
   if (!user) return <Denied />
   const { t } = await getI18n(), query = await searchParams, q = String(query.q ?? '').trim().slice(0, 120), off = query.state === 'off', canEdit = hasPermission(user, 'customers.manage'), canList = hasPermission(user, 'priceLists.manage')
-  const [groups, lists] = await Promise.all([customerGroups(), canEdit && canList ? priceLists() : []]), group = groups.find(g => g.id === query.group)?.id ?? ''
+  const [groups, lists, people] = await Promise.all([customerGroups(), canEdit && canList ? priceLists() : [], canEdit ? sellers() : []]), group = groups.find(g => g.id === query.group)?.id ?? ''
   const { rows, total, page, pages } = await customerList({ q, groupId: group, ...(off ? { off } : {}), page: Math.trunc(Number(query.page)) || 1, size: 50 }), filtered = !!(q || group || off)
   const link = (p: number) => `/admin/customers?${new URLSearchParams({ ...(q ? { q } : {}), ...(group ? { group } : {}), ...(off ? { state: 'off' } : {}), page: String(p) })}`
-  return <><div className="page-head"><div><h1>{t('page.customers')}</h1><p>{t('customers.intro')}</p></div>{canEdit && <AddCustomer choices={{ groups: groups.map(g => g.value), lists: lists.map(l => ({ id: l.id, name: l.name })), canGroup: hasPermission(user, 'customerTags.manage'), canList }} />}</div>
+  return <><div className="page-head"><div><h1>{t('page.customers')}</h1><p>{t('customers.intro')}</p></div>{canEdit && <AddCustomer choices={{ people, groups: groups.map(g => g.value), lists: lists.map(l => ({ id: l.id, name: l.name })), canGroup: hasPermission(user, 'customerTags.manage'), canList }} />}</div>
     <section className="list">{(rows.length > 0 || filtered) && <Filters action="/admin/customers"><div className="field"><label htmlFor="q">{t('common.search')}</label><input id="q" name="q" type="search" dir="auto" defaultValue={q} placeholder={t('customers.search.hint')} /></div>
       {groups.length > 0 && <div className="field"><label htmlFor="group">{t('customers.group')}</label><select id="group" name="group" defaultValue={group}><option value="">{t('common.all')}</option>{groups.map(g => <option key={g.id} value={g.id}>{`${g.value} (${g._count.customers})`}</option>)}</select></div>}
       <div className="field"><label htmlFor="state">{t('common.status')}</label><select id="state" name="state" defaultValue={off ? 'off' : ''}><option value="">{t('common.all')}</option><option value="off">{t('locations.offState')}</option></select></div><button className="btn">{t('common.search')}</button></Filters>}

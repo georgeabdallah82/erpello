@@ -4,6 +4,7 @@ import { inUnits } from '@/lib/measures'
 import { nextShare } from '@/lib/packs'
 import { MAX_AMOUNT, addDays } from '@/lib/payables'
 import { db } from '@/lib/prisma'
+import { sellerOf } from '@/lib/salespeople-server'
 import { findCustomers, holdCustomer, insertInvoice, openMonth, optional, owedBy, priceLines, readLines, readMoney, reasonOf, refOf, together, withinLimit } from '@/lib/receivables-server'
 import { TIMES, lockShelves, nextNumber, openLocation, readQuantity, shelves, unitKey, type Tx } from '@/lib/stock'
 import type { DeliveryStatus, DeliveryView, OrderKind, OrderState, OrderView, QuoteState, QuoteView } from '@/lib/orders'
@@ -105,7 +106,8 @@ export async function saveOrder(actorId: string, kind: OrderKind, input: Record<
     const lost = gone.find(l => l.delivered > 0)
     if (lost) throw userError('orders.err.delivered', 409, undefined, { name: lost.description, n: inUnits(lost.delivered, lost.measure) })
     if (gone.length && (await tx.salesDeliveryLine.count({ where: { orderLineId: { in: gone.map(l => l.id) } } }))) throw userError('orders.err.wasSent', 409)
-    const data = { userId: customer.id, locationId, total, vatAmount: vat, vatBps, vatIncluded, orderedOn, wantedOn, reference: optional(input.reference, 60), notes: optional(input.notes, 500), address: optional(input.address, 300), ...(opens && !before?.confirmedAt ? { confirmedAt: new Date() } : {}) }
+    const seller = await sellerOf(tx, input.salespersonId, before?.salespersonId ?? (await tx.customer.findUniqueOrThrow({ where: { id: customer.id }, select: { salespersonId: true } })).salespersonId)
+    const data = { userId: customer.id, salespersonId: seller?.id ?? null, locationId, total, vatAmount: vat, vatBps, vatIncluded, orderedOn, wantedOn, reference: optional(input.reference, 60), notes: optional(input.notes, 500), address: optional(input.address, 300), ...(opens && !before?.confirmedAt ? { confirmedAt: new Date() } : {}) }
     if (!before) {
       const status = kind === 'QUOTE' ? 'OPEN' : opens ? 'OPEN' : 'DRAFT', number = await nextNumber(tx, kind === 'QUOTE' ? 'salesQuote' : 'salesOrder', kind === 'QUOTE' ? 'QT' : 'SO')
       const { id: made } = await tx.salesOrder.create({ data: { ...data, kind, status, number, currency, clientRef, createdById: actorId, lines: { create: rows.map(({ was: _was, ...l }) => l) } } })
@@ -240,7 +242,7 @@ async function arrive(tx: Tx, actorId: string | null, customer: { id: string; da
   const at = await shelvesOf(tx, order.locationId, d.lines.map(l => l.orderLine)), goods = d.lines.flatMap(({ orderLine: l, quantity }) => (at.has(l.id) ? [{ productId: l.productId!, variantId: l.variantId, measure: l.measure, quantity }] : []))
   await setAside(tx, d.lines.flatMap(l => (at.has(l.orderLineId) ? [{ line: l.orderLineId, shelf: at.get(l.orderLineId)!.id, delta: -Math.min(l.quantity, l.orderLine.reserved) }] : [])))
   for (const l of d.lines) await tx.salesOrderLine.update({ where: { id: l.orderLineId }, data: { delivered: { increment: l.quantity } } })
-  const invoice = await insertInvoice(tx, actorId, customer, { currency: order.currency, vatBps: order.vatBps, vatIncluded: order.vatIncluded, total, vat, lines, goods, locationId: order.locationId, issuedOn: on, dueOn: null, lbpRate: await rateNow(tx), reference: order.reference, notes: order.notes, clientRef: `delivery:${id}`, paid })
+  const invoice = await insertInvoice(tx, actorId, customer, { seller: await sellerOf(tx, order.salespersonId, order.salespersonId), currency: order.currency, vatBps: order.vatBps, vatIncluded: order.vatIncluded, total, vat, lines, goods, locationId: order.locationId, issuedOn: on, dueOn: null, lbpRate: await rateNow(tx), reference: order.reference, notes: order.notes, clientRef: `delivery:${id}`, paid })
   await tx.salesDelivery.update({ where: { id }, data: { status: 'DELIVERED', doneAt: new Date(), doneById: actorId, invoiceId: invoice.id, driverCash } })
   if ((await fresh(tx, d.orderId)).lines.every(l => l.delivered >= l.quantity)) await tx.salesOrder.update({ where: { id: d.orderId }, data: { status: 'DONE', endedAt: new Date(), endedById: actorId } })
   return invoice
@@ -313,7 +315,7 @@ export async function orderList(kind: OrderKind, input: { q: string; customerId:
   return { rows, total: n, page, pages }
 }
 export async function orderPage(kind: OrderKind, id: string) {
-  const order = await db.salesOrder.findUnique({ where: { id }, include: { lines: { orderBy: { position: 'asc' } }, customer: { include: { addresses: { orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }] } } }, location: { select: { name: true } }, quote: { select: { id: true, number: true } }, order: { select: { id: true, number: true } }, deliveries: { include: { driver: { select: { name: true } }, invoice: { select: { id: true, number: true, total: true } }, lines: true }, orderBy: { createdAt: 'asc' } } } })
+  const order = await db.salesOrder.findUnique({ where: { id }, include: { lines: { orderBy: { position: 'asc' } }, customer: { include: { addresses: { orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }] } } }, location: { select: { name: true } }, salesperson: { select: { name: true } }, quote: { select: { id: true, number: true } }, order: { select: { id: true, number: true } }, deliveries: { include: { driver: { select: { name: true } }, invoice: { select: { id: true, number: true, total: true } }, lines: true }, orderBy: { createdAt: 'asc' } } } })
   if (order?.kind !== kind) return null
   const today = await companyToday(), out = await outOf(db, id), counted = new Set((await db.product.findMany({ where: { id: { in: order.lines.flatMap(l => l.productId ?? []) }, trackInventory: true }, select: { id: true } })).map(p => p.id))
   const lines = order.lines.map(l => { const away = out.get(l.id) ?? 0, left = l.quantity - l.delivered - away, stock = !!l.productId && counted.has(l.productId); return { ...l, stock, away, left, held: stock ? Math.max(0, l.reserved - away) : left, short: stock && kind === 'ORDER' && order.status === 'OPEN' ? Math.max(0, l.quantity - l.delivered - l.reserved) : 0 } })
