@@ -40,7 +40,7 @@ export default async function StockItemPage({ params }: { params: Promise<{ id: 
   return <><div className="page-head"><div><h1><bdi>{p.name}</bdi></h1><p><span className="ltr">{p.sku}</span></p></div>{hasPermission(user, 'products.view') && <Link className="btn" href={`/admin/products/${p.id}`}>{t('stock.toProduct')}</Link>}</div>
     {!p.trackInventory && <p className="note">{t('stock.untracked')}</p>}
     {!locations.length ? <NoLocation /> : (p.trackInventory || rows.some(r => r.onHand)) && <StockItem measure={p.measure} rows={rows} canEdit={hasPermission(user, 'inventory.manage')} sizes={p.variants.length > 0} />}
-    <section className="stack"><h2>{t('stock.history')}</h2>
+    <section className="card"><h2>{t('stock.history')}</h2>
       {moves.length ? <div className="table-wrap"><table><thead><tr><th>{t('common.date')}</th>{p.variants.length > 0 && <th>{t('stock.size')}</th>}<th>{t('stock.location')}</th><th>{t('stock.what')}</th><th className="num">{t('stock.quantity')}</th><th>{t('activity.who')}</th></tr></thead><tbody>{moves.map(m => {
         const source = m.referenceId ? from.get(m.referenceId) : undefined, at = sizeOf.get(m.inventoryId)
         const what = m.type === 'ADJUSTMENT' && m.referenceId?.startsWith('transfer:') ? 'stock.move.missing' as const : m.referenceId?.startsWith('opening:') ? 'stock.move.opening' as const : m.referenceId?.startsWith('stocktake:') ? 'stock.move.take' as const : m.referenceId?.startsWith('supplierreturn:') ? 'stock.move.toSupplier' as const : `stock.move.${m.type}` as const

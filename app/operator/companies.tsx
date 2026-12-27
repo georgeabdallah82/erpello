@@ -5,11 +5,11 @@ import { useState } from 'react'
 import { Confirm } from '@/components/confirm'
 import { CopyButton } from '@/components/copy-button'
 import { Dialog } from '@/components/dialog'
-import { Icon } from '@/components/shell'
+import { SideMenu } from '@/components/shell'
 import { LanguageSwitch } from '@/components/language-switch'
 import { send, useSend } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
-import { MENU, itemsOf, type MenuItem } from '@/lib/menu'
+import { MENU, type MenuItem } from '@/lib/menu'
 import { MODULE_IDS, MODULES, isBought, toggleModule, type ModuleId } from '@/lib/modules'
 
 type Row = { id: string; name: string; on: boolean; owner: string; people: number; modules: ModuleId[]; canary: boolean; database: 'current' | 'behind' | 'failed'; added: string }
@@ -42,18 +42,15 @@ export function Companies({ email, rows, log }: { email: string; rows: Row[]; lo
   return <>
     <div className="app">
       <aside id="side" className={drawer ? 'side open' : 'side'}>
-        <div className="rail"><a href="/operator" aria-label={t('app.name')}><img src="/brand/erpello-mark-reversed.svg" alt="" /></a><nav aria-label={t('operator.modules')}>
-          <button type="button" aria-current={area ? undefined : 'true'} onClick={() => setAreaId('')}><Building2 size={18} aria-hidden="true" />{t('operator.companies')}</button>
-          {AREAS.map(a => <button type="button" key={a.id} aria-current={a.id === areaId ? 'true' : undefined} onClick={() => setAreaId(a.id)}><Icon name={a.icon} />{t(a.label)}</button>)}</nav></div>
-        <div className="pages"><strong>{t(area ? area.label : 'operator.title')}</strong>
-          <nav className="stack" aria-label={t('nav.sections')}>{area ? area.groups.map((g, i) => <div className="group" key={g.label ?? i}>{g.label && <strong>{t(g.label)}</strong>}{g.items.map(item => <button type="button" key={item.href} onClick={() => { setError(''); setDrawer(false); setGoing(item) }}><Icon name={item.icon} />{t(item.label)}</button>)}</div>)
-            : AREAS.map(a => <div className="group" key={a.id}><strong>{t(a.label)}</strong><p>{itemsOf(a).map(i => t(i.label)).join(t('common.comma'))}</p></div>)}</nav></div>
+        <div className="side-head"><a href="/operator" aria-label={t('app.name')}><img src="/brand/erpello-mark-reversed.svg" alt="" /></a><strong>{t('operator.title')}</strong></div>
+        <SideMenu areas={AREAS} open={areaId} before={<button type="button" className="area alone" aria-current={area ? undefined : 'true'} onClick={() => { setAreaId(''); setDrawer(false) }}><Building2 size={18} aria-hidden="true" />{t('operator.companies')}</button>}
+          link={({ key, className, on, area: id, item, children }) => <button type="button" key={key} className={className} aria-current={on ? 'true' : undefined} aria-expanded={item ? undefined : on} onClick={() => { if (!item) return setAreaId(on ? '' : id!); setError(''); setDrawer(false); setGoing(item) }}>{children}</button>} />
       </aside>
       <div className="work"><header className="bar">
         <button type="button" className="bar-btn menu-btn" aria-expanded={drawer} aria-controls="side" onClick={() => setDrawer(d => !d)}>{drawer ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}{t('nav.menu')}</button>
-        <a href="/operator" className="bar-logo" aria-label={t('app.name')}><img src="/brand/erpello-logo-reversed.svg" alt="" /></a><span className="muted ltr wide-only">{email}</span>
+        <a href="/operator" className="bar-logo" aria-label={t('app.name')}><img src="/brand/erpello-logo-reversed.svg" alt="" /></a><span className="crumbs"><span className="ltr">{email}</span></span>
         <div className="row nowrap"><LanguageSwitch className="bar-btn" /><button type="button" className="bar-btn" aria-label={t('nav.signOut')} title={t('nav.signOut')} onClick={async () => { await send('/api/operator/logout', 'POST', {}, ''); window.location.assign('/operator/login') }}><LogOut size={18} aria-hidden="true" /></button></div></header>
-    <main className="page operator" onClick={() => setDrawer(false)}>
+    <main className="page" onClick={() => setDrawer(false)}>
       <div className="page-head"><div><h1>{t('operator.companies')}</h1><p>{t('operator.intro')}</p></div><button type="button" className="btn btn-main" onClick={() => { setError(''); setAdding(EMPTY) }}>{t('operator.add')}</button></div>
       {!adding && !linking && !turningOff && !choosing && !going && problem}
       {rows.length ? <div className="table-wrap"><table><thead><tr><th>{t('operator.company')}</th><th>{t('common.status')}</th><th>{t('operator.modules')}</th><th className="num">{t('operator.people')}</th><th aria-label={t('common.edit')} /></tr></thead><tbody>{rows.map(r => <tr key={r.id}>

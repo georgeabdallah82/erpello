@@ -1,7 +1,10 @@
 import Link from 'next/link'
+import { SalesChart } from '@/components/sales-chart'
+import { Icon } from '@/components/shell'
 import { activity } from '@/lib/activity'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { homeFigures } from '@/lib/home'
+import { homeSales } from '@/lib/home-sales'
 import { formatDateTime, hasMessage, type MessageKey } from '@/lib/i18n'
 import { getI18n } from '@/lib/i18n/server'
 import { sumText, type Sums } from '@/lib/measures'
@@ -12,11 +15,11 @@ import { db } from '@/lib/prisma'
 
 export default async function Home() {
   const user = await pageStaff(), { t, locale } = await getI18n(), can = (p: Permission) => hasPermission(user, p), setUp = can('settings.manage')
-  const [{ value, levels, expiring, owed, orders, owing, sold }, profile, people, recent] = await Promise.all([homeFigures(user), getCompanyProfile(), setUp ? db.user.count({ where: ITS_PEOPLE }) : 0, can('activity.view') ? activity({ page: 1, size: 7 }) : null])
+  const [{ value, levels, expiring, owed, orders, owing, sold }, profile, people, recent, sales, products] = await Promise.all([homeFigures(user), getCompanyProfile(), setUp ? db.user.count({ where: ITS_PEOPLE }) : 0, can('activity.view') ? activity({ page: 1, size: 7 }) : null, homeSales(user), setUp && can('products.manage') ? db.product.count() : null])
   const money = (n: number) => formatMoney(n, locale, profile.currency)
   // Expired stock in pieces, kilos and so on, and nothing at zero.
   const expired = (bucket: string) => { const b: Sums | undefined = expiring?.find(x => x.bucket === bucket); return b ? { n: b.pieces + b.KG + b.L + b.M, text: sumText(t, b) } : { n: 0 } }
-  const tile = (href: string, look: string, label: MessageKey, figure: string, note: string) => <Link className={`tile ${look}`} href={href}><span>{t(label)}</span><div><strong>{figure}</strong>{note}</div></Link>
+  const tile = (href: string, icon: string, label: MessageKey, figure: string, note: string, late = false) => <Link className="tile" href={href}><span>{t(label)}<Icon name={icon} /></span><div><strong>{figure}</strong><small className={late ? 'bad' : undefined}>{note}</small></div></Link>
   // What waits for someone. Nothing is listed at zero.
   const waiting = ([
     { n: levels?.out ?? 0, label: 'home.wait.out', href: '/admin/stock?state=out', bad: true }, { n: levels?.low ?? 0, label: 'home.wait.low', href: '/admin/stock?state=low' },
@@ -25,22 +28,27 @@ export default async function Home() {
     { n: owed?.lateSuppliers ?? 0, label: 'home.wait.bills', href: '/admin/bills?view=overdue', bad: true }, { n: orders?.late ?? 0, label: 'home.wait.orders', href: '/admin/purchase-orders', bad: true },
     { n: value?.noCost ?? 0, label: 'home.wait.noCost', href: '/admin/stock-value?nocost=1' },
   ] as { n: number; text?: string; label: MessageKey; href: string; bad?: true }[]).filter(w => w.n > 0)
-  const steps = setUp ? ([{ done: Boolean(profile.address && profile.phone), href: '/admin/settings', name: 'home.setup.company', body: 'home.setup.company.body' }, { done: people > 1, href: '/admin/users', name: 'home.setup.team', body: 'home.setup.team.body' }] as const) : []
-  const actions = ([['pos.sell', '/admin/till', 'page.till'], ['receivables.manage', '/admin/invoices/new', 'invoices.add'], ['products.manage', '/admin/products/new', 'products.add'], ['purchaseOrders.manage', '/admin/purchase-orders/new', 'purchases.add'], ['payables.manage', '/admin/bills/new', 'bills.add'], ['inventory.manage', '/admin/stock-takes', 'takes.start']] as const).filter(([p]) => can(p))
+  const steps = (setUp ? ([{ done: Boolean(profile.address && profile.phone), href: '/admin/settings', name: 'home.setup.company', body: 'home.setup.company.body' }, ...(products === null ? [] : [{ done: products > 0, href: '/admin/products', name: 'home.setup.products', body: 'home.setup.products.body' }] as const), { done: people > 1, href: '/admin/users', name: 'home.setup.team', body: 'home.setup.team.body' }] as const) : []).filter(s => !s.done)
+  const change = sales?.before ? Math.round((sales.total / sales.before - 1) * 100) : null, series = sales ? (['till', 'invoices'] as const).filter(x => sales[x]) : [], seesProducts = can('products.view')
   return <>
-    <div className="page-head"><h1>{t('home.hello', { name: user.name })}</h1>{actions.length > 0 && <div className="row">{actions.map(([, href, label], i) => <Link key={href} className={i ? 'btn' : 'btn btn-main'} href={href}>{t(label)}</Link>)}</div>}</div>
+    <div className="page-head"><div><h1>{t('home.hello', { name: user.name })}</h1><p>{new Intl.DateTimeFormat(locale === 'ar' ? 'ar-LB-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: profile.timeZone }).format(new Date())}</p></div></div>
+    {steps.length > 0 && <section className="card"><h2>{t('home.setup')}</h2><ul className="todo">{steps.map(s => <li key={s.href}><div><h3>{t(s.name)}</h3><p className="muted">{t(s.body)}</p></div><Link className="btn btn-small" href={s.href} aria-label={`${t('home.setup.do')}: ${t(s.name)}`}>{t('home.setup.do')}</Link></li>)}</ul></section>}
     {(value || levels || owed || orders || owing || sold) && <div className="tiles">
-      {sold && tile('/admin/till/sales', value ? '' : 'tile-ice', 'home.sold', money(sold.total), t('home.sold.note', { n: sold.count.toLocaleString('en-US'), open: sold.open }))}
-      {value && tile('/admin/stock-value', 'tile-ice', 'home.value', money(value.value), t('home.value.note', { amount: sumText(t, value, true) }))}
-      {levels && tile('/admin/stock', '', 'home.items', (levels.ok + levels.low + levels.out).toLocaleString('en-US'), t('home.items.note', { n: levels.ok.toLocaleString('en-US') }))}
-      {orders && tile('/admin/purchase-orders', '', 'home.orders', orders.open.toLocaleString('en-US'), t('home.orders.note'))}
-      {owing && tile('/admin/receivables', '', 'home.owing', money(owing.total), owing.late ? t('home.owed.late', { amount: money(owing.late) }) : t('home.owed.none'))}
-      {owed && tile('/admin/payables', 'tile-blue', 'home.owed', money(owed.total), owed.late ? t('home.owed.late', { amount: money(owed.late) }) : t('home.owed.none'))}
+      {sold && tile('/admin/till/sales', 'tillSales', 'home.sold', money(sold.total), t('home.sold.note', { n: sold.count.toLocaleString('en-US'), open: sold.open }))}
+      {owing && tile('/admin/receivables', 'receivables', 'home.owing', money(owing.total), owing.late ? t('home.owed.late', { amount: money(owing.late) }) : t('home.owed.none'), owing.late > 0)}
+      {owed && tile('/admin/payables', 'owed', 'home.owed', money(owed.total), owed.late ? t('home.owed.late', { amount: money(owed.late) }) : t('home.owed.none'), owed.late > 0)}
+      {value && tile('/admin/stock-value', 'stockValue', 'home.value', money(value.value), t('home.value.note', { amount: sumText(t, value, true) }))}
+      {levels && tile('/admin/stock', 'levels', 'home.items', (levels.ok + levels.low + levels.out).toLocaleString('en-US'), t('home.items.note', { n: levels.ok.toLocaleString('en-US') }))}
+      {orders && tile('/admin/purchase-orders', 'purchases', 'home.orders', orders.open.toLocaleString('en-US'), t('home.orders.note'))}
     </div>}
-    {steps.some(s => !s.done) && <section className="card"><h2>{t('home.setup')}</h2><ul className="todo">{steps.map(s => <li key={s.href}><div><h3><Link href={s.href}>{t(s.name)}</Link></h3><p className="muted">{t(s.body)}</p></div><span className={s.done ? 'pill pill-ok' : 'pill pill-wait'}>{t(s.done ? 'home.done' : 'home.todo')}</span></li>)}</ul></section>}
     <div className="home">
-      {(value || levels || owed || orders || owing || sold) && <section><h2>{t('home.wait')}</h2>{waiting.length ? <ul className="lines">{waiting.map(w => <li key={w.href}><Link href={w.href}><span className={w.bad ? 'count count-bad' : 'count'}>{w.text ?? w.n.toLocaleString('en-US')}</span><span>{t(w.label)}</span></Link></li>)}</ul> : <p className="card">{t('home.wait.none')}</p>}</section>}
-      {recent && <section><h2>{t('home.recent')}</h2>{recent.rows.length ? <><ul className="lines">{recent.rows.map(r => { const key = `action.${r.action}`; return <li key={r.id}><div><div>{hasMessage(key) ? t(key) : r.action}</div><small className="muted"><bdi>{r.actor?.name ?? t('common.system')}</bdi></small></div><small className="muted">{formatDateTime(r.createdAt, locale, profile.timeZone)}</small></li> })}</ul><Link href="/admin/activity">{t('home.recent.all')}</Link></> : <p className="card">{t('activity.empty')}</p>}</section>}
+      <div>
+      {sales && <SalesChart days={sales.days} series={series} currency={profile.currency} total={money(sales.total)} note={change === null ? t('home.sales.days') : `${t(change > 0 ? 'home.sales.up' : change < 0 ? 'home.sales.down' : 'home.sales.same', { percent: Math.abs(change) })} \u00b7 ${t('home.sales.days')}`} />}
+      {recent && <section className="card later"><div className="row spread"><h2>{t('home.recent')}</h2>{recent.rows.length > 0 && <Link href="/admin/activity">{t('home.recent.all')}</Link>}</div>{recent.rows.length ? <ul className="lines">{recent.rows.map(r => { const key = `action.${r.action}`; return <li key={r.id}><div><div>{hasMessage(key) ? t(key) : r.action}</div><small className="muted"><bdi>{r.actor?.name ?? t('common.system')}</bdi></small></div><small className="muted">{formatDateTime(r.createdAt, locale, profile.timeZone)}</small></li> })}</ul> : <p className="muted">{t('activity.empty')}</p>}</section>}
+      </div><div>
+      {(value || levels || owed || orders || owing || sold) && <section className="card"><h2>{t('home.wait')}</h2>{waiting.length ? <ul className="lines">{waiting.map(w => <li key={w.href}><Link href={w.href}><span className={w.bad ? 'count count-bad' : 'count'}>{w.text ?? w.n.toLocaleString('en-US')}</span><span>{t(w.label)}</span></Link></li>)}</ul> : <p className="muted">{t('home.wait.none')}</p>}</section>}
+      {sales && <section className="card"><div><h2>{t('home.best')}</h2><p className="muted">{t('home.best.days')}</p></div>{sales.best.length ? <ul className="best">{sales.best.map(b => <li key={b.id}><span>{seesProducts ? <Link href={`/admin/products/${b.id}`}><bdi>{b.name}</bdi></Link> : <bdi>{b.name}</bdi>}<strong>{money(b.total)}</strong></span><div className="meter"><i style={{ inlineSize: `${b.total / sales.best[0].total * 100}%` }} /></div></li>)}</ul> : <p className="muted">{t('home.best.empty')}</p>}</section>}
+      </div>
     </div>
   </>
 }

@@ -68,6 +68,15 @@ export const MENU: MenuArea[] = [
     ] },
   ] },
 ]
+// What people make most, a click away on every page.
+export const CREATE: MenuItem[] = [
+  { href: '/admin/till', label: 'page.till', permission: 'pos.sell', icon: 'till' },
+  { href: '/admin/invoices/new', label: 'invoices.add', permission: 'receivables.manage', icon: 'invoices' },
+  { href: '/admin/products/new', label: 'products.add', permission: 'products.manage', icon: 'stock' },
+  { href: '/admin/purchase-orders/new', label: 'purchases.add', permission: 'purchaseOrders.manage', icon: 'purchases' },
+  { href: '/admin/bills/new', label: 'bills.add', permission: 'payables.manage', icon: 'bills' },
+  { href: '/admin/transfers/new', label: 'transfers.add', permission: 'transfers.manage', icon: 'transfers' },
+]
 export const itemsOf = (area: MenuArea) => area.groups.flatMap(g => g.items)
 export function visibleMenu(can: (p: Permission) => boolean, operator = false): MenuArea[] {
   return MENU.map(area => ({ ...area, groups: area.groups.map(g => ({ ...g, items: g.items.filter(i => i.own ? !operator : i.permission === 'staff' || can(i.permission)) })).filter(g => g.items.length) })).filter(area => area.groups.length)

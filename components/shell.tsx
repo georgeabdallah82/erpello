@@ -1,13 +1,13 @@
 'use client'
-import { Activity, ArrowLeftRight, Barcode, BookOpen, Boxes, Building2, CalendarClock, ChevronDown, ClipboardCheck, FileSpreadsheet, FolderTree, Handshake, HeartPulse, House, ListPlus, Lock, LogOut, MapPin, Menu, Package, Repeat, ScrollText, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, Wallet, X, Coins, HandCoins, ReceiptText, BadgePercent, Calculator, Clock, Receipt, SlidersHorizontal, ContactRound, Store, Banknote, FileText } from 'lucide-react'
+import { Activity, ArrowLeftRight, ChevronRight, Plus, Barcode, BookOpen, Boxes, Building2, CalendarClock, ChevronDown, ClipboardCheck, FileSpreadsheet, FolderTree, Handshake, HeartPulse, House, ListPlus, Lock, LogOut, MapPin, Menu, Package, Repeat, ScrollText, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, Wallet, X, Coins, HandCoins, ReceiptText, BadgePercent, Calculator, Clock, Receipt, SlidersHorizontal, ContactRound, Store, Banknote, FileText } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '@/components/dialog'
 import { LanguageSwitch } from '@/components/language-switch'
 import { send } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
-import { itemsOf, locate, visibleMenu } from '@/lib/menu'
+import { CREATE, itemsOf, locate, visibleMenu, type MenuArea } from '@/lib/menu'
 import { isBought, type ModuleId } from '@/lib/modules'
 import type { Permission } from '@/lib/permissions'
 
@@ -15,19 +15,30 @@ const ICONS: Record<string, typeof House> = { home: House, user: UserRound, sett
 const OPEN = 'erpello-open-company'
 export const Icon = ({ name }: { name: string }) => { const I = ICONS[name] ?? House; return <I size={18} aria-hidden="true" /> }
 
-// The areas on ink, this area's pages beside them, and a bar with the page search and the account menu. On a phone the
-// areas and pages are a drawer.
+// The areas, with the pages of the open one under it. `link` makes what is pressed: a client's links, the super admin's
+// buttons.
+export function SideMenu({ areas, open, before, link }: { areas: MenuArea[]; open: string; before?: React.ReactNode; link: (o: { href: string; className?: string; on: boolean; area?: string; key: string; item?: MenuArea['groups'][number]['items'][number]; children: React.ReactNode }) => React.ReactNode }) {
+  const { t } = useI18n()
+  return <nav aria-label={t('nav.areas')}>{before}{areas.map(a => { const items = itemsOf(a), on = a.id === open, alone = a.id === 'home'; return <div key={a.id}>
+    {link({ key: a.id, href: items[0].href, area: a.id, on, className: alone ? 'area alone' : 'area', children: <><Icon name={a.icon} />{t(a.label)}{!alone && (on ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} className="turn" aria-hidden="true" />)}</> })}
+    {on && !alone && <div className="sub" role="group" aria-label={t('nav.sections')}>{a.groups.map((g, i) => <Fragment key={g.label ?? i}>{g.label && a.groups.length > 1 && <strong>{t(g.label)}</strong>}{g.items.map(item => link({ key: item.href, href: item.href, on: false, item, children: t(item.label) }))}</Fragment>)}</div>}
+  </div> })}</nav>
+}
+
+// The menu on ink, and a bar that says where you are, makes something new, finds a page and holds the account. On a phone the
+// menu is a drawer.
 export function Shell({ operator, modules, company, companies, user, permissions, children }: { operator: boolean; modules: ModuleId[]; company: { id: string; name: string }; companies: { id: string; name: string }[]; user: { name: string; email: string; role: string }; permissions: Permission[]; children: React.ReactNode }) {
   const { t, locale } = useI18n(), pathname = usePathname(), router = useRouter()
   const menu = useMemo(() => visibleMenu(p => permissions.includes(p), operator), [permissions, operator])
   const here = locate(menu, pathname), area = here?.area ?? menu[0]
-  const [open, setOpen] = useState(false), [account, setAccount] = useState(false), [searching, setSearching] = useState(false), [query, setQuery] = useState(''), [moved, setMoved] = useState(false)
-  const pop = useRef<HTMLDivElement>(null)
-  // The drawer stays open when an area is chosen, to show its pages, and closes on a page.
-  useEffect(() => { setAccount(false); setSearching(false); setQuery('') }, [pathname])
+  const [open, setOpen] = useState(false), [account, setAccount] = useState(false), [making, setMaking] = useState(false), [mark, setMark] = useState(0), [searching, setSearching] = useState(false), [query, setQuery] = useState(''), [moved, setMoved] = useState(false)
+  const pop = useRef<HTMLDivElement>(null), make = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
+  // The drawer stays open when an area is chosen, to show its pages, and closes on a page. In the same step as the page
+  // changes: any later would shut a search that was just opened on the new page.
+  useLayoutEffect(() => { setAccount(false); setMaking(false); setSearching(false); setQuery('') }, [pathname])
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearching(true) } if (e.key === 'Escape') { setAccount(false); setOpen(false) } }
-    const click = (e: MouseEvent) => { if (!pop.current?.contains(e.target as Node)) setAccount(false) }
+    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearching(true) } if (e.key === 'Escape') { setAccount(false); setMaking(false); setOpen(false) } }
+    const click = (e: MouseEvent) => { if (!pop.current?.contains(e.target as Node)) setAccount(false); if (!make.current?.contains(e.target as Node)) setMaking(false) }
     document.addEventListener('keydown', key); document.addEventListener('mousedown', click)
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', click) }
   }, [])
@@ -39,21 +50,23 @@ export function Shell({ operator, modules, company, companies, user, permissions
     return () => window.removeEventListener('storage', other)
   }, [company.id])
   const leave = async () => { await send('/api/operator/leave', 'POST', {}, ''); window.location.assign('/operator') }
-  const found = menu.flatMap(a => itemsOf(a).map(i => ({ ...i, area: t(a.label), name: t(i.label) }))).filter(i => `${i.name} ${i.area}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const news = CREATE.filter(c => permissions.includes(c.permission as Permission) && isBought(c.permission, modules))
+  const found = [...menu.flatMap(a => itemsOf(a).map(i => ({ ...i, area: t(a.label), name: t(i.label) }))), ...news.filter(c => c.href !== '/admin/till').map(c => ({ ...c, area: t('nav.new'), name: t(c.label) }))].filter(i => `${i.name} ${i.area}`.toLowerCase().includes(query.trim().toLowerCase()))
 
   return <>
     <a className="skip" href="#page">{t('common.skip')}</a>
     <div className="app" data-company={company.id}>
       <aside id="side" className={open ? 'side open' : 'side'}>
-        <div className="rail"><Link href="/admin" aria-label={t('nav.home')}><img src="/brand/erpello-mark-reversed.svg" alt="" /></Link><nav aria-label={t('nav.areas')}>{menu.map(a => <Link key={a.id} href={itemsOf(a)[0].href} aria-current={a.id === area.id ? 'true' : undefined}><Icon name={a.icon} />{t(a.label)}</Link>)}</nav></div>
-        <div className="pages"><strong><bdi>{company.name}</bdi></strong>
-          <nav className="stack" aria-label={t('nav.sections')}>{area.groups.map((g, i) => <div className="group" key={g.label ?? i}>{g.label && <strong>{t(g.label)}</strong>}{g.items.map(item => <Link key={item.href} href={item.href} aria-current={here?.item.href === item.href ? 'page' : undefined} onClick={() => setOpen(false)}><Icon name={item.icon} />{t(item.label)}{!isBought(item.permission, modules) && <Lock size={14} className="locked" role="img" aria-label={t('operator.notBought')} />}</Link>)}</div>)}</nav></div>
+        <div className="side-head"><Link href="/admin" aria-label={t('nav.home')}><img src="/brand/erpello-mark-reversed.svg" alt="" /></Link><strong title={company.name}><bdi>{company.name}</bdi></strong></div>
+        <SideMenu areas={menu} open={area.id} link={({ key, href, className, on, item, children }) => <Link key={key} href={href} className={className} aria-current={item ? (here?.item.href === href ? 'page' : undefined) : on ? 'true' : undefined} onClick={item || key === 'home' ? () => setOpen(false) : undefined}>{children}{item && !isBought(item.permission, modules) && <Lock size={14} className="locked" role="img" aria-label={t('operator.notBought')} />}</Link>} />
       </aside>
       <div className="work">
         <header className="bar">
           <button type="button" className="bar-btn menu-btn" aria-expanded={open} aria-controls="side" onClick={() => setOpen(o => !o)}>{open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}{t('nav.menu')}</button>
           <Link href="/admin" className="bar-logo" aria-label={t('nav.home')}><img src="/brand/erpello-logo-reversed.svg" alt="" /></Link>
-          <button type="button" className="bar-btn find-btn" aria-label={t('nav.search')} onClick={() => { setOpen(false); setSearching(true) }}><Search size={18} aria-hidden="true" /><span>{t('nav.search')}</span><kbd className="ltr">{'Ctrl K'}</kbd></button>
+          <nav className="crumbs" aria-label={t('nav.here')}>{here && <>{here.area.id !== 'home' && <><Link href={itemsOf(here.area)[0].href}>{t(here.area.label)}</Link><ChevronRight size={14} className="turn" aria-hidden="true" /></>}<Link href={here.item.href}>{t(here.item.label)}</Link></>}</nav>
+          <button type="button" className="bar-btn find-btn" aria-label={t('nav.search')} onClick={() => { setOpen(false); setMark(0); setSearching(true) }}><Search size={17} aria-hidden="true" /><span>{t('nav.search')}</span><kbd className="ltr">{'Ctrl K'}</kbd></button>
+          {news.length > 0 && <div className="menu-pop" ref={make}><button type="button" className="btn new-btn" aria-expanded={making} onClick={() => setMaking(m => !m)}><Plus size={17} aria-hidden="true" />{t('nav.new')}</button>{making && <div>{news.map(c => <Link key={c.href} href={c.href} onClick={() => setMaking(false)}><Icon name={c.icon} />{t(c.label)}</Link>)}</div>}</div>}
           <div className="menu-pop" ref={pop}>
             <button type="button" className="bar-btn" aria-expanded={account} aria-label={`${t('nav.account')}: ${company.name}`} onClick={() => setAccount(a => !a)}><span className="initial" aria-hidden="true">{[...user.name.trim()][0]?.toUpperCase()}</span><span><bdi>{user.name}</bdi></span><ChevronDown size={16} aria-hidden="true" /></button>
             {account && <div>
@@ -71,9 +84,9 @@ export function Shell({ operator, modules, company, companies, user, permissions
     </div>
     {moved && <Dialog title={t('nav.moved')} onClose={() => window.location.assign('/admin')}><p>{t('nav.moved.body', { name: company.name })}</p><div className="row"><button type="button" className="btn btn-main" onClick={() => window.location.assign('/admin')}>{t('common.continue')}</button></div></Dialog>}
     {searching && <Dialog title={t('nav.search')} onClose={() => setSearching(false)}>
-      <form className="stack" onSubmit={e => { e.preventDefault(); if (found[0]) { setSearching(false); router.push(found[0].href) } }}>
-        <div className="field"><input aria-label={t('nav.search')} value={query} onChange={e => setQuery(e.target.value)} /></div>
-        <div className="side-list stack">{found.map(i => <Link key={i.href} href={i.href} onClick={() => setSearching(false)}>{i.name} <span className="muted">{i.area}</span></Link>)}{!found.length && <p className="muted">{t('nav.search.empty')}</p>}</div>
+      <form className="stack" onSubmit={e => { e.preventDefault(); const to = found[mark] ?? found[0]; if (to) { setSearching(false); router.push(to.href) } }}>
+        <div className="field"><input aria-label={t('nav.search')} value={query} onChange={e => { setQuery(e.target.value); setMark(0) }} onKeyDown={e => { const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (step && found.length) { e.preventDefault(); const next = (mark + step + found.length) % found.length; setMark(next); list.current?.children[next]?.scrollIntoView({ block: 'nearest' }) } }} /></div>
+        <div className="palette" ref={list}>{found.map((i, n) => <Link key={i.href} href={i.href} data-on={n === mark ? '' : undefined} onClick={() => setSearching(false)}><Icon name={i.icon} />{i.name} <span className="muted">{i.area}</span></Link>)}{!found.length && <p className="muted">{t('nav.search.empty')}</p>}</div>
         <button type="button" className="btn" onClick={() => setSearching(false)}>{t('common.close')}</button>
       </form>
     </Dialog>}

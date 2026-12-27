@@ -56,6 +56,16 @@ export async function tillChecks({ BASE, page, password, customer, check, shot, 
     await page.goto(`${BASE}/admin/books`); await page.getByRole('button', { name: 'Bring up to date' }).click(); await page.getByRole('status').filter({ hasText: /New entries: \d+/ }).waitFor()
     const [t] = await sql(`SELECT (SELECT sum(l.debit - l.credit)::int FROM "JournalLine" l JOIN "JournalEntry" e ON e.id = l."entryId" JOIN "LedgerAccount" a ON a.id = l."accountId" WHERE e.source LIKE 'till_%' AND a."systemKey" = 'tax') AS tax, (SELECT sum("vatAmount") FROM "ReturnRequest")::int - (SELECT sum("taxTotal") FROM "Order")::int AS vat, (SELECT count(*)::int FROM "JournalEntry" WHERE source LIKE 'till_%') AS n`); assert.deepEqual([t.tax, t.n], [t.vat, 6])
   })
+  await check('home shows what was sold, day by day and as a table, and the bar makes something new and finds a page', async () => {
+    await page.goto(`${BASE}/admin`); const chart = page.locator('.chart-days > button'); await chart.last().waitFor(); assert.equal(await chart.count(), 30); await chart.last().hover(); await page.locator('.chart-tip').filter({ hasText: 'Till' }).filter({ hasText: 'Invoices' }).waitFor(); await shot('89-home')
+    const [{ till, invoices }] = await sql(`SELECT (SELECT sum("grandTotal")::int FROM "Order") AS till, (SELECT COALESCE(sum(total), 0)::int FROM "CustomerInvoice" WHERE "voidedAt" IS NULL AND "issuedOn" > now() - interval '30 days') AS invoices`)
+    await page.locator('.chart-total').filter({ hasText: `$${((till + invoices) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })}` }).waitFor()
+    await page.getByRole('button', { name: 'Show as a table' }).click(); await page.getByRole('columnheader', { name: 'Invoices' }).waitFor()
+    await page.getByRole('button', { name: 'New', exact: true }).click(); await page.getByRole('link', { name: 'New invoice' }).click(); await page.waitForURL('**/admin/invoices/new')
+    await page.keyboard.press('Control+k'); await page.getByRole('dialog').getByRole('textbox').fill('stock'); await page.keyboard.press('ArrowDown'); const second = page.getByRole('dialog').locator('a[data-on]'), to = await second.getAttribute('href'); await page.keyboard.press('Enter'); await page.waitForURL(BASE + to)
+    // A choice in a list's filters answers at once.
+    await page.goto(`${BASE}/admin/customers`); await page.getByLabel('Status').selectOption('off'); await page.waitForURL(/state=off/)
+  })
   const [{ id: register }] = await sql('SELECT id FROM "PosRegister"'); assert.ok(customer)
   return { sale, shift, register, pages: { tillSale: `/admin/till/sales/${sale}`, tillShift: `/admin/till/shifts/${shift}` } }
 }

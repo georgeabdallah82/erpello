@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Denied } from '@/components/denied'
+import { Filters } from '@/components/filters'
 import { NoLocation } from '@/components/no-location'
 import { companyToday, day } from '@/lib/batches'
 import { getCompanyProfile } from '@/lib/company/profile'
@@ -25,11 +26,11 @@ export default async function PurchaseOrdersPage({ searchParams }: { searchParam
   const link = (change: Query) => `/admin/purchase-orders?${new URLSearchParams(Object.entries({ status, supplier, ...change }).flatMap(([k, v]) => (v ? [[k, v]] : [])))}`
   return <><div className="page-head"><div><h1>{t('page.purchases')}</h1><p>{t('purchases.intro')}</p></div>{hasPermission(user, 'purchaseOrders.manage') && locations.length > 0 && <Link className="btn btn-main" href={`/admin/purchase-orders/new${supplier ? `?supplier=${supplier}` : ''}`}>{t('purchases.add')}</Link>}</div>
     {!locations.length && <NoLocation />}
-    {suppliers.length > 0 && <form className="row filters" action="/admin/purchase-orders"><div className="field"><label htmlFor="supplier">{t('products.vendor')}</label><select id="supplier" name="supplier" defaultValue={supplier}><option value="">{t('common.all')}</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>{status && <input type="hidden" name="status" value={status} />}<button className="btn">{t('common.search')}</button></form>}
-    <nav className="tabs" aria-label={t('common.status')}>{[undefined, ...STATUSES].map(s => <Link key={s ?? 'all'} href={link({ status: s ?? '' })} aria-current={s === status ? 'true' : undefined}>{t(s ? `purchases.status.${s}` : 'common.all')}</Link>)}</nav>
+    <section className="list"><nav className="tabs" aria-label={t('common.status')}>{[undefined, ...STATUSES].map(s => <Link key={s ?? 'all'} href={link({ status: s ?? '' })} aria-current={s === status ? 'true' : undefined}>{t(s ? `purchases.status.${s}` : 'common.all')}</Link>)}</nav>
+    {suppliers.length > 0 && <Filters action="/admin/purchase-orders"><div className="field"><label htmlFor="supplier">{t('products.vendor')}</label><select id="supplier" name="supplier" defaultValue={supplier}><option value="">{t('common.all')}</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>{status && <input type="hidden" name="status" value={status} />}<button className="btn">{t('common.search')}</button></Filters>}
     {rows.length ? <div className="table-wrap"><table><thead><tr><th>{t('transfers.number')}</th><th>{t('products.vendor')}</th><th className="num">{t('purchases.total')}</th><th>{t('common.date')}</th><th>{t('purchases.expected')}</th><th>{t('common.status')}</th></tr></thead><tbody>{rows.map(r => <tr key={r.id}>
       <td><Link href={`/admin/purchase-orders/${r.id}`} className="ltr">{r.number}</Link></td><td>{r.supplier ? <bdi>{r.supplier.name}</bdi> : <span className="muted">{t('purchases.noSupplier')}</span>}</td><td className="num">{formatMoney(r.totalCost, locale)}</td><td>{formatDateTime(r.orderedAt ?? r.createdAt, locale, timeZone)}</td>
       <td>{r.expectedOn && <>{formatDay(r.expectedOn, locale)}{day(r.expectedOn) < today && (r.status === 'ORDERED' || r.status === 'PARTIALLY_RECEIVED') && <div><span className="pill pill-bad">{t('purchases.late')}</span></div>}</>}</td><td><span className={ORDER_PILL[r.status]}>{t(`purchases.status.${r.status}`)}</span></td></tr>)}</tbody></table></div> : <p className="card">{t(status || supplier ? 'purchases.none' : 'purchases.empty')}</p>}
-    {pages > 1 && <nav className="row" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link({ page: String(page - 1) })}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link({ page: String(page + 1) })}>{t('common.next')}</Link>}</nav>}
+    {pages > 1 && <nav className="pager" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link({ page: String(page - 1) })}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link({ page: String(page + 1) })}>{t('common.next')}</Link>}</nav>}</section>
   </>
 }
