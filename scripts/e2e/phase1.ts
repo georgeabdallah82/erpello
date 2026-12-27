@@ -19,6 +19,7 @@ import { measureChecks } from './measures'
 import { packChecks } from './packs'
 import { priceChecks } from './supplier-prices'
 import { CUSTOMER_PAGES, customerChecks } from './customers'
+import { INVOICE_PAGES, invoiceChecks } from './invoices'
 import { VALUE_PAGES, valueChecks } from './stock-value'
 import { STOCK_PAGES, stockChecks } from './stock'
 
@@ -134,8 +135,8 @@ async function main() {
       assert.equal((await maya.join(supportLink)).status, 410, 'a link works once')
       await maya.signIn()
       assert.match((await maya.ok('/admin')).text, /Maya Saad/)
-      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import', ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', '/admin/transfers/new']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
-      assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403); for (const path of ['bills', 'supplier-payments']) { assert.equal((await maya.send(`/api/admin/${path}`, 'POST', {})).status, 403); assert.equal((await maya.send(`/api/admin/${path}/x`, 'PATCH', {})).status, 403) } assert.equal((await maya.send('/api/admin/products/import', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/export')).status, 403); assert.equal((await maya.send('/api/admin/stock-value/export')).status, 403)
+      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import', ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', '/admin/transfers/new']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
+      assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403); for (const path of ['bills', 'supplier-payments', 'invoices', 'customer-payments']) { assert.equal((await maya.send(`/api/admin/${path}`, 'POST', {})).status, 403); assert.equal((await maya.send(`/api/admin/${path}/x`, 'PATCH', {})).status, 403) } assert.equal((await maya.send('/api/admin/products/import', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/export')).status, 403); assert.equal((await maya.send('/api/admin/stock-value/export')).status, 403)
       assert.equal((await maya.send('/api/admin/company', 'PATCH', { name: 'X', country: 'LB', timeZone: 'Asia/Beirut' })).status, 403)
       assert.equal((await maya.send('/api/admin/users', 'POST', { name: 'X', email: 'x@x.example', role: 'SUPER_ADMIN' })).status, 403)
     })
@@ -150,7 +151,8 @@ async function main() {
     await codeChecks({ BASE, page, product: products.path, check, shot })
     Object.assign(ONE, await priceChecks({ BASE, page, product: products.path, supplier: buying.supplier, check, shot }))
     const customers = await customerChecks({ BASE, page, product: products.path, check, shot }); Object.assign(ONE, customers.pages)
-    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
+    const invoices = await invoiceChecks({ BASE, page, password: PASSWORD, customer: customers.customer, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, invoices.pages)
+    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       for (const lang of ['en', 'ar']) {
         await context.addCookies([{ name: 'erpello_lang', value: lang, url: BASE }])
@@ -169,9 +171,9 @@ async function main() {
       await context.addCookies([{ name: 'erpello_lang', value: 'en', url: BASE }]); await page.setViewportSize({ width: 1280, height: 860 })
     })
     await check('no error in the browser on any page', async () => {
-      // Refused on purpose (409): a name and a code already taken, an import after someone else's change, more sent than there is, a count of what changed meanwhile, a batch bigger than the shelf, paying more than is owed, and a customer whose phone another one has. Exactly those.
+      // Refused on purpose (409): a name and a code already taken, an import after someone else's change, more sent than there is, a count of what changed meanwhile, a batch bigger than the shelf, paying more than is owed, a customer whose phone another one has, and an invoice over the customer's limit. Exactly those.
       const taken = problems.filter(p => /status of 409/.test(p))
-      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import', 'transfers', 'stock', 'batches', 'payables', 'customers']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
+      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import', 'transfers', 'stock', 'batches', 'payables', 'customers', 'invoices']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
     })
 
     // ---- One company against the other ----
@@ -197,6 +199,7 @@ async function main() {
       assert.equal((await omar.send(`/api/files/${products.photo}`)).status, 404)
       const [transferId, takeId] = [stock.transfer, stock.take].map(p => p.split('/').at(-1)), item = { productId: products.id, locationId: stock.location }
       assert.deepEqual((await omar.ok(`/api/admin/stock/find?q=koura&location=${stock.location}`)).data.items, []); assert.deepEqual((await omar.ok(`/api/admin/labels?product=${products.id}`)).data.items, []); assert.deepEqual((await omar.ok(`/api/admin/labels?location=${stock.location}`)).data.items, []); assert.equal((await omar.send(`/api/admin/stock-takes/${takeId}/sheet`)).status, 404)
+      assert.deepEqual((await omar.ok('/api/admin/receivables?q=nazih')).data.customers, []); assert.deepEqual((await omar.ok(`/api/admin/invoices?customer=${customers.customer}&item=${products.id}:`)).data.items, [])
       const whole = { name: 'X', sku: 'X', basePrice: 1, status: 'ACTIVE' }
       for (const [path, method, body, status] of [
         [`/api/admin/products/${products.id}`, 'PATCH', { ...whole, updatedAt: '' }, 404], [`/api/admin/products/${products.id}`, 'DELETE', undefined, 404], [`/api/admin/products/${products.id}/duplicate`, 'POST', undefined, 404],
@@ -208,6 +211,8 @@ async function main() {
         ['/api/admin/batches', 'POST', { ...item, lot: 'X', quantity: 1 }, 400], ['/api/admin/batches', 'PATCH', { id: batches.batch, action: 'write-off', quantity: 1, reason: 'mine now' }, 404], ['/api/admin/batches', 'PATCH', { id: batches.batch, lot: 'X', remaining: 1 }, 404], ['/api/admin/batches', 'DELETE', { id: batches.batch }, 404],
         ['/api/admin/customers', 'PATCH', { id: customers.customer, name: 'X' }, 404], ['/api/admin/customers', 'DELETE', { id: customers.customer }, 404], [`/api/admin/customers/${customers.customer}/addresses`, 'POST', { line1: 'X', city: 'X' }, 404], [`/api/admin/customers/${customers.customer}/addresses`, 'DELETE', { id: 'x' }, 404], [`/api/admin/customers/${customers.customer}/price?productId=${products.id}`, 'GET', undefined, 404],
         ['/api/admin/price-lists', 'PATCH', { id: customers.list, name: 'XX' }, 404], ['/api/admin/price-lists', 'DELETE', { id: customers.list }, 404], [`/api/admin/price-lists/${customers.list}/prices`, 'POST', { productId: products.id, price: 1 }, 404], [`/api/admin/price-lists/${customers.list}/prices`, 'DELETE', { id: 'x' }, 404], [`/api/admin/price-lists/${customers.list}/prices/sheet`, 'GET', undefined, 404], [`/api/admin/price-lists/${customers.list}/prices?productId=${products.id}`, 'GET', undefined, 404],
+        ['/api/admin/invoices', 'POST', { clientRef: 'b-reaches-a', customerId: customers.customer, total: 5, lines: [{ description: 'X', quantity: 1, unitPrice: 5 }] }, 404], [`/api/admin/invoices/${invoices.invoice}`, 'PATCH', { action: 'void', reason: 'mine now' }, 404], [`/api/admin/invoices/${invoices.invoice}`, 'PATCH', { action: 'credit', clientRef: 'b-reaches-a', reason: 'mine now', amount: 1 }, 404],
+        ['/api/admin/customer-payments', 'POST', { clientRef: 'b-reaches-a', customerId: customers.customer, amount: 1, method: 'CASH', ahead: true }, 404], [`/api/admin/customer-payments/${invoices.payment}`, 'PATCH', { reason: 'mine now' }, 404], [`/api/admin/receivables/${customers.customer}`, 'PATCH', { action: 'terms', days: 1 }, 404], [`/api/admin/receivables/${customers.customer}`, 'PATCH', { action: 'writeOff', clientRef: 'b-reaches-a', amount: 1, reason: 'mine now' }, 404],
         [`/api/admin/suppliers/${buying.supplier}/prices`, 'POST', { productId: products.id, price: 1 }, 404], [`/api/admin/suppliers/${buying.supplier}/prices`, 'DELETE', { id: 'x' }, 404], [`/api/admin/suppliers/${buying.supplier}/prices/sheet`, 'GET', undefined, 404],
         ['/api/admin/suppliers', 'PATCH', { id: buying.supplier, name: 'X' }, 404], ['/api/admin/suppliers', 'DELETE', { id: buying.supplier }, 404], ['/api/admin/purchase-orders', 'POST', { supplierId: buying.supplier, locationId: stock.location, lines: [{ productId: products.id, quantity: 1 }] }, 400], ['/api/admin/purchase-orders', 'POST', { action: 'reorder', lines: [{ productId: products.id, quantity: 1, coming: 0 }] }, 400],
         ...['place', 'reopen', 'cancel', 'finish'].map(action => [`/api/admin/purchase-orders/${buying.order.split('/').at(-1)}`, 'PATCH', { action }, 404] as const), [`/api/admin/purchase-orders/${buying.order.split('/').at(-1)}`, 'PATCH', { action: 'receive', lines: [{ id: 'x', quantity: 1 }] }, 404],
