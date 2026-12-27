@@ -166,6 +166,7 @@ table td:first-child { min-inline-size: 130px; }
 .nowrap { flex-wrap: nowrap; }
 .end { justify-content: end; }
 .filters { align-items: end; padding: 16px; background: var(--panel); border-radius: var(--round); }
+.card .filters { padding: 0; }
 .filters .tick { min-block-size: 42px; align-items: center; }
 .filters .tick input { margin: 0; }
 .filters .field { flex: 1 1 200px; max-inline-size: 360px; }

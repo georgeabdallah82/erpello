@@ -136,8 +136,10 @@ async function main() {
       assert.equal((await maya.join(supportLink)).status, 410, 'a link works once')
       await maya.signIn()
       assert.match((await maya.ok('/admin')).text, /Maya Saad/)
-      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import', ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, ...TILL_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', '/admin/transfers/new']) assert.match((await maya.send(path)).text, /can’t open this page/, path)
-      assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403); for (const path of ['bills', 'supplier-payments', 'invoices', 'customer-payments']) { assert.equal((await maya.send(`/api/admin/${path}`, 'POST', {})).status, 403); assert.equal((await maya.send(`/api/admin/${path}/x`, 'PATCH', {})).status, 403) } for (const path of ['shifts', 'cash', 'sales', 'returns', 'payments', 'registers', 'rate', 'pin']) assert.equal((await maya.send(`/api/admin/till/${path}`, 'POST', {})).status, 403, path); assert.equal((await maya.send('/api/admin/products/import', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/export')).status, 403); assert.equal((await maya.send('/api/admin/stock-value/export')).status, 403)
+      for (const path of ['/admin/users', '/admin/activity', '/admin/settings', '/admin/health', '/admin/products/prices', '/admin/products/new', '/admin/products/import', ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, '/admin/till/setup', '/admin/bills/new', '/admin/purchase-orders/new', '/admin/transfers/new']) assert.match((await maya.send(path)).text, /<h1>You can’t open this page<\/h1>/, path)
+      // A cashier may sell, and nothing around it.
+      for (const path of ['/admin/till', '/admin/till/sales', '/admin/till/shifts']) assert.doesNotMatch((await maya.ok(path)).text, /<h1>You can’t open this page/, path)
+      assert.equal((await maya.send('/api/admin/products', 'POST', {})).status, 403); for (const path of ['bills', 'supplier-payments', 'invoices', 'customer-payments']) { assert.equal((await maya.send(`/api/admin/${path}`, 'POST', {})).status, 403); assert.equal((await maya.send(`/api/admin/${path}/x`, 'PATCH', {})).status, 403) } for (const path of ['registers', 'rate', 'pin']) assert.equal((await maya.send(`/api/admin/till/${path}`, 'POST', {})).status, 403, path); assert.equal((await maya.send('/api/admin/products/import', 'POST', {})).status, 403); assert.equal((await maya.send('/api/admin/products/export')).status, 403); assert.equal((await maya.send('/api/admin/stock-value/export')).status, 403)
       assert.equal((await maya.send('/api/admin/company', 'PATCH', { name: 'X', country: 'LB', timeZone: 'Asia/Beirut' })).status, 403)
       assert.equal((await maya.send('/api/admin/users', 'POST', { name: 'X', email: 'x@x.example', role: 'SUPER_ADMIN' })).status, 403)
     })
@@ -161,7 +163,7 @@ async function main() {
         for (const width of [1280, 390]) {
           await page.setViewportSize({ width, height: 860 })
           for (const path of [...PAGES, ...Object.values(ONE)]) {
-            await page.goto(BASE + path); await page.locator('h1').waitFor()
+            assert.equal((await page.goto(BASE + path)).status(), 200, path); await page.locator('h1').waitFor()
             assert.equal(await page.locator('html').getAttribute('dir'), lang === 'ar' ? 'rtl' : 'ltr')
             const over = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
             assert.ok(over <= 0, `${path} ${lang} ${width}: ${over}px too wide`)
@@ -175,8 +177,7 @@ async function main() {
     await check('no error in the browser on any page', async () => {
       // Refused on purpose (409): a name and a code already taken, an import after someone else's change, more sent than there is, a count of what changed meanwhile, a batch bigger than the shelf, paying more than is owed, a customer whose phone another one has, and an invoice over the customer's limit. Exactly those.
       const taken = problems.filter(p => /status of 409/.test(p))
-      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import', 'transfers', 'stock', 'batches', 'payables', 'customers', 'invoices']); // And a sale that waited for a manager's PIN (403).
-      const asked = problems.filter(p => /status of 403/.test(p) && p.includes('/api/admin/till/sales')); assert.equal(asked.length, 1); assert.deepEqual(problems.filter(p => !taken.includes(p) && !asked.includes(p)), [])
+      assert.deepEqual(taken.map(p => p.match(/admin\/([\w/]+)/)![1].replace(/\/(?!import)[\w-]+$/, '')), ['categories', 'products', 'products/import', 'transfers', 'stock', 'batches', 'payables', 'customers', 'invoices']); assert.deepEqual(problems.filter(p => !taken.includes(p)), [])
     })
 
     // ---- One company against the other ----

@@ -734,7 +734,7 @@ export const ar: Record<MessageKey, string> = {
   'till.empty': 'امسح الباركود أو اختر صنفاً.',
   'till.less': 'إنقاص واحد',
   'till.more': 'زيادة واحد',
-  'till.subtotal': 'قبل الحسم والضريبة',
+  'till.subtotal': 'المجموع الفرعي',
   'till.vatInside': 'ضريبة القيمة المضافة {percent}%، ضمن المجموع',
   'till.discount': 'حسم',
   'till.offAmount': 'أو مبلغ محسوم',

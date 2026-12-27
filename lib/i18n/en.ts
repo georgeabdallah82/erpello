@@ -742,7 +742,7 @@ export const en = {
   'till.empty': 'Scan a barcode or choose an item.',
   'till.less': 'One less',
   'till.more': 'One more',
-  'till.subtotal': 'Before discount and VAT',
+  'till.subtotal': 'Subtotal',
   'till.vatInside': 'VAT {percent}%, inside the total',
   'till.discount': 'Discount',
   'till.offAmount': 'Or an amount off',
