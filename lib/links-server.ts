@@ -4,6 +4,7 @@ import { linkToken, type LinkKind, type LinkTo } from '@/lib/company/link'
 import { settleRecent, takesCards } from '@/lib/online-payments'
 import { deliveryWorth, orderPage } from '@/lib/orders-server'
 import type { Permission } from '@/lib/permissions'
+import { paperOf } from '@/lib/papers-server'
 import { db } from '@/lib/prisma'
 import { invoicePage } from '@/lib/receivables-server'
 import { userError } from '@/lib/user-error'
@@ -44,10 +45,10 @@ export async function linkPage(to: LinkTo, ref: string) {
   const company = await getCompanyProfile()
   if (to.kind === 'invoice') {
     await settleRecent(to.id, 'page')
-    const x = (await invoicePage(to.id))!, [cards, tried] = await Promise.all([takesCards(), ref ? db.invoicePayment.findFirst({ where: { gatewayRef: ref, invoiceId: to.id }, select: { status: true, amount: true } }) : null])
-    return { kind: 'invoice' as const, company, x, cards, tried }
+    const x = (await invoicePage(to.id))!, [cards, own, tried] = await Promise.all([takesCards(), paperOf(x.invoice.kind === 'DEBIT_NOTE' ? 'debitNote' : 'customerInvoice'), ref ? db.invoicePayment.findFirst({ where: { gatewayRef: ref, invoiceId: to.id }, select: { status: true, amount: true } }) : null])
+    return { kind: 'invoice' as const, company, own, x, cards, tried }
   }
-  if (to.kind === 'quote') return { kind: 'quote' as const, company, x: (await orderPage('QUOTE', to.id))! }
+  if (to.kind === 'quote') return { kind: 'quote' as const, company, own: await paperOf('salesQuote'), x: (await orderPage('QUOTE', to.id))! }
   const [driver, rows, today] = await Promise.all([db.driver.findUniqueOrThrow({ where: { id: to.id }, select: { name: true } }), db.salesDelivery.findMany({ where: { driverId: to.id, status: 'OUT' }, orderBy: [{ leftOn: 'asc' }, { number: 'asc' }], take: 100, include: { lines: { include: { orderLine: true }, orderBy: { orderLine: { position: 'asc' } } }, order: { include: { customer: { select: { name: true, phone: true } } } } } }), companyToday()])
   return { kind: 'driver' as const, company, driver, today, rows: rows.map(d => ({ id: d.id, number: d.number, leftOn: day(d.leftOn), customer: d.order.customer, address: d.address, note: d.note, total: deliveryWorth(d.order, d.lines), lines: d.lines.map(l => ({ id: l.id, description: l.orderLine.description, quantity: l.quantity, measure: l.orderLine.measure, packName: l.orderLine.packName, packSize: l.orderLine.packSize })) })) }
 }

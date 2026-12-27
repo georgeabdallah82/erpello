@@ -6,6 +6,7 @@ import { syncBooks } from '@/lib/accounting-sync'
 import { runAsCompany } from '@/lib/company/current'
 import { deliveryArrived, deliveryBack, orderPage, saveOrder as saveSale, sendDelivery } from '@/lib/orders-server'
 import { billPage, createBill, debitBill, returnGoods, supplierDebits } from '@/lib/payables-server'
+import { linkPage } from '@/lib/links-server'
 import { paperList, paperOf, savePaper, savePaperLook } from '@/lib/papers-server'
 import * as prisma from '@/lib/prisma'
 import { readProduct } from '@/lib/product-input'
@@ -146,6 +147,8 @@ describe('printed documents', () => {
     for (const prefix of ['CN', 'S', 'BILL', 'DB']) await assert.rejects(save({ prefix, next: now }), key('papers.err.taken')); await assert.rejects(savePaper({ kind: 'tillSale', prefix: 'X', next: 1 }), UserError)
     await save({ prefix: 'f-26-', next: 500, title: 'Bill of sale', noteAr: '\u0634\u0643\u0631\u0627', signatures: true }); const who = await customer(), text = [{ productId: undefined, variantId: null, description: 'Work', quantity: 1, unitPrice: 100, vat: false } as never]
     assert.equal((await invoice(who, text, { total: 100 })).number, 'F-26-00500'); assert.equal(await next('customerInvoice'), 501); assert.equal((await paperOf('customerInvoice'))?.title, 'Bill of sale')
+    // Someone with a link sees them too.
+    const shown = await db.customerInvoice.findFirstOrThrow({ where: { number: 'F-26-00500' } }); assert.equal((await linkPage({ kind: 'invoice', id: shown.id, version: shown.linkVersion }, ''))!.own?.title, 'Bill of sale')
     // Back to the usual: the count goes on. What it used stays its own.
     await save({ prefix: 'INV', next: 501 }); assert.equal((await invoice(who, text, { total: 100 })).number, 'INV-00501'); await assert.rejects(savePaper({ kind: 'debitNote', prefix: 'F-26', next: 100 }), key('papers.err.taken'))
     const both = await Promise.allSettled(['salesQuote', 'creditNote'].map(kind => savePaper({ kind, prefix: 'SAME', next: 9000 }))); assert.equal(both.filter(b => b.status === 'fulfilled').length, 1)
