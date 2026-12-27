@@ -8,6 +8,7 @@ model CustomerQuote {
   id            String              @id @default(cuid())
   number        String              @unique
   userId        String
+  customer Customer @relation(fields: [userId], references: [id], onDelete: Restrict)
   currency      String
   total         Int
   vatBps        Int                 @default(0)

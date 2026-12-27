@@ -1,10 +1,8 @@
 import { Prisma } from '@prisma/client'
-import { ar } from '@/lib/i18n/ar'
-import { en } from '@/lib/i18n/en'
 import type { MessageKey, Translate } from '@/lib/i18n'
 import { MAX_CENTS } from '@/lib/money'
 import { db } from '@/lib/prisma'
-import { fold, parseMoney, type Problem } from '@/lib/product-sheet'
+import { matchPrices, readPriceTable, type SheetProblem } from '@/lib/price-sheet'
 import { TIMES, readUnit, type Tx } from '@/lib/stock'
 import type { Table } from '@/lib/table-file'
 import type { TheirPrice } from '@/lib/their-prices'
@@ -94,43 +92,12 @@ export async function priceSheet(supplier: { id: string; name: string }, t: Tran
   return buildXlsx([{ name: t('asks.title'), rows: [COLUMNS.map(c => t(c)), ...rows.map((r): Cell[] => [r.sku, r.barcode, r.supplierCode, r.name, r.size, r.packName, r.price === null ? null : r.price / 100])], widths: [18, 18, 18, 36, 18, 14, 12], textColumns: [0, 1, 2] }])
 }
 
-type Item = { code: string; kind: number; productId: string; variantId: string | null; packName: string | null }
-export type SheetProblem = Problem & { line: number }
-// Rows without a price are left out. One wrong row stops the whole file, and each is named.
+// Found by the SKU, else the barcode, else the supplier's own code. A row without a price is left out.
 export async function importPrices(supplierId: string, table: Table): Promise<{ done: (Outcome & { supplier: string }) | null; problems: SheetProblem[] }> {
-  const at = (key: MessageKey) => table.headers.findIndex(h => fold(h) === fold(en[key]) || fold(h) === fold(ar[key])), sku = at('products.sku'), barcode = at('products.barcode'), code = at('asks.code'), pack = at('packs.unit'), price = at('asks.price')
-  if ((sku < 0 && barcode < 0 && code < 0) || price < 0) throw userError('asks.err.columns')
-  const cell = (cells: string[], i: number) => (i < 0 ? '' : (cells[i] ?? '').trim())
-  // Found by the SKU, else the barcode, else the supplier's own code.
-  const rows = table.rows.map(r => { const by = [sku, barcode, code].findIndex(i => cell(r.cells, i)); return { line: r.line, by, find: by < 0 ? '' : cell(r.cells, [sku, barcode, code][by]), theirs: readCode(cell(r.cells, code)), pack: cell(r.cells, pack), price: cell(r.cells, price) } }).filter(r => r.price)
-  if (!rows.length) throw userError('asks.err.noPrices')
-  if (rows.length > MAX_PRICES) throw userError('asks.err.tooMany', 400, undefined, { max: MAX_PRICES })
+  const sheet = readPriceTable(table, { price: 'asks.price', pack: 'packs.unit', theirs: 'asks.code', columnsError: 'asks.err.columns' }, MAX_PRICES)
   return db.$transaction(async tx => {
-    const supplier = await heldSupplier(tx, supplierId), wanted = JSON.stringify([...new Set(rows.map(r => r.find.toLowerCase()))])
-    const items = await tx.$queryRaw<Item[]>`SELECT * FROM (
-        SELECT lower("sku") AS code, 0 AS kind, "id" AS "productId", NULL AS "variantId", NULL AS "packName" FROM "Product" UNION ALL SELECT lower("sku"), 0, "productId", "id", NULL FROM "ProductVariant"
-        UNION ALL SELECT lower("barcode"), 1, "id", NULL, NULL FROM "Product" UNION ALL SELECT lower("barcode"), 1, "productId", "id", NULL FROM "ProductVariant" UNION ALL SELECT lower("code"), 1, "productId", "variantId", "packName" FROM "ProductBarcode"
-        UNION ALL SELECT lower("supplierCode"), 2, "productId", "variantId", "packName" FROM "SupplierPrice" WHERE "supplierId" = ${supplierId}) x WHERE x.code IN (SELECT jsonb_array_elements_text(${wanted}::jsonb))`
-    const byCode = new Map<string, Item[]>()
-    for (const i of items) byCode.set(`${i.kind}:${i.code}`, [...(byCode.get(`${i.kind}:${i.code}`) ?? []), i])
-    const packs = await tx.productPack.findMany({ where: { productId: { in: [...new Set(items.map(i => i.productId))] } } }), problems: SheetProblem[] = [], next = new Map<string, Row & { item: string }>()
-    for (const r of rows) {
-      const found = r.by < 0 ? [] : byCode.get(`${r.by}:${r.find.toLowerCase()}`) ?? [], units = new Set(found.map(f => `${f.productId}:${f.variantId ?? ''}`)), cents = parseMoney(r.price)
-      if (r.by < 0) { problems.push({ line: r.line, key: 'asks.err.noItem' }); continue }
-      if (!found.length) { problems.push({ line: r.line, key: 'asks.err.item', vars: { code: r.find } }); continue }
-      // Their code can stand for a box and for a piece of the same item, but not for two items.
-      if (units.size > 1) { problems.push({ line: r.line, key: 'asks.err.codeTwo', vars: { code: r.find } }); continue }
-      if (cents === null || cents < 1 || cents > MAX_CENTS) { problems.push({ line: r.line, key: 'asks.err.amount', vars: { value: r.price.slice(0, 40) } }); continue }
-      const [f] = found, one = fold(r.pack), single = !one || ['packs.piece', 'measure.KG', 'measure.L', 'measure.M'].some(k => one === fold(en[k as MessageKey]) || one === fold(ar[k as MessageKey]))
-      // The code of a box, without saying a pack, means the box.
-      if (!one && found.length > 1) { problems.push({ line: r.line, key: 'asks.err.whichPack', vars: { code: r.find } }); continue }
-      const named = one ? (single ? null : r.pack) : f.packName, own = named === null ? null : packs.find(p => p.productId === f.productId && fold(p.name) === fold(named))
-      if (own === undefined) { problems.push({ line: r.line, key: 'asks.err.pack', vars: { name: named!, code: r.find } }); continue }
-      const row = { productId: f.productId, variantId: f.variantId, packName: own?.name ?? null, packSize: own?.size ?? null, price: cents, supplierCode: r.theirs, item: r.find }
-      if (next.has(keyOf(row))) problems.push({ line: r.line, key: 'asks.err.twice', vars: { code: r.find } })
-      else next.set(keyOf(row), row)
-    }
+    const supplier = await heldSupplier(tx, supplierId), { rows, problems } = await matchPrices(tx, sheet, { noItem: 'asks.err.noItem', whichPack: 'asks.err.whichPack' }, supplierId)
     if (problems.length) return { done: null, problems }
-    return { done: { supplier: supplier.name, ...await store(tx, supplierId, [...next.values()], true) }, problems }
+    return { done: { supplier: supplier.name, ...await store(tx, supplierId, rows.map(({ theirs, ...r }) => ({ ...r, supplierCode: readCode(theirs) })), true) }, problems }
   }, TIMES)
 }

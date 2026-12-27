@@ -13,28 +13,25 @@ model PriceList {
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
   items         PriceListItem[]
-  customers     PriceListCustomer[]
+  customers     Customer[]
+  group         CustomerTag?        @relation(fields: [customerTagId], references: [id], onDelete: Restrict)
 }
 
 model PriceListItem {
-  id          String    @id @default(cuid())
+  id          String          @id @default(cuid())
   priceListId String
   productId   String
-  // '' for the whole product (every option), else the option's id.
-  variantKey  String    @default("")
+  // Empty: the whole product, or every size without a price of its own on the list.
+  variantId   String?
+  // The pack as it was when the price was set, like SupplierPrice. One row for each way to sell it: the unique index is in
+  // the migration, because empty values count there.
+  packName    String?
+  packSize    Int?
   price       Int
-  updatedAt   DateTime  @updatedAt
-  priceList   PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
-  @@unique([priceListId, productId, variantKey])
+  updatedAt   DateTime        @default(now()) @updatedAt
+  priceList   PriceList       @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  product     Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant     ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
   @@index([productId])
-}
-
-// One list per customer, chosen by hand. It wins over a list given by a tag.
-model PriceListCustomer {
-  userId       String    @id
-  priceListId  String
-  assignedById String?
-  createdAt    DateTime  @default(now())
-  priceList    PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
-  @@index([priceListId])
+  @@index([variantId])
 }
