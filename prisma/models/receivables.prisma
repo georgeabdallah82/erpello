@@ -35,6 +35,11 @@ model CustomerInvoice {
   linkOffAt     DateTime?
   linkExpiresOn DateTime?
   linkVersion   Int                 @default(0)
+  // Where its goods left from; empty when it had none. vatIncluded: the lines' totals have their VAT inside.
+  locationId    String?
+  location      StoreLocation? @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  vatIncluded   Boolean   @default(false)
+  entries       CustomerAccountEntry[]
   lines       CustomerInvoiceLine[]
   payments    InvoicePayment[]
   proofs      InvoicePaymentProof[]
@@ -51,8 +56,18 @@ model CustomerInvoiceLine {
   description String
   productId   String?
   quantity    Int
+  // Of a whole one (a piece, a kilo), or of the pack it is sold in. quantity is in pieces or thousandths, like all stock.
   unitPrice   Int
   total       Int
+  position    Int      @default(0)
+  variantId   String?
+  packName    String?
+  packSize    Int?
+  measure     String   @default("PIECE")
+  discountBps Int      @default(0)
+  vatBps      Int      @default(0)
+  vatAmount   Int      @default(0)
+  credited    CreditNoteLine[]
 
   @@index([invoiceId])
 }
@@ -131,6 +146,9 @@ model CreditNote {
   reason       String
   issuedOn     DateTime
   payoutMethod String?
+  // Where goods that came back were put; empty when none did.
+  locationId   String?
+  location     StoreLocation?   @relation(fields: [locationId], references: [id], onDelete: Restrict)
   payoutAmount Int              @default(0)
   createdById  String?
   clientRef    String?          @unique
@@ -149,6 +167,13 @@ model CreditNoteLine {
   quantity     Int
   unitPrice    Int
   total        Int
+  vatAmount    Int        @default(0)
+  invoiceLineId String?
+  invoiceLine  CustomerInvoiceLine? @relation(fields: [invoiceLineId], references: [id], onDelete: Restrict)
+  productId    String?
+  variantId    String?
+  measure      String     @default("PIECE")
 
   @@index([creditNoteId])
+  @@index([invoiceLineId])
 }

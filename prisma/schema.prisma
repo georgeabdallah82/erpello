@@ -282,6 +282,7 @@ model InventoryMovement {
   actorId        String?
   createdAt      DateTime              @default(now())
   inventory      InventoryItem         @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  @@index([referenceId])
   @@index([inventoryId, createdAt])
 }
 
@@ -898,8 +899,16 @@ model CustomerAccountEntry {
   currency     String
   orderId      String?
   returnId     String?
-  // An invoice's own charge, or the entry voiding it (prisma/models/receivables.prisma)
+  // Its invoice: the charge itself, or what was paid or credited for that one (prisma/models/receivables.prisma)
   invoiceId    String?
+  invoice      CustomerInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  // A payment's own number (RCT-00001), its day, and a cheque or transfer number.
+  number       String?  @unique
+  onDay        DateTime @default(dbgenerated("CURRENT_DATE")) @db.Date
+  reference    String?
+  voidedAt     DateTime?
+  voidedById   String?
+  voidReason   String?
   // PAYMENT: CASH, CASH_LBP, CARD, BANK_TRANSFER
   method       String?
   lbp          Int?

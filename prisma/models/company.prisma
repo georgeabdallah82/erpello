@@ -15,6 +15,11 @@ model CompanyProfile {
   timeZone  String   @default("Asia/Beirut")
   language  String   @default("en")
   currency  String   @default("USD")
+  // Its VAT, in hundredths of a percent (0: none), and whether the prices it sets already have it inside (lib/vat.ts).
+  vatBps        Int      @default(0)
+  pricesWithVat Boolean  @default(true)
+  // At the foot of every invoice: bank details, thanks.
+  invoiceNote   String?
   updatedAt DateTime @default(now()) @updatedAt
 }
 

@@ -6,7 +6,7 @@ import { userError } from '@/lib/user-error'
 // The places a company keeps stock: shops, warehouses, a van. One of them is the usual one, chosen first everywhere.
 // Tables that name a location without letting the database refuse its deletion; tests/db/stock.dbtest.ts fails when a
 // new table names one and is in neither list.
-export const LOCATION_HISTORY = ['Fulfillment', 'StockBatch', 'StockTake', 'SupplierReturn'] as const
+export const LOCATION_HISTORY = ['CreditNote', 'CustomerInvoice', 'Fulfillment', 'StockBatch', 'StockTake', 'SupplierReturn'] as const
 export const LOCATION_LINKED = ['InventoryItem', 'InventoryTransfer', 'PurchaseOrder'] as const
 
 export const locationList = () => db.storeLocation.findMany({ orderBy: [{ isDefault: 'desc' }, { status: 'asc' }, { name: 'asc' }] })

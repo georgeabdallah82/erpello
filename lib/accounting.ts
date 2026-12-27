@@ -11,7 +11,7 @@ export const ACCOUNT_KEYS = ['cash', 'bank', 'card', 'receivable', 'vat_input', 
 export type AccountKey = typeof ACCOUNT_KEYS[number]
 export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE'
 // What an entry came from. `memo` says which one; the page adds these words in the reader's language.
-export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery', 'bill', 'supplier_payment', 'supplier_return', 'cost_change'] as const
+export const ENTRY_SOURCES = ['opening_stock', 'stock_take', 'stock_change', 'transfer_missing', 'delivery', 'bill', 'supplier_payment', 'supplier_return', 'cost_change', 'invoice', 'customer_payment', 'credit_note', 'payout', 'write_off'] as const
 export type EntrySource = typeof ENTRY_SOURCES[number]
 export type Line = { account: AccountKey; debit?: number; credit?: number }
 // A document's wanted lines on its own day. No lines = it should have posted nothing (a voided bill).
@@ -52,7 +52,7 @@ export function deliveryPosting(r: { id: string; number: string; date: string; s
 }
 const named = (...parts: (string | null)[]) => parts.filter(Boolean).join(' \u00b7 ')
 // Where money that is not the till's goes in and out.
-const moneyAccount = (method: string | null): AccountKey => method === 'CASH' ? 'cash' : 'bank'
+const moneyAccount = (method: string | null): AccountKey => method === 'CASH' || method === 'CASH_LBP' ? 'cash' : 'bank'
 // A bill entered by hand. Freight and customs (`landed`) are part of what the goods cost: what is still in stock is taken
 // back out of that account by the change of cost (costPosting). A delivery's bill posts nothing: the delivery did. `date`: the day it was voided, once it was.
 export function billPosting(b: { id: string; number: string; supplier: string; date: string; total: number; vat: number; voided: boolean; landed?: boolean }): Posting {
@@ -78,6 +78,24 @@ const signed = (account: AccountKey, n: number): Line[] => n > 0 ? [{ account, d
 // counted as opening stock before anyone said what it cost, which is the owner's.
 export function costPosting(c: { id: string; date: string; memo: string; value: number; opening: number; landed?: boolean }): Posting {
   return { documentKey: `cost:${c.id}`, source: 'cost_change', date: c.date, memo: c.memo, lines: [...signed('stock', c.value), ...signed('equity', -c.opening), ...signed(c.landed ? 'cogs' : 'stock_adjustments', c.opening - c.value)] }
+}
+
+// ---- Selling ----
+// An invoice: owed by the customer, earned without its VAT, and the goods out at what they cost. `stock`: what the invoice did to
+// the value of the stock (less than zero: it left). Voided, the goods came back at what they cost by then, and only that
+// difference stays.
+export function invoicePosting(i: { id: string; number: string; customer: string; date: string; total: number; vat: number; stock: number; voided: boolean }): Posting {
+  return { documentKey: `inv:${i.id}`, source: 'invoice', date: i.date, memo: named(i.number, i.customer), lines: [
+    ...(i.voided ? [] : [{ account: 'receivable' as const, debit: i.total }, ...signed('sales', i.vat - i.total), ...signed('tax', -i.vat)]), ...signed('stock', i.stock), ...signed('cogs', -i.stock)] }
+}
+// Part of an invoice taken back, with its VAT; goods that came back are in stock again.
+export function creditNotePosting(c: { id: string; number: string; customer: string; date: string; total: number; vat: number; stock: number }): Posting {
+  return { documentKey: `cn:${c.id}`, source: 'credit_note', date: c.date, memo: named(c.number, c.customer), lines: [...signed('refunds', c.total - c.vat), ...signed('tax', c.vat), { account: 'receivable', credit: c.total }, ...signed('stock', c.stock), ...signed('cogs', -c.stock)] }
+}
+// Money in from a customer, given back to one, or given up on. A card's money is on its way to the bank until it arrives.
+export function customerEntryPosting(e: { id: string; type: string; number: string | null; customer: string; date: string; amount: number; method: string | null; voided: boolean }): Posting {
+  const source = e.type === 'PAYMENT' ? 'customer_payment' : e.type === 'PAYOUT' ? 'payout' : 'write_off', other: AccountKey = e.type === 'WRITE_OFF' ? 'bad_debts' : e.method === 'CARD' ? 'card' : moneyAccount(e.method)
+  return { documentKey: `cust:${e.id}`, source, date: e.date, memo: named(e.number, e.customer), lines: e.voided ? [] : [...signed('receivable', e.amount), ...signed(other, -e.amount)] }
 }
 
 // ---- Reading ----
