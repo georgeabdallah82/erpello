@@ -18,20 +18,20 @@ import { addLines } from '@/lib/vat'
 // Every write first holds the customer, so two people selling to one customer are taken one after the other. A save
 // carries a `clientRef` made by the page: sent twice, it makes one record. The database itself refuses deleting any of
 // these or changing their money.
-const text = (raw: unknown, max: number) => String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
-const optional = (raw: unknown, max: number) => text(raw, max) || null
-const refOf = (raw: unknown) => { const r = text(raw, 80); if (!/^[\w-]{8,80}$/.test(r)) throw userError('error.invalid'); return r }
+export const text = (raw: unknown, max: number) => String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+export const optional = (raw: unknown, max: number) => text(raw, max) || null
+export const refOf = (raw: unknown) => { const r = text(raw, 80); if (!/^[\w-]{8,80}$/.test(r)) throw userError('error.invalid'); return r }
 function cents(raw: unknown, min = 1, max = MAX_AMOUNT) {
   if (!Number.isInteger(raw) || (raw as number) < min || (raw as number) > max) throw userError('bills.err.amount')
   return raw as number
 }
-const reasonOf = (raw: unknown) => { const reason = text(raw, 200); if (reason.length < 3) throw userError('receive.err.reason'); return reason }
+export const reasonOf = (raw: unknown) => { const reason = text(raw, 200); if (reason.length < 3) throw userError('receive.err.reason'); return reason }
 async function pastDay(raw: unknown) {
   const today = await companyToday(), on = readDay(raw) ?? readDay(today)!
   if (day(on) > today) throw userError('bills.err.future')
   return on
 }
-async function openMonth(tx: Tx, on: Date) {
+export async function openMonth(tx: Tx, on: Date) {
   const month = day(on).slice(0, 7)
   if (await tx.accountingPeriodClose.findUnique({ where: { month } })) throw userError('purchases.err.closed', 409, undefined, { month })
 }
@@ -67,7 +67,7 @@ export async function linePrices(customerId: string, units: Unit[]): Promise<Lin
     return [{ ...u, taxable: p.taxable, packs: p.packs, prices: [null, ...p.packs].map(k => ({ size: k?.size ?? null, price: listPrice(list, item, k).price })) }]
   })
 }
-export type FoundCustomer = { id: string; name: string; code: string; phone: string | null; days: number; owed: number }
+export type FoundCustomer = { id: string; name: string; code: string; phone: string | null; days: number; owed: number; address?: string }
 export async function findCustomers(raw: unknown, id = ''): Promise<FoundCustomer[]> {
   const q = String(raw ?? '').trim().slice(0, 120), digits = q.replace(/\D/g, '').replace(/^0+/, '')
   if (!id && q.length < 2) return []
@@ -76,8 +76,8 @@ export async function findCustomers(raw: unknown, id = ''): Promise<FoundCustome
     ORDER BY lower(c."name"), c."id" LIMIT 25`
   return rows.map(r => ({ ...r, owed: Number(r.owed) }))
 }
-type RawLine = { unit: ReturnType<typeof readItem> | null; description: string; quantity: number; unitPrice: number; packName: string | null; packSize: number | null; discountBps: number; vat: boolean }
-function readLines(raw: unknown): RawLine[] {
+export type RawLine = { unit: ReturnType<typeof readItem> | null; description: string; quantity: number; unitPrice: number; packName: string | null; packSize: number | null; discountBps: number; vat: boolean }
+export function readLines(raw: unknown): RawLine[] {
   if (!Array.isArray(raw) || !raw.length) throw userError('invoices.err.empty')
   if (raw.length > MAX_LINES) throw userError('invoices.err.tooMany', 400, undefined, { max: MAX_LINES })
   return (raw as Record<string, unknown>[]).map(l => {
@@ -87,7 +87,7 @@ function readLines(raw: unknown): RawLine[] {
     return { unit, description, quantity: readQuantity(l?.quantity, 1, unit?.measure), unitPrice: cents(l?.unitPrice, 0, MAX_CENTS), packName: unit && pack ? String(pack.name ?? '') : null, packSize: unit && pack ? Number(pack.size) : null, discountBps, vat: l?.vat === true }
   })
 }
-function readMoney(input: Record<string, unknown>) {
+export function readMoney(input: Record<string, unknown>) {
   const method = RECEIVE_METHODS.find(m => m === input.method)
   if (!method) throw userError('bills.err.method')
   if (method !== 'CASH_LBP') return { method, amount: cents(input.amount), lbp: null, rate: null }
@@ -99,10 +99,48 @@ function readMoney(input: Record<string, unknown>) {
 const writePayment = async (tx: Tx, actorId: string, p: { userId: string; invoiceId: string | null; onDay: Date; currency: string; clientRef: string; shiftId?: string | null; reference?: unknown; note?: unknown } & ReturnType<typeof readMoney>) =>
   tx.customerAccountEntry.create({ data: { type: 'PAYMENT', number: await nextNumber(tx, 'customerPayment', 'RCT'), userId: p.userId, invoiceId: p.invoiceId, amount: -p.amount, currency: p.currency, method: p.method, lbp: p.lbp, rate: p.rate, shiftId: p.shiftId, onDay: p.onDay, reference: optional(p.reference, 60), note: optional(p.note, 500), actorId, clientRef: p.clientRef } })
 export const invoiceRef = (id: string) => `invoice:${id}`, creditRef = (id: string) => `creditnote:${id}`
-const together = (rows: (Unit & { measure: string; quantity: number })[]) => {
+export const together = (rows: (Unit & { measure: string; quantity: number })[]) => {
   const sums = new Map<string, Unit & { quantity: number }>()
   for (const { productId, variantId, quantity } of rows) { const s = sums.get(unitKey({ productId, variantId })); if (s) s.quantity += quantity; else sums.set(unitKey({ productId, variantId }), { productId, variantId, quantity }) }
   return [...sums.values()]
+}
+
+// What was typed, checked against the products and worked out: the lines, and which of them are goods kept in stock.
+export async function priceLines(tx: Tx, raw: RawLine[], vatBps: number, vatIncluded: boolean) {
+  const products = new Map((await tx.product.findMany({ where: { id: { in: raw.flatMap(l => l.unit?.productId ?? []) } }, select: { id: true, name: true, measure: true, trackInventory: true, packs: true, variants: { select: { id: true, name: true } } } })).map(p => [p.id, p])), goods: (Unit & { measure: string; quantity: number })[] = []
+  const lines = raw.map((l, position) => {
+    const own = { position, quantity: l.quantity, unitPrice: l.unitPrice, discountBps: l.discountBps, vatBps: l.vat ? vatBps : 0 }
+    if (!l.unit) return { ...own, description: l.description, productId: null, variantId: null, packName: null, packSize: null, measure: 'PIECE', ...lineAmounts({ ...own, pack: null, measure: 'PIECE' }, vatIncluded) }
+    const p = products.get(l.unit.productId), size = p?.variants.find(v => v.id === l.unit!.variantId) ?? null
+    if (!p || (l.unit.variantId && !size)) throw userError('products.err.gone', 404)
+    if (!l.unit.variantId && p.variants.length) throw userError('stock.err.item', 409)
+    if (p.measure !== l.unit.measure) throw userError('measure.err.changed', 409, undefined, { name: p.name })
+    const pack = l.packName === null ? null : p.packs.find(k => k.name === l.packName && k.size === l.packSize)
+    if (pack === undefined) throw userError('packs.err.gone', 409, undefined, { name: l.packName! })
+    if (pack && l.quantity % pack.size) throw userError('error.invalid')
+    const item = { productId: p.id, variantId: l.unit.variantId, measure: p.measure }
+    if (p.trackInventory) goods.push({ ...item, quantity: l.quantity })
+    return { ...own, ...item, description: sizeName(p.name, size?.name ?? null), packName: pack?.name ?? null, packSize: pack?.size ?? null, ...lineAmounts({ ...own, pack, measure: p.measure }, vatIncluded) }
+  })
+  return { lines, goods }
+}
+// `after`: what they would owe. More than they may is asked about, not blocked.
+export function withinLimit(customer: { name: string; limit: number }, after: number, anyway: unknown) {
+  if (customer.limit && after > customer.limit && anyway !== true) throw userError('invoices.err.limit', 409, 'OVER_LIMIT', { name: customer.name, limit: formatMoney(customer.limit, 'en'), owed: formatMoney(after, 'en') })
+}
+// The invoice itself, the goods it takes and what the customer owes for it. The customer is held already.
+type Made = { currency: string; vatBps: number; vatIncluded: boolean; total: number; vat: number; lines: { position: number; description: string; productId: string | null; variantId: string | null; packName: string | null; packSize: number | null; measure: string; quantity: number; unitPrice: number; discountBps: number; vatBps: number; vatAmount: number; total: number }[]; goods: (Unit & { measure: string; quantity: number })[]; locationId: unknown; issuedOn: Date; dueOn: Date | null; lbpRate: number | null; reference: string | null; notes: string | null; clientRef: string; paid: ReturnType<typeof readMoney> | null }
+export async function insertInvoice(tx: Tx, actorId: string, customer: { id: string; days: number }, x: Made) {
+  const { total, currency, issuedOn, paid } = x, id = crypto.randomUUID(), units = together(x.goods), locationId = units.length ? (await openLocation(tx, x.locationId)).id : null
+  if (locationId) {
+    const shelf = await shelves(tx, locationId, units)
+    await moveStock(tx, { type: 'SALE_FULFILLMENT', reason: null, referenceId: invoiceRef(id), actorId, costed: true }, units.map(u => ({ inventoryId: shelf.get(unitKey(u))!, delta: -u.quantity })))
+  }
+  const number = await nextNumber(tx, 'customerInvoice', 'INV')
+  const invoice = await tx.customerInvoice.create({ data: { id, number, userId: customer.id, currency, total, vatAmount: x.vat, vatBps: x.vatBps, vatIncluded: x.vatIncluded, lbpRate: x.lbpRate, locationId, issuedOn, dueOn: x.dueOn ?? readDay(addDays(day(issuedOn), customer.days))!, reference: x.reference, notes: x.notes, createdById: actorId, clientRef: x.clientRef, lines: { create: x.lines } } })
+  await tx.customerAccountEntry.create({ data: { type: 'CHARGE', userId: customer.id, invoiceId: id, amount: total, currency, onDay: issuedOn, actorId, clientRef: `inv:${id}` } })
+  if (paid) await writePayment(tx, actorId, { ...paid, userId: customer.id, invoiceId: id, onDay: issuedOn, currency, clientRef: `invpaid:${id}` })
+  return invoice
 }
 
 // `total`: what the page showed. If the VAT rate changed meanwhile, the person looks again. `paid`: money taken at once.
@@ -118,36 +156,14 @@ export async function createInvoice(actorId: string, input: Record<string, unkno
     if (!customer.active) throw userError('invoices.err.off', 409, undefined, { name: customer.name })
     await openMonth(tx, issuedOn)
     const { currency, vatBps, pricesWithVat: vatIncluded } = await tx.companyProfile.findUniqueOrThrow({ where: { id: 1 } })
-    const products = new Map((await tx.product.findMany({ where: { id: { in: raw.flatMap(l => l.unit?.productId ?? []) } }, select: { id: true, name: true, measure: true, trackInventory: true, packs: true, variants: { select: { id: true, name: true } } } })).map(p => [p.id, p])), goods: (Unit & { measure: string; quantity: number })[] = []
-    const lines = raw.map((l, position) => {
-      const own = { position, quantity: l.quantity, unitPrice: l.unitPrice, discountBps: l.discountBps, vatBps: l.vat ? vatBps : 0 }
-      if (!l.unit) return { ...own, description: l.description, productId: null, variantId: null, packName: null, packSize: null, measure: 'PIECE', ...lineAmounts({ ...own, pack: null, measure: 'PIECE' }, vatIncluded) }
-      const p = products.get(l.unit.productId), size = p?.variants.find(v => v.id === l.unit!.variantId) ?? null
-      if (!p || (l.unit.variantId && !size)) throw userError('products.err.gone', 404)
-      if (!l.unit.variantId && p.variants.length) throw userError('stock.err.item', 409)
-      if (p.measure !== l.unit.measure) throw userError('measure.err.changed', 409, undefined, { name: p.name })
-      const pack = l.packName === null ? null : p.packs.find(k => k.name === l.packName && k.size === l.packSize)
-      if (pack === undefined) throw userError('packs.err.gone', 409, undefined, { name: l.packName! })
-      if (pack && l.quantity % pack.size) throw userError('error.invalid')
-      const item = { productId: p.id, variantId: l.unit.variantId, measure: p.measure }
-      if (p.trackInventory) goods.push({ ...item, quantity: l.quantity })
-      return { ...own, ...item, description: sizeName(p.name, size?.name ?? null), packName: pack?.name ?? null, packSize: pack?.size ?? null, ...lineAmounts({ ...own, pack, measure: p.measure }, vatIncluded) }
-    })
+    const { lines, goods } = await priceLines(tx, raw, vatBps, vatIncluded)
     const { total, vat } = addLines(lines, vatIncluded)
     if (total < 1 || total > MAX_AMOUNT) throw userError('bills.err.total')
     if (total !== input.total) throw userError('invoices.err.changed', 409)
     if (paid && paid.amount > total) throw userError('invoices.err.paid')
-    const { owed, ahead } = await owedBy(tx, customer.id), after = owed - ahead + total - (paid?.amount ?? 0)
-    if (customer.limit && after > customer.limit && input.anyway !== true) throw userError('invoices.err.limit', 409, 'OVER_LIMIT', { name: customer.name, limit: formatMoney(customer.limit, 'en'), owed: formatMoney(after, 'en') })
-    const id = crypto.randomUUID(), units = together(goods), locationId = units.length ? (await openLocation(tx, input.locationId)).id : null
-    if (locationId) {
-      const shelf = await shelves(tx, locationId, units)
-      await moveStock(tx, { type: 'SALE_FULFILLMENT', reason: null, referenceId: invoiceRef(id), actorId, costed: true }, units.map(u => ({ inventoryId: shelf.get(unitKey(u))!, delta: -u.quantity })))
-    }
-    const number = await nextNumber(tx, 'customerInvoice', 'INV')
-    const invoice = await tx.customerInvoice.create({ data: { id, number, userId: customer.id, currency, total, vatAmount: vat, vatBps, vatIncluded, lbpRate: rate, locationId, issuedOn, dueOn: due ?? readDay(addDays(day(issuedOn), customer.days))!, reference: optional(input.reference, 60), notes: optional(input.notes, 500), createdById: actorId, clientRef, lines: { create: lines } } })
-    await tx.customerAccountEntry.create({ data: { type: 'CHARGE', userId: customer.id, invoiceId: id, amount: total, currency, onDay: issuedOn, actorId, clientRef: `inv:${id}` } })
-    if (paid) await writePayment(tx, actorId, { ...paid, userId: customer.id, invoiceId: id, onDay: issuedOn, currency, clientRef: `invpaid:${id}` })
+    const { owed, ahead } = await owedBy(tx, customer.id)
+    withinLimit(customer, owed - ahead + total - (paid?.amount ?? 0), input.anyway)
+    const invoice = await insertInvoice(tx, actorId, customer, { currency, vatBps, vatIncluded, total, vat, lines, goods, locationId: input.locationId, issuedOn, dueOn: due, lbpRate: rate, reference: optional(input.reference, 60), notes: optional(input.notes, 500), clientRef, paid })
     return { again: false, invoice }
   }, TIMES)
 }
@@ -159,11 +175,19 @@ export async function voidInvoice(actorId: string, id: string, raw: unknown) {
     const found = await tx.customerInvoice.findUnique({ where: { id }, select: { userId: true } })
     if (!found) throw userError('invoices.err.gone', 404)
     await holdCustomer(tx, found.userId)
+    // It came from a delivery: the order waits for those goods again.
+    const delivery = await tx.salesDelivery.findUnique({ where: { invoiceId: id }, include: { lines: true } })
+    if (delivery) await tx.$queryRaw`SELECT 1 AS ok FROM "SalesOrder" WHERE "id" = ${delivery.orderId} FOR UPDATE`
     const invoice = await tx.customerInvoice.findUniqueOrThrow({ where: { id }, include: { lines: true, _count: { select: { creditNotes: true } } } }), voided = { voidedAt: new Date(), voidedById: actorId, voidReason }
     if (invoice.voidedAt) throw userError('bills.err.voided', 409)
     if (invoice._count.creditNotes) throw userError('invoices.err.credited', 409)
     await tx.customerInvoice.update({ where: { id }, data: voided })
     await tx.customerAccountEntry.updateMany({ where: { invoiceId: id, type: 'CHARGE', voidedAt: null }, data: voided })
+    if (delivery) {
+      await tx.salesDelivery.update({ where: { id: delivery.id }, data: { status: 'VOID', problem: voidReason } })
+      await tx.salesOrder.updateMany({ where: { id: delivery.orderId, status: 'DONE' }, data: { status: 'OPEN', endedAt: null, endedById: null } })
+      for (const l of delivery.lines) await tx.salesOrderLine.update({ where: { id: l.orderLineId }, data: { delivered: { decrement: l.quantity } } })
+    }
     if (invoice.locationId) {
       // Exactly the shelves it took from, whatever the products became since.
       const took = await tx.inventoryMovement.groupBy({ by: ['inventoryId'], where: { referenceId: invoiceRef(id) }, _sum: { quantity: true } })

@@ -29,6 +29,7 @@ model Customer {
   repeatInvoices RepeatInvoice[]
   drafts DraftOrder[]
   returns ReturnRequest[]
+  salesOrders SalesOrder[]
   giftCards GiftCard[]
   segments CustomerSegmentMember[]
   @@index([phoneKey])

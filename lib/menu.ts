@@ -46,6 +46,13 @@ export const MENU: MenuArea[] = [
       { href: '/admin/till/shifts', label: 'page.tillShifts', permission: 'pos.sell', icon: 'tillShifts' },
       { href: '/admin/till/setup', label: 'page.tillSetup', permission: 'pos.approve', icon: 'tillSetup' },
     ] },
+    { label: 'group.orders', items: [
+      { href: '/admin/quotes', label: 'page.quotes', permission: 'orders.view', icon: 'quotes' },
+      { href: '/admin/orders', label: 'page.orders', permission: 'orders.view', icon: 'orders' },
+      { href: '/admin/deliveries', label: 'page.deliveries', permission: 'fulfillments.view', icon: 'deliveries' },
+      { href: '/admin/returns', label: 'page.returns', permission: 'returns.view', icon: 'returns' },
+      { href: '/admin/drivers', label: 'page.drivers', permission: 'fulfillments.view', icon: 'drivers' },
+    ] },
     { label: 'group.customers', items: [
       { href: '/admin/invoices', label: 'page.invoices', permission: 'receivables.view', icon: 'invoices', also: ['/admin/credit-notes', '/admin/receipts'] },
       { href: '/admin/receivables', label: 'page.receivables', permission: 'receivables.view', icon: 'receivables' },
@@ -71,6 +78,8 @@ export const MENU: MenuArea[] = [
 // What people make most, a click away on every page.
 export const CREATE: MenuItem[] = [
   { href: '/admin/till', label: 'page.till', permission: 'pos.sell', icon: 'till' },
+  { href: '/admin/orders/new', label: 'orders.add', permission: 'orders.manage', icon: 'orders' },
+  { href: '/admin/quotes/new', label: 'quotes.add', permission: 'orders.manage', icon: 'quotes' },
   { href: '/admin/invoices/new', label: 'invoices.add', permission: 'receivables.manage', icon: 'invoices' },
   { href: '/admin/products/new', label: 'products.add', permission: 'products.manage', icon: 'stock' },
   { href: '/admin/purchase-orders/new', label: 'purchases.add', permission: 'purchaseOrders.manage', icon: 'purchases' },

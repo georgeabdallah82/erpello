@@ -34,7 +34,9 @@ const COMING = Prisma.sql`(SELECT "productId", "variantId", sum(n)::int AS n FRO
 
 export async function whatToReorder(coverDays: number) {
   const since = new Date(Date.now() - SALES_DAYS * 86_400_000)
-  const stock = await db.$queryRaw<ReorderStock[]>`WITH shelf AS (SELECT "productId", "variantId", sum("quantity" - "reserved")::int AS free, max("lowStockThreshold") AS low FROM "InventoryItem" GROUP BY 1, 2),
+  const stock = await db.$queryRaw<ReorderStock[]>`WITH waiting AS (SELECT l."productId", l."variantId", sum(l."quantity" - l."delivered" - l."reserved")::int AS n FROM "SalesOrderLine" l JOIN "SalesOrder" o ON o."id" = l."orderId" WHERE o."kind" = 'ORDER' AND o."status" = 'OPEN' AND l."productId" IS NOT NULL GROUP BY 1, 2),
+      -- What customers ordered and there wasn't enough of is owed to them: it is no longer free.
+      shelf AS (SELECT i."productId", i."variantId", (sum(i."quantity" - i."reserved") - COALESCE(max(w.n), 0))::int AS free, max(i."lowStockThreshold") AS low FROM "InventoryItem" i LEFT JOIN waiting w ON w."productId" = i."productId" AND w."variantId" IS NOT DISTINCT FROM i."variantId" GROUP BY 1, 2),
       coming AS ${COMING},
       sold AS (SELECT i."productId", i."variantId", (-sum(m."quantity"))::int AS n FROM "InventoryMovement" m JOIN "InventoryItem" i ON i."id" = m."inventoryId" WHERE m."type" IN ('SALE_FULFILLMENT', 'RETURN') AND m."createdAt" >= ${since} GROUP BY 1, 2)
     SELECT u."productId", u."variantId", u.name, u.size, u.sku, p."vendor" AS supplier, s.free, COALESCE(c.n, 0) AS coming, s.low, COALESCE(d.n, 0) AS sold, u.cost, u."measure" FROM ${UNITS} u JOIN "Product" p ON p."id" = u."productId"

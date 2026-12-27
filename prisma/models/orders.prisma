@@ -1,0 +1,103 @@
+// Quotes, sales orders and their deliveries (docs/decisions/022-orders.md). The rules are in the migration.
+model SalesOrder {
+  id           String   @id @default(cuid())
+  // QUOTE or ORDER
+  kind         String
+  number       String   @unique
+  status       String
+  userId       String
+  customer     Customer @relation(fields: [userId], references: [id], onDelete: Restrict)
+  locationId   String?
+  location     StoreLocation? @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  quoteId      String?  @unique
+  quote        SalesOrder? @relation("FromQuote", fields: [quoteId], references: [id], onDelete: Restrict)
+  order        SalesOrder? @relation("FromQuote")
+  currency     String
+  total        Int
+  vatAmount    Int      @default(0)
+  vatBps       Int      @default(0)
+  vatIncluded  Boolean
+  orderedOn    DateTime @db.Date
+  // An order: the day the customer wants it. A quote: the last day it holds.
+  wantedOn     DateTime? @db.Date
+  reference    String?
+  notes        String?
+  address      String?
+  // Raised by every change, so two people changing one order don't undo each other.
+  version      Int      @default(1)
+  clientRef    String   @unique
+  createdById  String?
+  confirmedAt  DateTime?
+  endedAt      DateTime?
+  endedById    String?
+  endReason    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  lines        SalesOrderLine[]
+  deliveries   SalesDelivery[]
+
+  @@index([kind, status])
+  @@index([userId])
+}
+
+model SalesOrderLine {
+  id          String     @id @default(cuid())
+  orderId     String
+  order       SalesOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  position    Int
+  description String
+  productId   String?
+  variantId   String?
+  packName    String?
+  packSize    Int?
+  measure     String     @default("PIECE")
+  quantity    Int
+  unitPrice   Int
+  discountBps Int        @default(0)
+  vatBps      Int        @default(0)
+  vatAmount   Int        @default(0)
+  total       Int
+  reserved    Int        @default(0)
+  delivered   Int        @default(0)
+  sent        SalesDeliveryLine[]
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model SalesDelivery {
+  id          String     @id @default(cuid())
+  number      String     @unique
+  orderId     String
+  order       SalesOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  status      String     @default("OUT")
+  driverId    String?
+  driver      Driver?    @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  leftOn      DateTime   @db.Date
+  address     String?
+  note        String?
+  doneAt      DateTime?
+  doneById    String?
+  problem     String?
+  invoiceId   String?    @unique
+  invoice     CustomerInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  clientRef   String     @unique
+  createdById String?
+  createdAt   DateTime   @default(now())
+  lines       SalesDeliveryLine[]
+
+  @@index([orderId])
+  @@index([status, leftOn])
+}
+
+model SalesDeliveryLine {
+  id          String         @id @default(cuid())
+  deliveryId  String
+  delivery    SalesDelivery  @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  orderLineId String
+  orderLine   SalesOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  quantity    Int
+
+  @@unique([deliveryId, orderLineId], map: "SalesDeliveryLine_once")
+  @@index([orderLineId])
+}

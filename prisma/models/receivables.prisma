@@ -44,6 +44,7 @@ model CustomerInvoice {
   payments    InvoicePayment[]
   proofs      InvoicePaymentProof[]
   creditNotes CreditNote[]
+  delivery    SalesDelivery?
 
   @@index([userId, issuedOn])
   @@index([dueOn])
