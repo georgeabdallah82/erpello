@@ -966,6 +966,7 @@ export const en = {
   'gifts.move.CLOSED': 'Closed',
   'gifts.move.USED': 'Used',
   'gifts.move.BACK': 'Put back by a return',
+  'gifts.where': 'Sale or shift',
   'gifts.moves': 'What happened to it',
   'gifts.close': 'Close the card',
   'gifts.close.hint': '{amount} is left on it. Once it is closed nobody can use it, and that money is the company’s. This can’t be undone.',

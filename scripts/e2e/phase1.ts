@@ -24,6 +24,7 @@ import { fakeGateway } from '../lib/fake-gateway'
 import { LINK_PAGES, linkChecks } from './links'
 import { ORDER_PAGES, orderChecks } from './orders'
 import { TILL_PAGES, tillChecks } from './till'
+import { CODE_PAGES, tillCodeChecks } from './till-codes'
 import { VALUE_PAGES, valueChecks } from './stock-value'
 import { STOCK_PAGES, stockChecks } from './stock'
 
@@ -162,7 +163,8 @@ async function main() {
     const orders = await orderChecks({ BASE, page, customer: customers.customer, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, orders.pages)
     const linked = await linkChecks({ BASE, page, browser, bank, password: PASSWORD, customer: customers.customer, driver: orders.driver, check, shot, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }) }, sql: query => admin(query, urlOf(names[1])) })
     const till = await tillChecks({ BASE, page, password: PASSWORD, customer: customers.customer, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, till.pages)
-    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, ...ORDER_PAGES, ...LINK_PAGES, ...TILL_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
+    Object.assign(ONE, await tillCodeChecks({ BASE, page, browser, check, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }) }, sql: query => admin(query, urlOf(names[1])) }))
+    const PAGES = ['/admin', '/admin/profile', '/admin/settings', '/admin/users', '/admin/activity', '/admin/health', ...PRODUCT_PAGES, ...STOCK_PAGES, ...BATCH_PAGES, ...BUYING_PAGES, ...BOOKS_PAGES, ...BILL_PAGES, ...VALUE_PAGES, ...CUSTOMER_PAGES, ...INVOICE_PAGES, ...ORDER_PAGES, ...LINK_PAGES, ...TILL_PAGES, ...CODE_PAGES, '/admin/bills/new', '/admin/purchase-orders/new', landed.landedNew]
     await check('every page fits a phone and a computer, in English and in Arabic, right to left', async () => {
       const wide: string[] = []
       for (const lang of ['en', 'ar']) {

@@ -69,9 +69,9 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
   const page = JSON.stringify([shift, rate, rules, company, managers, categories])
   useEffect(() => { void keepPage() }, [page])
   useEffect(() => {
-    let over = false; const use = (l: KeptList | null) => { if (l && !over) { list.current = l; setListed(l.at) } }
-    const load = async () => { try { const res = await fetch('/api/admin/till/list', { headers: shownCompany() }); if (!res.ok) return; await keepList(shift.id, res.clone()); use(await res.json()) } catch { if (!list.current) use(await keptList(shift.id)) } }
-    void keptList(shift.id).then(l => { if (!list.current) use(l) }); void load(); const again = setInterval(() => void load(), 15 * 60_000)
+    let over = false; const have = (l: KeptList | null) => { if (l && !over) { list.current = l; setListed(l.at) } }
+    const load = async () => { try { const res = await fetch('/api/admin/till/list', { headers: shownCompany() }); if (!res.ok) return; await keepList(shift.id, res.clone()); have(await res.json()) } catch { if (!list.current) have(await keptList(shift.id)) } }
+    void keptList(shift.id).then(l => { if (!list.current) have(l) }); void load(); const again = setInterval(() => void load(), 15 * 60_000)
     return () => { over = true; clearInterval(again) }
   }, [shift.id])
   useEffect(() => { document.querySelector('.till-cart [data-on]')?.scrollIntoView({ block: 'nearest' }) }, [cart.at, cart.lines.length, showSale])
@@ -163,14 +163,14 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
     setError(''); setPaying(null); setDone({ id: null, number, receipt, change: plan.change, card: null }); drop(); setShowSale(false)
   }
   // The code is looked at now and again when the sale is saved.
-  const useCode = async (raw: string) => {
+  const tryCode = async (raw: string) => {
     try {
       const res = await fetch(`/api/admin/till/codes?${new URLSearchParams({ code: cleanCode(raw), customer: cart.customer?.id ?? '' })}`, { headers: shownCompany() }), data = await res.json()
       if (!res.ok) return setError(data.error || t('error.generic'))
       setError(''); setCart(c => ({ ...c, off: null, code: data })); setOffer(null)
     } catch { setDown(true); setError(t('till.offline.cant')) }
   }
-  const useCard = async (raw: string) => {
+  const tryCard = async (raw: string) => {
     const code = cleanCard(raw)
     try {
       const res = await fetch('/api/admin/till/gift-cards', { headers: { ...shownCompany(), 'x-gift-card': code } }), data = await res.json()
@@ -236,11 +236,11 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
         <div className="field"><label htmlFor="line-count">{t('stock.quantity')}</label>{editing.pack ? <NumInput id="line-count" value={editing.quantity / editing.pack.size} empty={0} onValue={n => setEditing({ ...editing, quantity: (n ?? 0) * editing.pack!.size })} /> : <QtyInput id="line-count" measure={editing.item.measure} value={editing.quantity} empty={0} onValue={n => setEditing({ ...editing, quantity: n ?? 0 })} />}</div>
         <div className="field"><label htmlFor="line-price">{t('bills.price')}</label><MoneyInput id="line-price" cents={editing.price ?? listed(editing)} onCents={n => setEditing({ ...editing, price: n === null || n >= listed(editing) ? null : n })} /><small>{t('till.price.hint', { price: money(listed(editing)) })}</small></div></div>
       <div className="row"><button className="btn btn-main">{t('common.save')}</button><button type="button" className="btn btn-danger" onClick={() => { change(editing.key, { quantity: 0 }); setEditing(null) }}>{t('till.remove')}</button><button type="button" className="btn" onClick={() => setEditing(null)}>{t('common.cancel')}</button></div></form></Dialog>}
-    {offer && <Dialog title={t('till.discount')} onClose={() => setOffer(null)}><form className="stack" onSubmit={e => { e.preventDefault(); if (offer.code.trim()) return void useCode(offer.code); setCart(c => ({ ...c, code: null, off: offer.percent ? { percent: Math.min(100, offer.percent) } : offer.amount ? { amount: offer.amount } : null })); setOffer(null) }}>
+    {offer && <Dialog title={t('till.discount')} onClose={() => setOffer(null)}><form className="stack" onSubmit={e => { e.preventDefault(); if (offer.code.trim()) return void tryCode(offer.code); setCart(c => ({ ...c, code: null, off: offer.percent ? { percent: Math.min(100, offer.percent) } : offer.amount ? { amount: offer.amount } : null })); setOffer(null) }}>
       <div className="grid2"><div className="field"><label htmlFor="off-percent">{t('invoices.off')}</label><NumInput id="off-percent" decimals value={offer.percent} onValue={percent => setOffer({ percent, amount: null, code: '' })} /></div><div className="field"><label htmlFor="off-amount">{t('till.offAmount')}</label><MoneyInput id="off-amount" cents={offer.amount} onCents={amount => setOffer({ percent: null, amount, code: '' })} /></div>
         {rules.codes && <div className="field"><label htmlFor="off-code">{t('coupons.use')}</label><input id="off-code" dir="ltr" autoComplete="off" disabled={down} maxLength={30} value={offer.code} onChange={e => setOffer({ percent: null, amount: null, code: e.target.value })} />{down && <small>{t('till.offline.code')}</small>}</div>}</div>{bad}
       <div className="row"><button className="btn btn-main">{t('common.save')}</button><button type="button" className="btn" onClick={() => { setError(''); setOffer(null) }}>{t('common.cancel')}</button></div></form></Dialog>}
-    {scan !== null && <Dialog title={t('till.method.GIFT_CARD')} onClose={() => { setError(''); setScan(null) }}><form className="stack" onSubmit={e => { e.preventDefault(); void useCard(scan) }}><div className="field"><label htmlFor="gift-scan">{t('gifts.code')}</label><input id="gift-scan" dir="ltr" autoComplete="off" autoFocus required maxLength={60} value={scan} onChange={e => setScan(e.target.value)} /></div>{bad}
+    {scan !== null && <Dialog title={t('till.method.GIFT_CARD')} onClose={() => { setError(''); setScan(null) }}><form className="stack" onSubmit={e => { e.preventDefault(); void tryCard(scan) }}><div className="field"><label htmlFor="gift-scan">{t('gifts.code')}</label><input id="gift-scan" dir="ltr" autoComplete="off" autoFocus required maxLength={60} value={scan} onChange={e => setScan(e.target.value)} /></div>{bad}
       <div className="row"><button className="btn btn-main">{t('gifts.check')}</button><button type="button" className="btn" onClick={() => { setError(''); setScan(null) }}>{t('common.cancel')}</button></div></form></Dialog>}
     {done && <Dialog title={done.id ? t('till.done', { number: done.number }) : t('till.kept')} onClose={() => setDone(null)}>{done.change && <p className="till-left" data-state="change"><span>{t('till.change')}</span><strong>{changeText(done.change)}</strong></p>}{!done.id && <p><strong className="ltr">{done.number}</strong> {t('till.kept.hint')}</p>}{done.card && <p>{t('gifts.has', { last4: done.card.last4, amount: money(done.card.left) })}</p>}
       <div className="till-after"><button type="button" className="btn btn-main" autoFocus onClick={() => { setDone(null); setTimeout(() => box.current?.focus()) }}>{t('till.next')}</button><PrintSheet label={t('till.print')}><Receipt slip={done.receipt} /></PrintSheet>{done.id && <Link className="btn" href={`/admin/till/sales/${done.id}`}>{t('till.see')}</Link>}</div></Dialog>}

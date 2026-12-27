@@ -27,8 +27,8 @@ export function useKept(cashierId: string, onSent: () => void) {
         if (isDown(res.status)) { setDown(true); break }
         if (res.status === 401) { setStop('signIn'); break }
         if (res.code === 'NO_SHIFT') { setStop('open'); break }
-        // Erpello had trouble of its own, or asked to wait: next time.
-        if (res.status >= 500 || res.status === 429) break
+        // Erpello had trouble of its own or asked to wait, or this browser is in another company now: next time.
+        if (res.status >= 500 || res.status === 429 || res.code === 'OTHER_COMPANY') break
         markSale(s.ref, res.error || t('error.generic'))
       }
       look()

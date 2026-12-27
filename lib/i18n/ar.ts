@@ -958,6 +958,7 @@ export const ar: Record<MessageKey, string> = {
   'gifts.move.CLOSED': 'أُغلقت',
   'gifts.move.USED': 'استُعملت',
   'gifts.move.BACK': 'أُعيد إليها بمرتجع',
+  'gifts.where': 'البيع أو الوردية',
   'gifts.moves': 'حركتها',
   'gifts.close': 'إغلاق البطاقة',
   'gifts.close.hint': 'بقي عليها {amount}. بعد إغلاقها لا يستطيع أحد استعمالها ويصبح المبلغ للشركة. لا يمكن التراجع عن ذلك.',
