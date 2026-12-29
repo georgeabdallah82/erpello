@@ -18,7 +18,7 @@ export const taxName = (t: Translate, x: { id: string; name: string | null }) =>
 export const taxLabel = (t: Translate, x: TaxRow) => (x.bps ? `${taxName(t, x)} (${x.bps / 100}%)` : taxName(t, x))
 // What a document keeps of it. Empty: Erpello's own words.
 export const printed = (x: { name: string | null; printName: string | null }) => x.printName ?? x.name
-export const printedLabel = (t: Translate, x: { bps: number; name: string | null }) => x.name ?? (x.bps ? t('invoices.vat', { percent: x.bps / 100 }) : t('taxes.none'))
+export const printedLabel = (t: Translate, x: { bps: number; name: string | null }) => x.name ?? (x.bps ? t('invoices.vat', { percent: x.bps / 100 }) : t('taxes.exempt'))
 export const taxesToChoose = (taxes: TaxRow[], chosen?: string | null) => taxes.filter(x => x.active || x.id === chosen)
 // What a fee comes to on goods worth `on` cents.
 export const feeOf = (f: { amount: number | null; bps: number | null }, on: number) => f.amount ?? share(on, f.bps!, 10_000)
