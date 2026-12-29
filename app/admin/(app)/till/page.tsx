@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Denied } from '@/components/denied'
 import { getCompanyProfile } from '@/lib/company/profile'
 import { getI18n } from '@/lib/i18n/server'
+import { feesOn, reasonsOn, taxes } from '@/lib/lists-server'
 import { pageUser } from '@/lib/page'
 import { StillKept } from '@/components/till-kept'
 import { slipCompany } from '@/lib/till-slip'
@@ -20,7 +21,7 @@ export default async function TillPage() {
   const [{ shift, registers }, rate, company, managers] = await Promise.all([tillNow(user.id), currentRate(), getCompanyProfile(), approvers()]), canSetUp = hasPermission(user, 'pos.approve')
   if (!shift) return door(<><div className="page-head"><div><h1>{t('page.till')}</h1><p>{t('till.intro')}</p></div></div>
     <StillKept cashierId={user.id} />{registers.length ? <OpenTill registers={registers} rate={rate} /> : <p className="card">{t('till.noRegister')} {canSetUp && <Link href="/admin/till/setup">{t('page.tillSetup')}</Link>}</p>}</>)
-  const [start, categories, promos, people] = await Promise.all([tillItems('', '', shift.register.locationId), tillCategories(), promosNow(), sellers()])
-  return <Till key={shift.id} cashier={{ id: user.id, name: user.name }} company={slipCompany(company)} shift={{ id: shift.id, number: shift.number, register: shift.register.name, location: shift.register.location.name, locationId: shift.register.locationId }} rate={rate} managers={managers} start={start} categories={categories} promos={promos} people={people} canSetUp={canSetUp}
-    rules={{ step: company.tillStep, vatBps: company.vatBps, included: company.pricesWithVat, off: hasPermission(user, 'pos.discount') ? company.tillDiscount : 0, codes: company.tillCodes, giftCards: company.tillGiftCards, points: company.tillPoints ? company.pointsLeast : null }} />
+  const [start, categories, promos, people, taxList, fees, reasons] = await Promise.all([tillItems('', '', shift.register.locationId), tillCategories(), promosNow(), sellers(), taxes(), feesOn(), reasonsOn()])
+  return <Till key={shift.id} cashier={{ id: user.id, name: user.name }} company={slipCompany(company)} shift={{ id: shift.id, number: shift.number, register: shift.register.name, location: shift.register.location.name, locationId: shift.register.locationId }} rate={rate} managers={managers} start={start} categories={categories} promos={promos} fees={fees} reasons={reasons} people={people} canSetUp={canSetUp}
+    rules={{ step: company.tillStep, taxes: taxList, included: company.pricesWithVat, off: hasPermission(user, 'pos.discount') ? company.tillDiscount : 0, codes: company.tillCodes, giftCards: company.tillGiftCards, points: company.tillPoints ? company.pointsLeast : null }} />
 }

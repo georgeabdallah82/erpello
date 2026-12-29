@@ -1,3 +1,4 @@
+import { feeOf } from '@/lib/lists'
 import { nextShare, share, type Pack } from '@/lib/packs'
 import { MAX_LBP, lineAmounts } from '@/lib/receivables'
 import { userError } from '@/lib/user-error'
@@ -20,13 +21,16 @@ export type SaleLine = { quantity: number; unitPrice: number; listPrice: number;
 export type Off = { percent?: number | null; amount?: number | null; min?: number | null } | null
 // A discount on the whole sale is shared over its lines, so each line's VAT is right and a returned item is worth what was
 // paid for it. `given`: everything given away, by the discount and by prices lowered by hand, promotions not counted; `list`: what it should have been.
-export function priceSale(lines: SaleLine[], off: Off, included: boolean) {
+// `fees` are worked out from the goods after the discount and come on top. `took`: what a till without internet took for it.
+export type SaleFee = { amount: number | null; bps: number | null; vatBps: number; took?: number }
+export function priceSale(lines: SaleLine[], off: Off, included: boolean, fees: SaleFee[] = []) {
   const at = (l: SaleLine, unitPrice: number) => lineAmounts({ ...l, unitPrice, discountBps: 0, vatBps: 0 }, included).total
   const promoted = lines.map(l => Math.min(l.cut ?? 0, at(l, l.unitPrice))), full = lines.map((l, i) => at(l, l.unitPrice) - promoted[i]), subtotal = full.reduce((a, b) => a + b, 0), list = lines.reduce((n, l) => n + at(l, l.listPrice), 0)
   const discount = subtotal < (off?.min ?? 0) ? 0 : Math.min(subtotal, off?.percent ? share(subtotal, Math.round(off.percent * 100), 10_000) : off?.amount ?? 0)
   let before = 0
   const priced = lines.map((l, i) => { const cut = nextShare(discount, before, full[i], subtotal), total = full[i] - cut; before += full[i]; return { discount: cut, total, vatAmount: vatOf(total, l.vatBps, included) } })
-  return { lines: priced, subtotal, discount, list, given: list - subtotal - promoted.reduce((a, b) => a + b, 0) + discount, ...addLines(priced, included) }
+  const extra = fees.map(f => { const total = f.took ?? feeOf(f, subtotal - discount); return { total, vatAmount: vatOf(total, f.vatBps, included) } })
+  return { lines: priced, fees: extra, subtotal, discount, list, given: list - subtotal - promoted.reduce((a, b) => a + b, 0) + discount, ...addLines([...priced, ...extra], included) }
 }
 
 // ---- Pounds ----

@@ -230,6 +230,7 @@ model ReturnRequest {
   clientRef     String?      @unique
   items         ReturnItem[]
   points PointEntry?
+  held HeldReturn?
   @@index([orderId])
   @@index([status])
   @@index([posShiftId])
@@ -239,7 +240,7 @@ model ReturnItem {
   id             String        @id @default(cuid())
   returnRequestId String
   orderItemId    String
-  productId      String
+  productId      String?
   variantId      String?
   quantity       Int           @default(1)
   condition      String?

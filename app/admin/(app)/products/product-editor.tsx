@@ -9,6 +9,7 @@ import { useLeaveGuard } from '@/components/use-leave-guard'
 import { useSend } from '@/components/use-send'
 import { gtinTypo } from '@/lib/barcode-codes'
 import type { MessageKey } from '@/lib/i18n'
+import { VAT, taxLabel, taxesToChoose, type TaxRow } from '@/lib/lists'
 import { useI18n } from '@/lib/i18n/client'
 import { formatMoney } from '@/lib/money'
 import { MAX_PHOTOS, MAX_VARIANTS, PRODUCT_STATUSES, WEIGHT_UNITS, type ProductStatus } from '@/lib/product-input'
@@ -22,22 +23,22 @@ import { shrinkPhoto } from './shrink-photo'
 type Variant = { key: string; id: string | null; name: string; sku: string; barcode: string; optionJson: string; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 type Form = {
   id: string; updatedAt: string; name: string; sku: string; measure: Measure; barcode: string; description: string; brand: string; vendor: string; productType: string; basePrice: number | null; compareAtPrice: number | null; costPrice: number | null
-  status: ProductStatus; weight: number | null; weightUnit: string; taxable: boolean; trackInventory: boolean; serials: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
+  status: ProductStatus; weight: number | null; weightUnit: string; taxId: string; trackInventory: boolean; serials: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
   photos: string[]; tags: string; categoryIds: string[]; fields: Record<string, string>; variants: Variant[]; packs: { key: string; name: string; size: number | null }[]
   codes: { key: string; code: string; of: string; on: string }[]
 }
-const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', measure: 'PIECE', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxable: true, trackInventory: true, serials: false, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [], packs: [], codes: [] }
+const EMPTY: Form = { id: '', updatedAt: '', name: '', sku: '', measure: 'PIECE', barcode: '', description: '', brand: '', vendor: '', productType: '', basePrice: null, compareAtPrice: null, costPrice: null, status: 'ACTIVE', weight: null, weightUnit: 'kg', taxId: VAT, trackInventory: true, serials: false, continueSellingWhenOutOfStock: false, requiresShipping: true, photos: [], tags: '', categoryIds: [], fields: {}, variants: [], packs: [], codes: [] }
 const optionsOf = (variants: Variant[]) => { const names = [...new Set(variants.flatMap(v => Object.keys(v.options)))]; return names.length ? names.map(name => ({ name, values: [...new Set(variants.map(v => v.options[name]).filter(Boolean))].join(', ') })) : [{ name: '', values: '' }] }
 type Ask = { title: string; body: string; action: string; yes: () => void } | null
 
 type Note = { ok: boolean; text: string } | null
-type Props = { initial: Form | null; canEdit: boolean; seesStock?: boolean; used?: boolean; categories: { id: string; name: string }[]; fields: { id: string; name: string; type: string }[]; vendors: string[]; brands: string[] }
+type Props = { initial: Form | null; canEdit: boolean; seesStock?: boolean; used?: boolean; taxes: TaxRow[]; categories: { id: string; name: string }[]; fields: { id: string; name: string; type: string }[]; vendors: string[]; brands: string[] }
 // A saved product fills the form anew. What was said about the save is kept outside it, or it would be gone at once.
 export function ProductEditor(props: Props) {
   const [note, setNote] = useState<Note>(null)
   return <Editor key={props.initial?.updatedAt} {...props} note={note} setNote={setNote} />
 }
-function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors, brands, note, setNote }: Props & { note: Note; setNote: (note: Note) => void }) {
+function Editor({ initial, canEdit, seesStock, used, taxes, categories, fields, vendors, brands, note, setNote }: Props & { note: Note; setNote: (note: Note) => void }) {
   const { t, locale } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), creating = !initial
   const [form, setForm] = useState<Form>(initial ?? EMPTY), [options, setOptions] = useState(() => optionsOf(form.variants)), [dirty, setDirty] = useState(false)
   const [ask, setAsk] = useState<Ask>(null), [uploading, setUploading] = useState(false), [find, setFind] = useState(''), [newCode, setNewCode] = useState('')
@@ -57,7 +58,7 @@ function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors
   const forOne = per(t, form.measure)
   const money = (key: 'basePrice' | 'compareAtPrice' | 'costPrice', label: MessageKey, hint?: string) =>
     <div className="field"><label htmlFor={key}>{t(label)}</label><MoneyInput id={key} cents={form[key]} disabled={!canEdit} onCents={cents => set({ [key]: cents })} />{(hint || forOne) && <small>{forOne && <strong>{`${forOne}. `}</strong>}{hint}</small>}</div>
-  const tick = (key: 'taxable' | 'trackInventory' | 'serials' | 'continueSellingWhenOutOfStock' | 'requiresShipping', label: MessageKey, hint?: MessageKey) =>
+  const tick = (key: 'trackInventory' | 'serials' | 'continueSellingWhenOutOfStock' | 'requiresShipping', label: MessageKey, hint?: MessageKey) =>
     <label className="tick"><input type="checkbox" checked={form[key]} disabled={!canEdit} onChange={e => set({ [key]: e.target.checked })} /><span>{t(label)}{hint && <small>{t(hint)}</small>}</span></label>
 
   async function addPhotos(files: File[]) {
@@ -114,7 +115,7 @@ function Editor({ initial, canEdit, seesStock, used, categories, fields, vendors
     <section className="card"><h2>{t('products.prices')}</h2>
       <div className="grid2">{money('basePrice', 'products.price')}{money('compareAtPrice', 'products.compareAt', t('products.compareAt.hint'))}{canEdit && money('costPrice', 'products.cost', t('products.cost.hint'))}</div>
       {profit !== null && <p className={profit < 0 ? 'note note-bad' : 'muted'}>{t(profit < 0 ? 'products.loss' : 'products.profit', { amount: formatMoney(Math.abs(profit), locale), percent: Math.round(Math.abs(profit) / form.basePrice! * 100) })}</p>}
-      {tick('taxable', 'products.taxable')}
+      <div className="field"><label htmlFor="tax">{t('import.col.tax')}</label><select id="tax" value={form.taxId} disabled={!canEdit} onChange={e => set({ taxId: e.target.value })}>{taxesToChoose(taxes, form.taxId).map(x => <option key={x.id} value={x.id}>{taxLabel(t, x)}</option>)}</select></div>
     </section>
     <section className="card"><h2>{t('products.options')}</h2><p className="muted">{t('products.options.intro')}</p>
       {canEdit && <>{options.map((o, i) => <div className="grid2" key={i}><div className="field"><label htmlFor={`option-${i}`}>{t('products.option', { n: i + 1 })}</label><input dir="auto" id={`option-${i}`} value={o.name} maxLength={60} placeholder={t('products.option.example')} onChange={e => setOptions(options.map((x, n) => n === i ? { ...x, name: e.target.value } : x))} /></div>

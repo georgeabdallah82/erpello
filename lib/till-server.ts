@@ -27,7 +27,9 @@ import { CHANGE, MAX_SALE_LINES, MOVEMENTS, TENDERS, backWorth, giveBack, offBy,
 import { LATE_METHODS, lateNumber, type Check, type KeptItem } from '@/lib/till-offline'
 import { slipCompany, writeSlip, type Slip } from '@/lib/till-slip'
 import { userError } from '@/lib/user-error'
-import { addLines } from '@/lib/vat'
+import { MAX_VAT, addLines } from '@/lib/vat'
+import { VAT, printed } from '@/lib/lists'
+import { taxesIn } from '@/lib/lists-server'
 
 // The till: a cashier opens a register with a counted drawer, sells, and closes it with a counted drawer. Every write first holds
 // the shift, so a close waits for a sale in progress and counts it, and a closed till takes nothing more. A save carries a
@@ -184,38 +186,41 @@ export async function closeShift(actor: Actor, id: string, input: Record<string,
 // ---- Selling ----
 // Found by a word or a scanned barcode; with nothing typed, what sells most. Only what is on sale, with this customer's prices.
 // `category` is its place in the till's categories, for its colour. `tracked`: its count means something.
-export type TillItem = Found & Pick<LinePrices, 'taxable' | 'packs' | 'prices'> & { photo: string | null; category: string | null; categories?: string[]; tracked: boolean }
-export const tillCategories = () => db.collection.findMany({ where: { isActive: true, products: { some: { product: { status: 'ACTIVE' } } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], take: 60, select: { id: true, name: true } })
+export type TillItem = Found & Pick<LinePrices, 'tax' | 'packs' | 'prices'> & { photo: string | null; category: string | null; categories?: string[]; tracked: boolean }
+export const tillCategories = () => db.collection.findMany({ where: { isActive: true, tillHidden: false, products: { some: { product: { status: 'ACTIVE' } } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], take: 60, select: { id: true, name: true } })
 export async function tillItems(raw: unknown, customerId: string, locationId: string, category = ''): Promise<TillItem[]> {
   const q = String(raw ?? '').trim()
   return dress(q ? await findItems(q, locationId, true) : await onSale(locationId, category, 60), customerId)
 }
-const onSale = (locationId: string, category: string, most: number) => db.$queryRaw<Found[]>`SELECT p."id" AS "productId", v."id" AS "variantId", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, p."measure", COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, false AS exact, NULL AS pack
+// What was put first on the till's screen (lib/till-screen-server.ts), then what sells most. `all`: also what has no tile.
+const onSale = (locationId: string, category: string, most: number, all = false) => db.$queryRaw<Found[]>`SELECT p."id" AS "productId", v."id" AS "variantId", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, p."measure", COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, false AS exact, NULL AS pack
     FROM "Product" p LEFT JOIN "ProductVariant" v ON v."productId" = p."id" LEFT JOIN "InventoryItem" i ON i."productId" = p."id" AND i."variantId" IS NOT DISTINCT FROM v."id" AND i."locationId" = ${locationId}
-      LEFT JOIN (SELECT x."productId", x."variantId", count(*) AS n FROM "OrderItem" x JOIN "Order" o ON o."id" = x."orderId" WHERE o."channel" = 'pos' AND o."createdAt" > now() - interval '60 days' GROUP BY 1, 2) s ON s."productId" = p."id" AND s."variantId" IS NOT DISTINCT FROM v."id"
-    WHERE p."status" = 'ACTIVE' AND (${category} = '' OR EXISTS (SELECT 1 FROM "CollectionProduct" c WHERE c."productId" = p."id" AND c."collectionId" = ${category})) ORDER BY s.n DESC NULLS LAST, (NOT p."trackInventory" OR COALESCE(i."quantity" - i."reserved", 0) > 0) DESC, lower(p."name"), v."name" NULLS FIRST LIMIT ${most}`
+      LEFT JOIN (SELECT x."productId", x."variantId", count(*) AS n FROM "OrderItem" x JOIN "Order" o ON o."id" = x."orderId" WHERE o."channel" = 'pos' AND o."createdAt" > now() - interval '60 days' GROUP BY 1, 2) s ON s."productId" = p."id" AND s."variantId" IS NOT DISTINCT FROM v."id" LEFT JOIN "TillTile" k ON k."productId" = p."id"
+    WHERE p."status" = 'ACTIVE' AND (${all} OR k."productId" IS NULL OR k."position" IS NOT NULL) AND (${category} = '' OR EXISTS (SELECT 1 FROM "CollectionProduct" c WHERE c."productId" = p."id" AND c."collectionId" = ${category})) ORDER BY k."position" NULLS LAST, s.n DESC NULLS LAST, (NOT p."trackInventory" OR COALESCE(i."quantity" - i."reserved", 0) > 0) DESC, lower(p."name"), v."name" NULLS FIRST LIMIT ${most}`
 // What a tile shows of each item: its prices for this customer, its picture and where it belongs.
 async function dress(found: Found[], customerId: string): Promise<TillItem[]> {
   const ids = [...new Set(found.map(f => f.productId))], [prices, own] = await Promise.all([linePrices(customerId, found), db.product.findMany({ where: { id: { in: ids }, status: 'ACTIVE' }, select: { id: true, trackInventory: true, serials: true, images: { orderBy: { sortOrder: 'asc' }, take: 1, select: { url: true } }, collections: { where: { collection: { isActive: true } }, orderBy: [{ collection: { sortOrder: 'asc' } }, { collection: { name: 'asc' } }], select: { collectionId: true } } } })])
   const priced = new Map(prices.map(p => [unitKey(p), p])), of = new Map(own.map(p => [p.id, p]))
-  return found.flatMap(f => { const p = priced.get(unitKey(f)), o = of.get(f.productId); return p && o ? [{ ...f, taxable: p.taxable, packs: p.packs, prices: p.prices, photo: o.images[0]?.url ?? null, category: o.collections[0]?.collectionId ?? null, categories: o.collections.map(c => c.collectionId), tracked: o.trackInventory, serials: o.serials }] : [] })
+  return found.flatMap(f => { const p = priced.get(unitKey(f)), o = of.get(f.productId); return p && o ? [{ ...f, tax: p.tax, packs: p.packs, prices: p.prices, photo: o.images[0]?.url ?? null, category: o.collections[0]?.collectionId ?? null, categories: o.collections.map(c => c.collectionId), tracked: o.trackInventory, serials: o.serials }] : [] })
 }
 // Everything on sale, with every barcode, for a till to keep in case the internet goes down. What sells most comes first.
 export const MOST_KEPT = 5000
 export async function tillList(locationId: string): Promise<KeptItem[]> {
-  const found = await onSale(locationId, '', MOST_KEPT), ids = [...new Set(found.map(f => f.productId))]
-  const [items, own, more] = await Promise.all([dress(found, ''), db.$queryRaw<(Unit & { code: string })[]>`SELECT p."id" AS "productId", v."id" AS "variantId", x.code FROM "Product" p LEFT JOIN "ProductVariant" v ON v."productId" = p."id" CROSS JOIN LATERAL (VALUES (COALESCE(v."sku", p."sku")), (CASE WHEN v."id" IS NULL THEN p."barcode" ELSE v."barcode" END)) x(code) WHERE p."status" = 'ACTIVE' AND x.code <> ''`,
-    db.productBarcode.findMany({ where: { productId: { in: ids } }, select: { code: true, productId: true, variantId: true, pack: { select: { name: true, size: true } } } })])
+  const found = await onSale(locationId, '', MOST_KEPT, true), ids = [...new Set(found.map(f => f.productId))]
+  const [items, own, more, off] = await Promise.all([dress(found, ''), db.$queryRaw<(Unit & { code: string })[]>`SELECT p."id" AS "productId", v."id" AS "variantId", x.code FROM "Product" p LEFT JOIN "ProductVariant" v ON v."productId" = p."id" CROSS JOIN LATERAL (VALUES (COALESCE(v."sku", p."sku")), (CASE WHEN v."id" IS NULL THEN p."barcode" ELSE v."barcode" END)) x(code) WHERE p."status" = 'ACTIVE' AND x.code <> ''`,
+    db.productBarcode.findMany({ where: { productId: { in: ids } }, select: { code: true, productId: true, variantId: true, pack: { select: { name: true, size: true } } } }), db.tillTile.findMany({ where: { position: null }, select: { productId: true } })]), hidden = new Set(off.map(o => o.productId))
   const codes = new Map<string, KeptItem['codes']>()
   for (const c of [...own.map(o => ({ ...o, pack: null })), ...more]) { const k = unitKey(c), list = codes.get(k) ?? []; list.push({ code: c.code, pack: c.pack }); codes.set(k, list) }
-  return items.map(i => ({ ...i, codes: codes.get(unitKey(i)) ?? [] }))
+  return items.map(i => ({ ...i, ...(hidden.has(i.productId) ? { hidden: true } : {}), codes: codes.get(unitKey(i)) ?? [] }))
 }
-type Asked = { unit: ReturnType<typeof readItem>; quantity: number; unitPrice: number; packName: string | null; packSize: unknown; lowered: boolean; serials: string[]; promo: { id: string; cut: number } | null }
+type Asked = { unit: ReturnType<typeof readItem>; quantity: number; unitPrice: number; packName: string | null; packSize: unknown; lowered: boolean; serials: string[]; promo: { id: string; cut: number } | null; vatBps: number | null }
 function readSale(raw: unknown): Asked[] {
   if (!Array.isArray(raw) || !raw.length) throw userError('till.err.empty')
   if (raw.length > MAX_SALE_LINES) throw userError('invoices.err.tooMany', 400, undefined, { max: MAX_SALE_LINES })
-  return (raw as Record<string, unknown>[]).map(l => { const unit = readItem(l), promo = l?.promo as { id?: unknown; cut?: unknown } | null; return { unit, quantity: readQuantity(l?.quantity, 1, unit.measure), unitPrice: whole(l?.unitPrice, 0, MAX_CENTS), packName: l?.pack ? String((l.pack as { name?: unknown }).name ?? '') : null, packSize: (l?.pack as { size?: unknown } | null)?.size, lowered: l?.lowered === true, serials: readSerials(l?.serials), promo: promo?.id ? { id: String(promo.id), cut: whole(promo.cut, 1, MAX_AMOUNT) } : null } })
+  return (raw as Record<string, unknown>[]).map(l => { const unit = readItem(l), promo = l?.promo as { id?: unknown; cut?: unknown } | null; return { unit, quantity: readQuantity(l?.quantity, 1, unit.measure), unitPrice: whole(l?.unitPrice, 0, MAX_CENTS), packName: l?.pack ? String((l.pack as { name?: unknown }).name ?? '') : null, packSize: (l?.pack as { size?: unknown } | null)?.size, lowered: l?.lowered === true, serials: readSerials(l?.serials), promo: promo?.id ? { id: String(promo.id), cut: whole(promo.cut, 1, MAX_AMOUNT) } : null, vatBps: l?.vatBps == null ? null : whole(l.vatBps, 0, MAX_VAT) } })
 }
+// The fees the cashier's page showed, with what each came to there.
+const readFees = (raw: unknown) => (Array.isArray(raw) ? raw.slice(0, 20) as Record<string, unknown>[] : []).map(f => ({ id: text(f?.id, 64), amount: whole(f?.amount, 0, MAX_AMOUNT), vatBps: whole(f?.vatBps ?? 0, 0, MAX_VAT) }))
 function readOff(raw: unknown): Off {
   const x = (raw ?? {}) as { percent?: unknown; amount?: unknown }
   if (x.percent) { const n = Number(x.percent); if (!(n > 0 && n <= 100)) throw userError('invoices.err.discount'); return { percent: n } }
@@ -239,7 +244,7 @@ function readLate(input: Record<string, unknown>): Late | null {
 // `total`, `rate`: what the page showed. A price lowered by hand (`lowered`) and a discount count together: more than the cashier may
 // give needs a manager; a discount code needs nobody. Goods leave the register's location.
 export async function createSale(actor: Actor, input: Record<string, unknown>) {
-  const clientRef = refOf(input.clientRef), asked = readSale(input.lines), late = readLate(input), byHand = readOff(input.discount), change = CHANGE.find(c => c === input.change) ?? 'BOTH', yes = await approval(actor, input.approval), checks: Check[] = [], onDay = await companyToday(), clock = clockIn((await getCompanyProfile()).timeZone, late?.madeAt ?? new Date())
+  const clientRef = refOf(input.clientRef), asked = readSale(input.lines), wanted = readFees(input.fees), late = readLate(input), byHand = readOff(input.discount), change = CHANGE.find(c => c === input.change) ?? 'BOTH', yes = await approval(actor, input.approval), checks: Check[] = [], onDay = await companyToday(), clock = clockIn((await getCompanyProfile()).timeZone, late?.madeAt ?? new Date())
   if (byHand && input.coupon) throw userError('coupons.err.both')
   const check = (what: Check['what'], vars: Check['vars'] = {}) => { checks.push({ what, vars }) }, usd = (n: number) => formatMoney(n, 'en')
   return db.$transaction(async tx => {
@@ -259,7 +264,8 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     const vatBps = late?.vatBps ?? rules.vatBps, vatIncluded = late?.included ?? rules.pricesWithVat
     if (vatBps !== rules.vatBps || vatIncluded !== rules.pricesWithVat) check('vat', { percent: String(vatBps / 100) })
     const coupon = input.coupon ? await couponFor(input.coupon, customer?.id ?? null, onDay, tx) : null, off = coupon?.off ?? byHand, ids = [...new Set(asked.map(l => l.unit.productId))]
-    const products = new Map((await tx.product.findMany({ where: { id: { in: ids } }, include: { packs: true, variants: true, collections: { where: { collection: { isActive: true } }, select: { collectionId: true } } } })).map(p => [p.id, p])), list = await pricesFor(customer?.id ?? null, ids, tx)
+    const products = new Map((await tx.product.findMany({ where: { id: { in: ids } }, include: { packs: true, variants: true, tax: true, collections: { where: { collection: { isActive: true } }, select: { collectionId: true } } } })).map(p => [p.id, p])), list = await pricesFor(customer?.id ?? null, ids, tx)
+    const taxList = new Map((await taxesIn(tx)).map(x => [x.id, x])), usualTax = taxList.get(VAT)!
     const goods = new Map<string, Unit & { measure: 'PIECE' | 'KG' | 'L' | 'M'; quantity: number; name: string }>()
     const items = asked.map(l => {
       const p = products.get(l.unit.productId), size = p?.variants.find(v => v.id === l.unit.variantId) ?? null
@@ -277,7 +283,10 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
       // Offline, a price that was right on the till is no discount, even when it is lower than today's.
       const normal = late && (!l.lowered || l.unitPrice > usual) ? l.unitPrice : usual
       if (p.trackInventory) { const key = unitKey(l.unit), g = goods.get(key); if (g) g.quantity += l.quantity; else goods.set(key, { ...l.unit, quantity: l.quantity, name }) }
-      return { productId: p.id, variantId: l.unit.variantId, name, sku: size?.sku ?? p.sku, measure: p.measure, pack, quantity: l.quantity, unitPrice: l.unitPrice, listPrice: normal, vatBps: p.taxable ? vatBps : 0 }
+      // Offline, the VAT the customer was charged stands.
+      const tax = p.tax ?? usualTax, today = tax.id === VAT ? vatBps : tax.bps, bps = late ? l.vatBps ?? today : today
+      if (bps !== today && !checks.some(c => c.what === 'vat')) check('vat', { percent: String(bps / 100) })
+      return { productId: p.id, variantId: l.unit.variantId, name, sku: size?.sku ?? p.sku, measure: p.measure, pack, quantity: l.quantity, unitPrice: l.unitPrice, listPrice: normal, vatBps: bps, taxName: printed(tax) }
     })
     // A promotion that began or ended since the page showed it changes the total, and the cashier looks again. Offline, what the till took off stands.
     const cuts: (Cut | null)[] = promote(items.map((i, n) => ({ ...i, categories: products.get(i.productId)!.collections.map(c => c.collectionId), lowered: asked[n].lowered })), await promosNow(tx), clock)
@@ -290,13 +299,20 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
       })
     }
     const seller = await sellerOf(tx, input.salespersonId, customer ? (await tx.customer.findUniqueOrThrow({ where: { id: customer.id }, select: { salespersonId: true } })).salespersonId : null, !!late)
-    const sums = priceSale(items.map((i, n) => ({ ...i, cut: cuts[n]?.cut })), off, vatIncluded)
+    const feeRows = new Map((wanted.length ? await tx.fee.findMany({ where: { id: { in: wanted.map(f => f.id) } } }) : []).map(f => [f.id, f]))
+    if (feeRows.size !== wanted.length) throw userError('smallLists.err.gone', 409, 'CHANGED')
+    const fees = wanted.map(w => { const f = feeRows.get(w.id)!, tax = taxList.get(f.taxId ?? VAT)!; if (!f.active && !late) throw userError('smallLists.err.gone', 409, 'CHANGED'); return { row: f, taxName: printed(tax), vatBps: late ? w.vatBps : tax.id === VAT ? vatBps : tax.bps, amount: f.amount, bps: f.bps, ...(late ? { took: w.amount } : {}) } })
+    const priced = items.map((i, n) => ({ ...i, cut: cuts[n]?.cut })), sums = priceSale(priced, off, vatIncluded, fees)
+    if (late && fees.length) priceSale(priced, off, vatIncluded, fees.map(({ took: _took, ...f }) => f)).fees.forEach((f, n) => { if (f.total !== wanted[n].amount || !fees[n].row.active) check('fee', { name: fees[n].row.name, was: usd(wanted[n].amount), now: usd(fees[n].row.active ? f.total : 0) }) })
     if (coupon && sums.subtotal < (coupon.off.min ?? 0)) throw userError('coupons.err.min', 409, undefined, { code: coupon.code, amount: usd(coupon.off.min!) })
     if (sums.total < 1 || sums.total > MAX_AMOUNT) throw userError('bills.err.total')
     if (sums.total !== input.total) throw userError('invoices.err.changed', 409, 'CHANGED')
     let approvedById: string | null = null
     const given = coupon ? sums.given - sums.discount : sums.given
     if (given > 0 && (!hasPermission(actor, 'pos.discount') || given * 100 > sums.list * rules.tillDiscount)) { if (late && !yes) check('discount', { amount: usd(given) }); else approvedById = need(yes, 'till.err.discount', { amount: usd(given) }) }
+    // Why, when the company wants to know. Not asked again of a sale that already happened.
+    const reasonId = given > 0 ? optional(input.reasonId, 64) : null, reason = reasonId ? await tx.discountReason.findUnique({ where: { id: reasonId } }) : null
+    if (given > 0 && !late && !reason?.active && await tx.discountReason.count({ where: { active: true } })) throw userError('reasons.err.choose', 409, 'REASON')
     const paid = (input.paid ?? {}) as Record<string, unknown>
     const { rows, left } = settle(sums.total, Object.fromEntries(TENDERS.map(m => [m, (paid[m] ?? 0) as number])), { rate, step: late?.step ?? rules.tillStep, change })
     if (!late && rows.some(r => r.method === 'CASH_LBP') && rate !== input.rate) throw userError('till.err.rate', 409, 'CHANGED')
@@ -338,9 +354,10 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     if (late && Math.abs(+at - +late.madeAt) > 5 * 60_000) check('clock')
     const orderNumber = await nextNumber(tx, 'tillSale', 'S'), most = [...rows].sort((a, b) => b.amount - a.amount)[0].method
     const sale = await tx.order.create({ data: { id, orderNumber, channel: 'pos', userId: customer?.id ?? null, cashierId: actor.id, posShiftId: shift.id, locationId, clientRef, approvedById, currency: rules.currency, lbpRate: rate, vatBps, vatIncluded, subtotal: sums.subtotal, discountTotal: sums.discount, taxTotal: sums.vat, grandTotal: sums.total, notes: optional(input.note, 300),
-      couponId: coupon?.id ?? null, couponCode: coupon?.code ?? null, createdAt: at, ...(late ? { sentAt: today, ...(checks.length ? { toCheck: checks } : {}) } : {}),
+      couponId: coupon?.id ?? null, couponCode: coupon?.code ?? null, discountReasonId: reason?.id ?? null, givenByHand: given, createdAt: at, ...(late ? { sentAt: today, ...(checks.length ? { toCheck: checks } : {}) } : {}),
       status: 'DELIVERED', fulfillmentStatus: 'FULFILLED', paymentStatus: 'PAID', paymentMethod: most === 'CASH_LBP' ? 'CASH' : most === 'ACCOUNT' || most === 'GIFT_CARD' || most === 'POINTS' ? 'WALLET' : most,
-      items: { create: items.map(({ pack, ...i }, n) => ({ ...i, position: n, serials: asked[n].serials, packName: pack?.name ?? null, packSize: pack?.size ?? null, discount: sums.lines[n].discount, totalPrice: sums.lines[n].total, vatAmount: sums.lines[n].vatAmount, promotionId: cuts[n]?.id ?? null, promoName: cuts[n]?.name ?? null, promoOff: cuts[n]?.cut ?? 0 })) } } })
+      items: { create: [...items.map(({ pack, ...i }, n) => ({ ...i, position: n, serials: asked[n].serials, packName: pack?.name ?? null, packSize: pack?.size ?? null, discount: sums.lines[n].discount, totalPrice: sums.lines[n].total, vatAmount: sums.lines[n].vatAmount, promotionId: cuts[n]?.id ?? null, promoName: cuts[n]?.name ?? null, promoOff: cuts[n]?.cut ?? 0 })),
+        ...fees.map((f, n) => ({ position: items.length + n, feeId: f.row.id, name: f.row.name, sku: '', quantity: 1, unitPrice: sums.fees[n].total, totalPrice: sums.fees[n].total, vatBps: f.vatBps, vatAmount: sums.fees[n].vatAmount, taxName: f.taxName }))] } } })
     await pay(tx, shift.id, { orderId: id }, rows, gift?.id ?? null, customer?.id ?? null)
     await creditSale(tx, seller, { orderId: id })
     const points = customer && rules.tillPoints ? earns(sums.total - byPoints, rules.pointsPerDollar) : 0
@@ -377,7 +394,8 @@ export async function createReturn(actor: Actor, saleId: string, input: Record<s
       const l = found.lines.find(x => x.id === w.id)
       if (!l) throw userError('error.invalid')
       if (w.quantity > l.left) throw userError('bills.err.left', 409, undefined, { name: l.name, left: inUnits(l.left, l.measure) })
-      return { ...w, line: l, ...backWorth(l, l.quantity - l.left, w.quantity) }
+      // A fee is given back, but there is nothing to put on a shelf.
+      return { ...w, goods: w.goods && l.productId !== null, line: { ...l, productId: l.productId ?? '' }, ...backWorth(l, l.quantity - l.left, w.quantity) }
     }), sums = addLines(items, sale.vatIncluded), value = sums.total
     if (!value) throw userError('credits.err.free')
     if (value !== input.total) throw userError('invoices.err.changed', 409, 'CHANGED')
@@ -394,21 +412,22 @@ export async function createReturn(actor: Actor, saleId: string, input: Record<s
     const put = took.flatMap(m => (good.has(unitKey(m)) ? [{ inventoryId: m.inventoryId, delta: good.get(unitKey(m))! }] : []))
     if (put.length) await moveStock(tx, { type: 'RETURN', reason, referenceId: returnRef(id), actorId: actor.id, costed: true }, put)
     const onto = new Map(took.map(m => [unitKey(m), m.inventoryId]))
-    await backSerials(tx, saleRef(saleId), { ref: returnRef(id), kind: 'BACK', actorId: actor.id, note: reason }, items.map(i => ({ productId: i.line.productId, variantId: i.line.variantId, quantity: i.quantity, codes: i.serials, name: i.line.name, onto: i.goods ? onto.get(unitKey(i.line)) ?? null : null })))
+    await backSerials(tx, saleRef(saleId), { ref: returnRef(id), kind: 'BACK', actorId: actor.id, note: reason }, items.filter(i => i.line.productId).map(i => ({ productId: i.line.productId, variantId: i.line.variantId, quantity: i.quantity, codes: i.serials, name: i.line.name, onto: i.goods ? onto.get(unitKey(i.line)) ?? null : null })))
     const back = await tx.returnRequest.create({ data: { id, number, orderId: saleId, customerId: sale.userId, status: 'REFUNDED', reason, refundAmount: value, vatAmount: sums.vat, restock: put.length > 0, locationId: put.length ? sale.locationId : null, receivedAt: new Date(), refundedAt: new Date(), posShiftId: shift.id, cashierId: actor.id, approvedById, clientRef,
-      items: { create: items.map(i => ({ orderItemId: i.id, productId: i.line.productId, variantId: i.line.variantId, quantity: i.quantity, condition: i.goods ? 'SELLABLE' : 'DAMAGED', total: i.total, vatAmount: i.vatAmount })) } } })
+      items: { create: items.map(i => ({ orderItemId: i.id, productId: i.line.productId || null, variantId: i.line.variantId, quantity: i.quantity, condition: !i.line.productId ? null : i.goods ? 'SELLABLE' : 'DAMAGED', total: i.total, vatAmount: i.vatAmount })) } } })
     await pay(tx, shift.id, { returnId: id }, rows, giftCardId, sale.userId)
     // What it had earned goes with it, as far as the customer still has it.
     const earned = await tx.pointEntry.findUnique({ where: { orderId: saleId } }), taken = earned ? Math.min(nextShare(earned.points, sale.grandTotal - found.left, value, sale.grandTotal), await pointsOf(tx, earned.customerId)) : 0
     if (taken > 0) await tx.pointEntry.create({ data: { customerId: earned!.customerId, type: 'BACK', points: -taken, returnId: id, actorId: actor.id } })
     if (onAccount) await tx.customerAccountEntry.create({ data: { type: 'REFUND', userId: customer!.id, orderId: saleId, returnId: id, shiftId: shift.id, amount: -onAccount, currency: sale.currency, onDay: readDay(await companyToday())!, reference: number, note: reason, actorId: actor.id, approvedById, clientRef: `return:${id}` } })
+    await tx.heldReturn.updateMany({ where: { orderId: saleId, status: 'HELD' }, data: { status: 'DONE', endedAt: new Date(), endedById: actor.id, returnId: id } })
     await tx.order.update({ where: { id: saleId }, data: { paymentStatus: value === found.left ? 'REFUNDED' : 'PARTIALLY_REFUNDED' } })
     return { again: false, back }
   }, TIMES)
 }
 // A sale with what of it can still come back. `moved`: how it was paid, less what was given back already.
 export async function returnable(id: string, tx: Tx | typeof db = db) {
-  const sale = await tx.order.findFirst({ where: { id, channel: 'pos' }, include: { items: { orderBy: [{ position: 'asc' }, { id: 'asc' }] }, tillPayments: { orderBy: [{ createdAt: 'asc' }, { amount: 'desc' }] }, points: { select: { points: true } }, credit: { select: { salesperson: { select: { id: true, name: true } } } } } })
+  const sale = await tx.order.findFirst({ where: { id, channel: 'pos' }, include: { items: { orderBy: [{ position: 'asc' }, { id: 'asc' }] }, tillPayments: { orderBy: [{ createdAt: 'asc' }, { amount: 'desc' }] }, points: { select: { points: true } }, discountReason: { select: { name: true } }, heldReturns: { where: { status: 'HELD' } }, credit: { select: { salesperson: { select: { id: true, name: true } } } } } })
   if (!sale) return null
   const returns = await tx.returnRequest.findMany({ where: { orderId: id }, orderBy: { createdAt: 'asc' }, include: { items: true, tillPayments: true } }), gone = new Map<string, number>()
   for (const r of returns) for (const i of r.items) gone.set(i.orderItemId, (gone.get(i.orderItemId) ?? 0) + i.quantity)
@@ -477,7 +496,7 @@ export async function receiptOf(id: string, screen: Say, returnId?: string): Pro
   const found = await salePage(id), back = returnId ? found?.returns.find(r => r.id === returnId) : null
   if (!found || (returnId && !back)) return null
   const { sale, customer, shift, who } = found, say = customer ? sayTo(customer) : screen, { t } = say, late = !back && sale.sentAt && sale.clientRef ? lateNumber(sale.clientRef) : ''
-  return writeSlip(say, slipCompany(await getCompanyProfile()), { back: !!back, number: back?.number ?? sale.orderNumber, at: back?.createdAt ?? sale.createdAt, discount: sale.discountTotal, code: sale.couponCode, total: back ? back.refundAmount : sale.grandTotal, vat: back ? back.vatAmount : sale.taxTotal, vatBps: sale.vatBps, rate: sale.lbpRate, paid: back ? back.tillPayments : sale.tillPayments,
+  return writeSlip(say, slipCompany(await getCompanyProfile()), { back: !!back, number: back?.number ?? sale.orderNumber, at: back?.createdAt ?? sale.createdAt, discount: sale.discountTotal, code: sale.couponCode, total: back ? back.refundAmount : sale.grandTotal, vat: back ? back.vatAmount : sale.taxTotal, included: sale.vatIncluded, rate: sale.lbpRate, paid: back ? back.tillPayments : sale.tillPayments,
     facts: [[t('till.cashier'), who.get((back ?? sale).cashierId ?? '') ?? ''], back ? [t('till.sale'), sale.orderNumber] : [t('till.register'), shift.register.name], ...(late ? [[t('till.late.number'), late] as [string, string]] : []), ...(customer ? [[t('invoices.customer'), customer.name] as [string, string]] : [])], points: back ? 0 : sale.points?.points ?? 0,
-    lines: back ? back.items.map(i => ({ ...sale.items.find(l => l.id === i.orderItemId)!, serials: [], quantity: i.quantity, totalPrice: i.total, discount: 0 })) : sale.items })
+    lines: back ? back.items.map(i => ({ ...sale.items.find(l => l.id === i.orderItemId)!, serials: [], quantity: i.quantity, totalPrice: i.total, vatAmount: i.vatAmount, discount: 0 })) : sale.items })
 }

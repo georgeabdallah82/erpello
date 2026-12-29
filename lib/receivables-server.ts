@@ -15,6 +15,8 @@ import { readSerials } from '@/lib/serials'
 import { backSerials, outWith, takeSerials } from '@/lib/serials-server'
 import { userError } from '@/lib/user-error'
 import { addLines } from '@/lib/vat'
+import { EXEMPT, VAT, printed } from '@/lib/lists'
+import { taxesIn } from '@/lib/lists-server'
 
 // What customers are invoiced, pay and owe (docs/decisions/020-invoices.md). The customer's account (CustomerAccountEntry) is the
 // one place a balance comes from: an invoice puts its total on it; payments, credit notes and write-offs take it off.
@@ -60,14 +62,15 @@ export async function owedBy(tx: Pick<Tx, '$queryRaw'>, customerId: string) {
 
 // ---- Invoices ----
 // What a customer pays for each item, by the piece and by each of its packs, to fill in the lines of an invoice.
-export type LinePrices = Unit & { taxable: boolean; packs: Pack[]; prices: { size: number | null; price: number }[] }
+// `tax`: the product's, 'vat' for the company's usual one.
+export type LinePrices = Unit & { tax: string; packs: Pack[]; prices: { size: number | null; price: number }[] }
 export async function linePrices(customerId: string, units: Unit[]): Promise<LinePrices[]> {
-  const ids = [...new Set(units.map(u => u.productId))], [list, products] = await Promise.all([pricesFor(customerId || null, ids), db.product.findMany({ where: { id: { in: ids } }, select: { id: true, basePrice: true, taxable: true, measure: true, packs: { select: { name: true, size: true }, orderBy: { size: 'asc' } }, variants: { select: { id: true, price: true } } } })])
+  const ids = [...new Set(units.map(u => u.productId))], [list, products] = await Promise.all([pricesFor(customerId || null, ids), db.product.findMany({ where: { id: { in: ids } }, select: { id: true, basePrice: true, taxId: true, measure: true, packs: { select: { name: true, size: true }, orderBy: { size: 'asc' } }, variants: { select: { id: true, price: true } } } })])
   return units.flatMap(u => {
     const p = products.find(x => x.id === u.productId), v = p?.variants.find(x => x.id === u.variantId)
     if (!p || (u.variantId && !v)) return []
     const item = { ...u, own: v?.price ?? p.basePrice, measure: p.measure }
-    return [{ ...u, taxable: p.taxable, packs: p.packs, prices: [null, ...p.packs].map(k => ({ size: k?.size ?? null, price: listPrice(list, item, k).price })) }]
+    return [{ ...u, tax: p.taxId ?? VAT, packs: p.packs, prices: [null, ...p.packs].map(k => ({ size: k?.size ?? null, price: listPrice(list, item, k).price })) }]
   })
 }
 // `salespersonId`: who usually sells to them.
@@ -80,7 +83,7 @@ export async function findCustomers(raw: unknown, id = ''): Promise<FoundCustome
     ORDER BY lower(c."name"), c."id" LIMIT 25`
   return rows.map(r => ({ ...r, owed: Number(r.owed) }))
 }
-export type RawLine = { unit: ReturnType<typeof readItem> | null; description: string; quantity: number; unitPrice: number; packName: string | null; packSize: number | null; discountBps: number; vat: boolean; serials: string[] }
+export type RawLine = { unit: ReturnType<typeof readItem> | null; description: string; quantity: number; unitPrice: number; packName: string | null; packSize: number | null; discountBps: number; tax: string; serials: string[] }
 export function readLines(raw: unknown): RawLine[] {
   if (!Array.isArray(raw) || !raw.length) throw userError('invoices.err.empty')
   if (raw.length > MAX_LINES) throw userError('invoices.err.tooMany', 400, undefined, { max: MAX_LINES })
@@ -88,7 +91,7 @@ export function readLines(raw: unknown): RawLine[] {
     const unit = l?.productId ? readItem(l) : null, description = text(l?.description, 200), pack = (l?.pack ?? null) as { name?: unknown; size?: unknown } | null, off = l?.discountPercent == null || l.discountPercent === '' ? 0 : Number(l.discountPercent), discountBps = Math.round(off * 100)
     if (!unit && !description) throw userError('bills.err.description')
     if (!Number.isFinite(off) || discountBps < 0 || discountBps > 10_000 || Math.abs(discountBps - off * 100) > 1e-6) throw userError('invoices.err.discount')
-    return { unit, description, quantity: readQuantity(l?.quantity, 1, unit?.measure), unitPrice: cents(l?.unitPrice, 0, MAX_CENTS), packName: unit && pack ? String(pack.name ?? '') : null, packSize: unit && pack ? Number(pack.size) : null, discountBps, vat: l?.vat === true, serials: readSerials(l?.serials) }
+    return { unit, description, quantity: readQuantity(l?.quantity, 1, unit?.measure), unitPrice: cents(l?.unitPrice, 0, MAX_CENTS), packName: unit && pack ? String(pack.name ?? '') : null, packSize: unit && pack ? Number(pack.size) : null, discountBps, tax: l?.tax ? text(l.tax, 64) : l?.vat === true ? VAT : EXEMPT, serials: readSerials(l?.serials) }
   })
 }
 export function readMoney(input: Record<string, unknown>) {
@@ -110,10 +113,14 @@ export const together = (rows: (Unit & { measure: string; quantity: number })[])
 }
 
 // What was typed, checked against the products and worked out: the lines, and which of them are goods kept in stock.
+// `vatBps`: the company's usual VAT.
 export async function priceLines(tx: Tx, raw: RawLine[], vatBps: number, vatIncluded: boolean) {
+  const taxes = new Map((await taxesIn(tx)).map(x => [x.id, x]))
   const products = new Map((await tx.product.findMany({ where: { id: { in: raw.flatMap(l => l.unit?.productId ?? []) } }, select: { id: true, name: true, measure: true, trackInventory: true, packs: true, variants: { select: { id: true, name: true } } } })).map(p => [p.id, p])), goods: (Unit & { measure: string; quantity: number })[] = []
   const lines = raw.map((l, position) => {
-    const own = { position, quantity: l.quantity, unitPrice: l.unitPrice, discountBps: l.discountBps, vatBps: l.vat ? vatBps : 0 }
+    const tax = taxes.get(l.tax)
+    if (!tax) throw userError('error.invalid')
+    const own = { position, quantity: l.quantity, unitPrice: l.unitPrice, discountBps: l.discountBps, vatBps: tax.id === VAT ? vatBps : tax.bps, taxId: tax.id, taxName: printed(tax) }
     if (!l.unit) return { ...own, description: l.description, productId: null, variantId: null, packName: null, packSize: null, measure: 'PIECE', ...lineAmounts({ ...own, pack: null, measure: 'PIECE' }, vatIncluded) }
     const p = products.get(l.unit.productId), size = p?.variants.find(v => v.id === l.unit!.variantId) ?? null
     if (!p || (l.unit.variantId && !size)) throw userError('products.err.gone', 404)
@@ -133,7 +140,7 @@ export function withinLimit(customer: { name: string; limit: number }, after: nu
   if (customer.limit && after > customer.limit && anyway !== true) throw userError('invoices.err.limit', 409, 'OVER_LIMIT', { name: customer.name, limit: formatMoney(customer.limit, 'en'), owed: formatMoney(after, 'en') })
 }
 // The invoice itself, the goods it takes and what the customer owes for it. The customer is held already.
-type Made = { currency: string; vatBps: number; vatIncluded: boolean; total: number; vat: number; lines: { position: number; description: string; productId: string | null; variantId: string | null; packName: string | null; packSize: number | null; measure: string; quantity: number; unitPrice: number; discountBps: number; vatBps: number; vatAmount: number; total: number; serials: string[] }[]; goods: (Unit & { measure: string; quantity: number })[]; locationId: unknown; issuedOn: Date; dueOn: Date | null; lbpRate: number | null; reference: string | null; notes: string | null; clientRef: string; paid: ReturnType<typeof readMoney> | null; seller: { id: string; commissionBps: number } | null; kind?: 'DEBIT_NOTE'; forInvoiceId?: string | null }
+type Made = { currency: string; vatBps: number; vatIncluded: boolean; total: number; vat: number; lines: { position: number; description: string; productId: string | null; variantId: string | null; packName: string | null; packSize: number | null; measure: string; quantity: number; unitPrice: number; discountBps: number; vatBps: number; taxName: string | null; vatAmount: number; total: number; serials: string[] }[]; goods: (Unit & { measure: string; quantity: number })[]; locationId: unknown; issuedOn: Date; dueOn: Date | null; lbpRate: number | null; reference: string | null; notes: string | null; clientRef: string; paid: ReturnType<typeof readMoney> | null; seller: { id: string; commissionBps: number } | null; kind?: 'DEBIT_NOTE'; forInvoiceId?: string | null }
 // `deliveryId`: the goods were on their way with it, and their serial numbers were said when they left.
 export async function insertInvoice(tx: Tx, actorId: string | null, customer: { id: string; days: number }, x: Made, deliveryId?: string) {
   const { total, currency, issuedOn, paid } = x, id = crypto.randomUUID(), units = together(x.goods), locationId = units.length ? (await openLocation(tx, x.locationId)).id : null
@@ -177,7 +184,7 @@ export async function createInvoice(actorId: string, input: Record<string, unkno
     const { owed, ahead } = await owedBy(tx, customer.id)
     withinLimit(customer, owed - ahead + total - (paid?.amount ?? 0), input.anyway)
     const seller = await sellerOf(tx, input.salespersonId, forInvoice?.credit?.salespersonId ?? (await tx.customer.findUniqueOrThrow({ where: { id: customer.id }, select: { salespersonId: true } })).salespersonId)
-    const invoice = await insertInvoice(tx, actorId, customer, { seller, currency, vatBps, vatIncluded, total, vat, lines: lines.map((l, i) => ({ ...l, serials: raw[i].serials })), goods, locationId: input.locationId, issuedOn, dueOn: due, lbpRate: rate, reference: optional(input.reference, 60), notes: optional(input.notes, 500), clientRef, paid, ...(debit ? { kind: 'DEBIT_NOTE' as const, forInvoiceId: forInvoice?.id } : {}) })
+    const invoice = await insertInvoice(tx, actorId, customer, { seller, currency, vatBps, vatIncluded, total, vat, lines: lines.map(({ taxId: _t, ...l }, i) => ({ ...l, serials: raw[i].serials })), goods, locationId: input.locationId, issuedOn, dueOn: due, lbpRate: rate, reference: optional(input.reference, 60), notes: optional(input.notes, 500), clientRef, paid, ...(debit ? { kind: 'DEBIT_NOTE' as const, forInvoiceId: forInvoice?.id } : {}) })
     return { again: false, invoice }
   }, TIMES)
 }
@@ -244,7 +251,7 @@ export async function createCreditNote(actorId: string, invoiceId: string, input
       if (!l) throw userError('error.invalid')
       if (quantity > l.left) throw userError('bills.err.left', 409, undefined, { name: l.description, left: inUnits(l.left, l.measure) })
       const part = (whole: number) => nextShare(whole, l.quantity - l.left, quantity, l.quantity)
-      return { invoiceLineId: l.id, description: l.description, productId: l.productId, variantId: l.variantId, measure: l.measure, quantity, unitPrice: l.unitPrice, total: part(l.total), vatAmount: part(l.vatAmount) }
+      return { invoiceLineId: l.id, description: l.description, productId: l.productId, variantId: l.variantId, measure: l.measure, quantity, unitPrice: l.unitPrice, total: part(l.total), vatAmount: part(l.vatAmount), vatBps: l.vatBps, taxName: l.taxName }
     })
     const sums = addLines(lines, invoice.vatIncluded), total = amount ?? sums.total
     if (!total) throw userError('credits.err.free')

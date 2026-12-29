@@ -9,11 +9,11 @@ const key = (k: string) => (e: unknown) => e instanceof UserError && e.key === k
 const csv = (...lines: string[]) => new TextEncoder().encode(lines.join('\n'))
 const cup: Stored = {
   id: 'p1', measure: 'PIECE', updatedAt: new Date(0), sku: 'CUP', name: 'Cup', status: 'ACTIVE', basePrice: 4000, compareAtPrice: null, costPrice: 1500, barcode: '111', description: 'A nice cup', brand: null, vendor: null, productType: null,
-  weight: null, weightUnit: null, taxable: true, serials: false, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, images: [], tags: [{ value: 'kitchen' }], collections: [{ collectionId: 'c1' }], metafields: [{ definitionId: 'f1', value: 'Koura' }],
+  weight: null, weightUnit: null, taxId: null, serials: false, trackInventory: true, continueSellingWhenOutOfStock: false, requiresShipping: true, images: [], tags: [{ value: 'kitchen' }], collections: [{ collectionId: 'c1' }], metafields: [{ definitionId: 'f1', value: 'Koura' }],
   packs: [{ name: 'Box' }], codes: [],
   variants: [{ id: 'v1', name: 'S', sku: 'CUP-S', barcode: null, optionJson: '{"Size":"S"}', price: 4200, compareAtPrice: null, costPrice: null }],
 }
-const catalog: Catalog = { products: [cup], categories: [{ id: 'c1', name: 'Kitchen' }, { id: 'c2', name: 'New in' }], fields: [{ id: 'f1', name: 'Origin', type: 'single_line_text_field' }, { id: 'f2', name: 'Harvest', type: 'date' }], owners: [{ code: 'CUP', productId: 'p1', name: 'Cup' }, { code: '999', productId: 'p9', name: 'Plate' }] }
+const catalog: Catalog = { products: [cup], categories: [{ id: 'c1', name: 'Kitchen' }, { id: 'c2', name: 'New in' }], taxes: [{ id: 'vat', name: null }, { id: 'exempt', name: null }, { id: 't1', name: 'Reduced' }], fields: [{ id: 'f1', name: 'Origin', type: 'single_line_text_field' }, { id: 'f2', name: 'Harvest', type: 'date' }], owners: [{ code: 'CUP', productId: 'p1', name: 'Cup' }, { code: '999', productId: 'p9', name: 'Plate' }] }
 const plan = async (lines: string[], options: Partial<Options> = {}) => planImport(readSheet(await readTable(csv(...lines)), catalog.fields), catalog, { mode: 'all', asDraft: true, newCategories: false, ...options })
 const changes = (p: Awaited<ReturnType<typeof plan>>, i = 0) => p.entries[i].changes.map(c => [c.label, c.from, c.to])
 const problems = (p: Awaited<ReturnType<typeof plan>>) => p.entries.map(e => e.problems.map(x => x.key).join())
@@ -55,7 +55,7 @@ describe('what an import would do', () => {
   })
   it('Arabic column names and words mean the same', async () => {
     const p = await plan(['رمز المنتج (SKU),الحالة,تخضع للضريبة,حقل: Harvest', 'CUP,مسودة,لا,46310'])
-    assert.deepEqual(changes(p).map(c => c[2]), [{ key: 'products.status.DRAFT' }, { key: 'common.no' }, '2026-10-15'])
+    assert.deepEqual(changes(p).map(c => c[2]), [{ key: 'products.status.DRAFT' }, { key: 'taxes.exempt' }, '2026-10-15'])
   })
   it('new products need a name and a price, and start as drafts unless told otherwise', async () => {
     const lines = ['SKU,Name,Price,Status', 'BOWL,Bowl,12.5,Active', 'BAD,,3,', 'BAD2,Dish,,']
@@ -76,7 +76,7 @@ describe('what an import would do', () => {
   })
   it('wrong values are named, and the product page\'s own rules hold', async () => {
     assert.deepEqual(problems(await plan(['SKU,Price,Price before discount,VAT applies,Status,Categories,Field: Harvest,Weight unit', 'CUP,1,,,,,,', 'CUP-S,abc,,,,,,'])), ['', 'import.err.money'])
-    for (const [cell, k] of [[',30,,,,,', 'products.err.compare'], [',,maybe,,,,', 'import.err.bool'], [',,,sold,,,', 'import.err.status'], [',,,,Garden,,', 'import.err.category'], [',,,,,2026-13-01,', 'fields.err.value'], [',,,,,,stone', 'import.err.unit']]) assert.deepEqual(problems(await plan(['SKU,Price,Price before discount,VAT applies,Status,Categories,Field: Harvest,Weight unit', `CUP,${cell}`])), [k])
+    for (const [cell, k] of [[',30,,,,,', 'products.err.compare'], [',,maybe,,,,', 'import.err.tax'], [',,,sold,,,', 'import.err.status'], [',,,,Garden,,', 'import.err.category'], [',,,,,2026-13-01,', 'fields.err.value'], [',,,,,,stone', 'import.err.unit']]) assert.deepEqual(problems(await plan(['SKU,Price,Price before discount,VAT applies,Status,Categories,Field: Harvest,Weight unit', `CUP,${cell}`])), [k])
   })
   it('categories: by name in any case, replaced as written, and added only when asked', async () => {
     assert.deepEqual((await plan(['SKU,Categories', 'CUP,new IN | kitchen'])).saves[0].next.categoryIds, ['c2', 'c1'])
