@@ -16,7 +16,7 @@ import { Till } from './till'
 export async function generateMetadata() { return { title: (await getI18n()).t('page.till') } }
 export default async function TillPage() {
   const user = await pageUser('pos.sell')
-  const { t } = await getI18n(), door = (inside: React.ReactNode) => <div className="till-door"><header className="till-bar"><Link href="/admin" className="till-home"><img src="/brand/erpello-mark-reversed.svg" alt="" />{t('till.toHome')}</Link></header><div>{inside}</div></div>
+  const { t } = await getI18n(), door = (inside: React.ReactNode) => <div className="till-door"><header className="till-bar"><Link href="/admin" className="till-home"><img src="/brand/erpello-mark-color.svg" alt="" />{t('till.toHome')}</Link></header><div>{inside}</div></div>
   if (!user) return door(<Denied />)
   const [{ shift, registers }, rate, company, managers] = await Promise.all([tillNow(user.id), currentRate(), getCompanyProfile(), approvers()]), canSetUp = hasPermission(user, 'pos.approve')
   if (!shift) return door(<><div className="page-head"><div><h1>{t('page.till')}</h1><p>{t('till.intro')}</p></div></div>

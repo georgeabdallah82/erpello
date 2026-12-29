@@ -5,7 +5,11 @@ export type PaymentMethod = typeof PAYMENT_METHODS[number]
 // How a supplier pays money back for returned goods.
 export const REFUND_METHODS = ['CASH', 'BANK_TRANSFER', 'CARD'] as const
 export const BILL_VIEWS = ['open', 'overdue', 'paid', 'void', 'all'] as const
-export type BillView = typeof BILL_VIEWS[number]
+// The board's columns. Two of them, what is due soon and what is due later, share the list's "open" with what is late.
+export const BILL_COLUMNS = ['later', 'soon', 'overdue', 'paid'] as const
+export const SOON_DAYS = 7
+export type BillView = typeof BILL_VIEWS[number] | typeof BILL_COLUMNS[number]
+export const billView = (v: unknown): BillView => [...BILL_VIEWS, ...BILL_COLUMNS].find(x => x === v) ?? 'open'
 export type BillStatus = 'OPEN' | 'PART_PAID' | 'PAID' | 'VOID'
 export const BILL_PILL: Record<BillStatus, string> = { OPEN: 'pill pill-wait', PART_PAID: 'pill pill-wait', PAID: 'pill pill-ok', VOID: 'pill' }
 export const MAX_AMOUNT = 1_000_000_000 // 10,000,000.00

@@ -42,13 +42,13 @@ export function Companies({ email, rows, log }: { email: string; rows: Row[]; lo
   return <>
     <div className="app">
       <aside id="side" className={drawer ? 'side open' : 'side'}>
-        <div className="side-head"><a href="/operator" aria-label={t('app.name')}><img src="/brand/erpello-mark-reversed.svg" alt="" /></a><strong>{t('operator.title')}</strong></div>
+        <div className="side-head"><a href="/operator" aria-label={t('app.name')}><img src="/brand/erpello-mark-color.svg" alt="" /></a><strong>{t('operator.title')}</strong></div>
         <SideMenu areas={AREAS} open={areaId} before={<button type="button" className="area alone" aria-current={area ? undefined : 'true'} onClick={() => { setAreaId(''); setDrawer(false) }}><Building2 size={18} aria-hidden="true" />{t('operator.companies')}</button>}
           link={({ key, className, on, area: id, item, children }) => <button type="button" key={key} className={className} aria-current={on ? 'true' : undefined} aria-expanded={item ? undefined : on} onClick={() => { if (!item) return setAreaId(on ? '' : id!); setError(''); setDrawer(false); setGoing(item) }}>{children}</button>} />
       </aside>
       <div className="work"><header className="bar">
         <button type="button" className="bar-btn menu-btn" aria-expanded={drawer} aria-controls="side" onClick={() => setDrawer(d => !d)}>{drawer ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}{t('nav.menu')}</button>
-        <a href="/operator" className="bar-logo" aria-label={t('app.name')}><img src="/brand/erpello-logo-reversed.svg" alt="" /></a><span className="crumbs"><span className="ltr">{email}</span></span>
+        <a href="/operator" className="bar-logo" aria-label={t('app.name')}><img src="/brand/erpello-logo-color.svg" alt="" /></a><span className="crumbs"><span className="ltr">{email}</span></span>
         <div className="row nowrap"><LanguageSwitch className="bar-btn" /><button type="button" className="bar-btn" aria-label={t('nav.signOut')} title={t('nav.signOut')} onClick={async () => { await send('/api/operator/logout', 'POST', {}, ''); window.location.assign('/operator/login') }}><LogOut size={18} aria-hidden="true" /></button></div></header>
     <main className="page" onClick={() => setDrawer(false)}>
       <div className="page-head"><div><h1>{t('operator.companies')}</h1><p>{t('operator.intro')}</p></div><button type="button" className="btn btn-main" onClick={() => { setError(''); setAdding(EMPTY) }}>{t('operator.add')}</button></div>

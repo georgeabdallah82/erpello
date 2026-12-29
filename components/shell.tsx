@@ -1,5 +1,5 @@
 'use client'
-import { Activity, ArrowLeftRight, ChevronRight, Plus, Barcode, BookOpen, Boxes, Building2, CreditCard, CalendarClock, ChevronDown, ClipboardCheck, FileSpreadsheet, FolderTree, Handshake, HeartPulse, House, LayoutGrid, ListPlus, Lock, LogOut, MapPin, Menu, Package, Repeat, ScrollText, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, Wallet, X, Coins, HandCoins, ReceiptText, BadgePercent, Calculator, Clock, Receipt, SlidersHorizontal, TicketPercent, Gift, ContactRound, Store, Banknote, FileText, FileQuestion, ClipboardList, Truck, Undo2, IdCard, Percent, Star, UserCheck, Hash, FilePlus2, Printer, ChartColumn, ChartNoAxesCombined, Landmark, CirclePlus, MessageSquareText, Route, LayoutDashboard } from 'lucide-react'
+import { Activity, ArrowLeftRight, ChevronRight, Plus, Barcode, BookOpen, Boxes, Building2, CreditCard, CalendarClock, ChevronDown, ClipboardCheck, FileSpreadsheet, FolderTree, Handshake, HeartPulse, House, ListPlus, Lock, LogOut, MapPin, Menu, Package, Repeat, ScrollText, Search, Settings, ShoppingCart, Tags, TrendingDown, UserRound, Users, Wallet, X, Coins, HandCoins, ReceiptText, BadgePercent, Calculator, Clock, Receipt, SlidersHorizontal, TicketPercent, Gift, ContactRound, Store, Banknote, FileText, FileQuestion, ClipboardList, Truck, Undo2, IdCard, Percent, Star, UserCheck, Hash, FilePlus2, Printer, ChartColumn, ChartNoAxesCombined, Landmark, CirclePlus, MessageSquareText, Route, LayoutDashboard } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -26,8 +26,8 @@ export function SideMenu({ areas, open, before, link }: { areas: MenuArea[]; ope
   </div> })}</nav>
 }
 
-// The bar on ink: every app is on the home page, one press away; beside it the app that is open and its pages, something new, a
-// search and the account. On a phone the apps are a drawer. The till has the whole screen (`alone`), with a bar of its own.
+// The areas are always at the side, an icon and a word each; on top, the pages of the open one, a search, something new and the
+// account. On a phone the areas are a drawer. The till has the whole screen (`alone`), with a bar of its own.
 export function Shell({ operator, modules, company, companies, user, permissions, children }: { operator: boolean; modules: ModuleId[]; company: { id: string; name: string }; companies: { id: string; name: string }[]; user: { name: string; email: string; role: string }; permissions: Permission[]; children: React.ReactNode }) {
   const { t, locale } = useI18n(), pathname = usePathname(), router = useRouter()
   const menu = useMemo(() => visibleMenu(p => permissions.includes(p), operator), [permissions, operator])
@@ -56,21 +56,22 @@ export function Shell({ operator, modules, company, companies, user, permissions
 
   return <>
     <a className="skip" href="#page">{t('common.skip')}</a>
-    <div className={alone ? 'app wide alone' : 'app wide'} data-company={company.id}>
+    <div className={alone ? 'app wide alone' : 'app wide'} data-company={company.id} data-home={area.id === 'home' ? '' : undefined}>
       {!alone && <aside id="side" className={open ? 'side open' : 'side'}>
         <div className="side-head"><strong title={company.name}><bdi>{company.name}</bdi></strong></div>
         <SideMenu areas={menu} open={area.id} link={({ key, href, className, on, item, children }) => <Link key={key} href={href} className={className} aria-current={item ? (here?.item.href === href ? 'page' : undefined) : on ? 'true' : undefined} onClick={item || key === 'home' ? () => setOpen(false) : undefined}>{children}{item && !isBought(item.permission, modules) && <Lock size={14} className="locked" role="img" aria-label={t('operator.notBought')} />}</Link>} />
       </aside>}
+      {!alone && <nav className="rail" aria-label={t('nav.areas')}><Link href="/admin" className="rail-mark" aria-label={t('app.name')}><img src="/brand/erpello-mark-color.svg" alt="" /></Link>
+        {menu.map(a => { const first = itemsOf(a)[0]; return <Link key={a.id} href={first.href} data-app={a.id} aria-current={a.id === area.id ? 'true' : undefined}><Icon name={a.icon} size={20} /><span>{t(a.label)}</span>{!isBought(first.permission, modules) && <Lock size={12} className="rail-lock" role="img" aria-label={t('operator.notBought')} />}</Link> })}</nav>}
       <div className="work">
         {!alone && <header className="bar">
           <button type="button" className="bar-btn menu-btn" aria-expanded={open} aria-controls="side" onClick={() => setOpen(o => !o)}>{open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}{t('nav.menu')}</button>
-          <Link href="/admin" className="bar-mark" aria-label={t('nav.home')}><LayoutGrid size={20} aria-hidden="true" /><img src="/brand/erpello-mark-reversed.svg" alt="" /></Link>
           {area.id === 'home' ? <strong className="bar-app"><bdi>{company.name}</bdi></strong> : <><Link href={itemsOf(area)[0].href} className="bar-app">{t(area.label)}</Link>
             <nav className="bar-pages" aria-label={t('nav.sections')}>{itemsOf(area).map(i => <Link key={i.href} href={i.href} aria-current={here?.item.href === i.href ? 'page' : undefined}>{t(i.label)}{!isBought(i.permission, modules) && <Lock size={13} role="img" aria-label={t('operator.notBought')} />}</Link>)}</nav></>}
           <button type="button" className="bar-btn find-btn" aria-label={t('nav.search')} onClick={() => { setOpen(false); setMark(0); setSearching(true) }}><Search size={17} aria-hidden="true" /><span>{t('nav.search')}</span><kbd className="ltr">{'Ctrl K'}</kbd></button>
-          {news.length > 0 && <div className="menu-pop" ref={make}><button type="button" className="btn new-btn" aria-expanded={making} onClick={() => setMaking(m => !m)}><Plus size={17} aria-hidden="true" />{t('nav.new')}</button>{making && <div>{news.map(c => <Link key={c.href} href={c.href} onClick={() => setMaking(false)}><Icon name={c.icon} />{t(c.label)}</Link>)}</div>}</div>}
+          {news.length > 0 && <div className="menu-pop" ref={make}><button type="button" className={area.id === 'home' ? 'btn new-btn btn-main' : 'btn new-btn'} aria-expanded={making} onClick={() => setMaking(m => !m)}><Plus size={17} aria-hidden="true" />{t('nav.new')}</button>{making && <div>{news.map(c => <Link key={c.href} href={c.href} onClick={() => setMaking(false)}><Icon name={c.icon} />{t(c.label)}</Link>)}</div>}</div>}
           <div className="menu-pop" ref={pop}>
-            <button type="button" className="bar-btn" aria-expanded={account} aria-label={`${t('nav.account')}: ${company.name}`} onClick={() => setAccount(a => !a)}><span className="initial" aria-hidden="true">{[...user.name.trim()][0]?.toUpperCase()}</span><span><bdi>{user.name}</bdi></span><ChevronDown size={16} aria-hidden="true" /></button>
+            <button type="button" className="bar-btn" aria-expanded={account} aria-label={`${t('nav.account')}: ${company.name}`} onClick={() => setAccount(a => !a)}><span className="initial" aria-hidden="true">{[...user.name.trim()][0]?.toUpperCase()}</span><span className="bar-who"><bdi>{user.name}</bdi><small><bdi>{company.name}</bdi></small></span><ChevronDown size={16} aria-hidden="true" /></button>
             {account && <div>
               <div className="who"><strong>{user.name}</strong><span className="muted ltr">{user.email}</span><span className="muted">{user.role}</span></div>
               {!operator && <Link href="/admin/profile"><UserRound size={18} aria-hidden="true" />{t('page.profile')}</Link>}

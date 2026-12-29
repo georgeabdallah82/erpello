@@ -5,7 +5,7 @@ import { addLanded, holdLanded, readLanded, removeLanded } from '@/lib/landed-se
 import { inUnits } from '@/lib/measures'
 import { formatMoney } from '@/lib/money'
 import { nextShare, share } from '@/lib/packs'
-import { MAX_AMOUNT, MAX_BILL_LINES, PAYMENT_METHODS, REFUND_METHODS, addDays, returnVat, statement, type BillStatus, type BillView, type StatementRow } from '@/lib/payables'
+import { MAX_AMOUNT, MAX_BILL_LINES, PAYMENT_METHODS, REFUND_METHODS, SOON_DAYS, addDays, returnVat, statement, type BillStatus, type BillView, type StatementRow } from '@/lib/payables'
 import { db } from '@/lib/prisma'
 import { readSerials } from '@/lib/serials'
 import { takeSerials } from '@/lib/serials-server'
@@ -230,14 +230,14 @@ const STATUS = Prisma.sql`CASE WHEN b."voidedAt" IS NOT NULL THEN 'VOID' WHEN p.
 const row = (r: Omit<BillRow, 'paid'> & { paid: bigint | null }): BillRow => ({ ...r, paid: Number(r.paid ?? 0) })
 export async function billList(input: { q: string; supplierId: string; view: BillView; today: string; page: number; size: number }) {
   const { q, today, supplierId } = input, open = Prisma.sql`AND b."voidedAt" IS NULL AND p.paid < b."total"`
-  const only = { open, overdue: Prisma.sql`${open} AND b."dueOn" < ${today}::date`, paid: Prisma.sql`AND b."voidedAt" IS NULL AND p.paid >= b."total"`, void: Prisma.sql`AND b."voidedAt" IS NOT NULL`, all: Prisma.empty }[input.view]
+  const only = { open, overdue: Prisma.sql`${open} AND b."dueOn" < ${today}::date`, soon: Prisma.sql`${open} AND b."dueOn" >= ${today}::date AND b."dueOn" <= ${addDays(today, SOON_DAYS)}::date`, later: Prisma.sql`${open} AND b."dueOn" > ${addDays(today, SOON_DAYS)}::date`, paid: Prisma.sql`AND b."voidedAt" IS NULL AND p.paid >= b."total"`, void: Prisma.sql`AND b."voidedAt" IS NOT NULL`, all: Prisma.empty }[input.view]
   const from = Prisma.sql`FROM "SupplierBill" b JOIN "Supplier" s ON s."id" = b."supplierId" LEFT JOIN ${PAID(supplierId)} p ON p."id" = b."id"
     WHERE (${supplierId} = '' OR b."supplierId" = ${supplierId}) AND (${q} = '' OR strpos(lower(b."number"), lower(${q})) > 0 OR strpos(lower(COALESCE(b."reference", '')), lower(${q})) > 0 OR strpos(lower(s."name"), lower(${q})) > 0) ${only}`
-  const [{ n }] = await db.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n ${from}`, pages = Math.max(1, Math.ceil(n / input.size)), page = Math.min(pages, Math.max(1, input.page))
+  const [{ n, sum, left }] = await db.$queryRaw<{ n: number; sum: number; left: number }[]>`SELECT count(*)::int AS n, COALESCE(sum(b."total"), 0)::float8 AS sum, COALESCE(sum(b."total" - p.paid), 0)::float8 AS left ${from}`, pages = Math.max(1, Math.ceil(n / input.size)), page = Math.min(pages, Math.max(1, input.page))
   // What is owed: the most urgent first. Anything else: the newest first.
-  const order = input.view === 'open' || input.view === 'overdue' ? Prisma.sql`b."dueOn", b."number"` : Prisma.sql`b."issuedOn" DESC, b."createdAt" DESC, b."id"`
+  const order = ['open', 'overdue', 'soon', 'later'].includes(input.view) ? Prisma.sql`b."dueOn", b."number"` : Prisma.sql`b."issuedOn" DESC, b."createdAt" DESC, b."id"`
   const rows = await db.$queryRaw<(Omit<BillRow, 'paid'> & { paid: bigint | null })[]>`SELECT b."id", b."number", b."supplierId", s."name" AS supplier, b."reference", b."issuedOn", b."dueOn", b."total", p.paid, ${STATUS} AS status ${from} ORDER BY ${order} LIMIT ${input.size} OFFSET ${(page - 1) * input.size}`
-  return { rows: rows.map(row), total: n, page, pages }
+  return { rows: rows.map(row), total: n, sum, left, page, pages }
 }
 export async function billPage(id: string) {
   const found = await returnable(id)

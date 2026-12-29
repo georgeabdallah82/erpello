@@ -35,12 +35,12 @@ describe('The home page', () => {
     assert.deepEqual(f.owed, { total: 5000, late: 5000, lateSuppliers: 1 }); assert.deepEqual(f.orders, { open: 1, late: 1 })
   }))
   it('shows a person only the figures of pages they may open', () => runAsCompany(world.a, async () => {
-    assert.deepEqual(await homeFigures(person()), { value: null, levels: null, expiring: null, owed: null, orders: null, owing: null, sold: null, toDeliver: null })
+    assert.deepEqual(await homeFigures(person()), { value: null, levels: null, expiring: null, owed: null, orders: null, owing: null, sold: null, toDeliver: null, low: null, flow: [] })
     const keeper = await homeFigures(person('inventory.view'))
-    assert.ok(keeper.levels); assert.equal(keeper.value, null, 'what the stock costs has its own permission'); assert.equal(keeper.owed, null)
+    assert.ok(keeper.levels); assert.equal(keeper.value, null, 'what the stock costs has its own permission'); assert.equal(keeper.owed, null); assert.ok(keeper.low); assert.deepEqual(keeper.flow, []); assert.deepEqual((await homeFigures(person('orders.view'))).flow.map(f => f.step), ['QUOTE', 'ORDER'])
   }))
   it('never counts another company', () => runAsCompany(world.b, async () => {
     const f = await homeFigures(boss)
-    assert.equal(f.value!.value, 0); assert.equal(f.levels!.out, 0); assert.equal(f.owed!.total, 0); assert.equal(f.orders!.open, 0)
+    assert.equal(f.value!.value, 0); assert.equal(f.levels!.out, 0); assert.equal(f.owed!.total, 0); assert.equal(f.orders!.open, 0); assert.deepEqual(f.low, []); assert.deepEqual((await homeFigures(person('orders.view', 'receivables.view'))).flow.map(x => [x.step, x.count, x.sum]), [['QUOTE', 0, 0], ['ORDER', 0, 0], ['open', 0, 0], ['overdue', 0, 0]])
   }))
 })

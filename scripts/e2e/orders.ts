@@ -34,6 +34,12 @@ export async function orderChecks({ BASE, page, customer, check, shot, sql }: Ki
     await page.getByRole('heading', { name: 'Order SO-00002' }).waitFor(); await page.getByRole('button', { name: 'Set goods aside again' }).waitFor(); await shot('99-order-short'); await page.goto(`${BASE}/admin/orders?view=waiting`); await page.getByRole('row').filter({ hasText: 'SO-00002' }).filter({ hasText: 'Not enough stock' }).waitFor()
     await page.getByRole('link', { name: 'SO-00002' }).click(); await page.getByRole('button', { name: 'Cancel the order' }).click(); await dialog.getByLabel('Why').fill('Too many'); await press('Cancel the order'); await closed(); await page.getByText('Cancelled: Too many').waitFor()
   })
+  await check('orders stand on a board by how far they are; board or list is remembered', async () => {
+    await page.goto(`${BASE}/admin/orders`); const look = page.getByRole('navigation', { name: 'Show as' }), done = page.getByRole('region', { name: 'Delivered' }); await done.getByRole('link', { name: /SO-00001/ }).waitFor(); await shot('99-orders-board')
+    await look.getByRole('link', { name: 'List' }).click(); await page.getByRole('navigation', { name: 'Status' }).waitFor(); await page.goto(`${BASE}/admin/orders`); await page.getByRole('navigation', { name: 'Status' }).waitFor()
+    await look.getByRole('link', { name: 'Board' }).click(); await done.getByRole('link', { name: /^Delivered/ }).click(); await page.waitForURL('**/admin/orders?view=done'); await page.getByRole('cell').getByRole('link', { name: 'SO-00001' }).waitFor()
+    await page.goto(`${BASE}/admin/orders`); await done.getByRole('link', { name: /SO-00001/ }).click(); await page.getByRole('heading', { name: 'Order SO-00001' }).waitFor()
+  })
   const [{ id: driver }] = await sql('SELECT id FROM "Driver"')
   return { quote, order, delivery, driver, pages: { quote: `/admin/quotes/${quote}`, order: `/admin/orders/${order}`, delivery: `/admin/deliveries/${delivery}` } }
 }
