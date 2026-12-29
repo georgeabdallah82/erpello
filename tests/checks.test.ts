@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { auditFile, auditRoute } from '../scripts/backend-audit.mjs'
+import { patient } from '../scripts/lib/migrate'
 import { pictureType } from '@/lib/files'
 import { translator, messagesFor, formatDateTime } from '@/lib/i18n'
 import { MENU, itemsOf, locate, visibleMenu } from '@/lib/menu'
@@ -88,4 +89,9 @@ describe('uploaded pictures', () => {
     assert.equal(pictureType(new TextEncoder().encode('<!doctype html>').buffer), null)
     assert.equal(pictureType(new ArrayBuffer(0)), null)
   })
+})
+
+it('updating a company’s database waits for one that sleeps, and keeps what its address says', () => {
+  assert.equal(patient('postgresql://u:p%40x@h.example/db?sslmode=require'), 'postgresql://u:p%40x@h.example/db?sslmode=require&connect_timeout=60')
+  assert.equal(patient('postgresql://u:p@h.example/db?connect_timeout=5'), 'postgresql://u:p@h.example/db?connect_timeout=5')
 })
