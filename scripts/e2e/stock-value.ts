@@ -15,7 +15,7 @@ export async function valueChecks({ BASE, page, product, order, check, shot, sql
   })
   await check('a cost typed for one size changes what the stock is worth, and the books follow', async () => {
     const before = await value(), [{ n }] = await sql(`SELECT sum(i.quantity)::int AS n FROM "InventoryItem" i JOIN "ProductVariant" v ON v.id = i."variantId" WHERE v.sku = 'OIL-1'`), [{ cost }] = await sql(`SELECT "costPrice" AS cost FROM "ProductVariant" WHERE sku = 'OIL-1'`)
-    await page.goto(BASE + product); const box = page.getByLabel('500 ml: Cost', { exact: true }); assert.equal(await box.inputValue(), (cost / 100).toFixed(2)); await box.fill('8.25'); await shot('41-size-cost'); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('status').filter({ hasText: 'Saved' }).waitFor()
+    await page.goto(BASE + product); const box = page.getByLabel('500 ml: Cost', { exact: true }); assert.equal(await box.inputValue(), (cost / 100).toFixed(2)); await page.getByRole('tab', { name: 'Sizes and colours' }).click(); await box.fill('8.25'); await shot('41-size-cost'); await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('status').filter({ hasText: 'Saved' }).waitFor()
     const after = before + n * (825 - cost); assert.equal(await value(), after); await page.goto(`${BASE}/admin/stock-value`); assert.equal(await card('Value at cost'), money(after)); await page.getByText('The books are updated every night').waitFor(); await update(); assert.equal(await booked(), after)
   })
   await check('the list is searched and downloaded as an Excel file', async () => {

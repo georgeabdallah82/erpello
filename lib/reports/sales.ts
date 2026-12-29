@@ -3,6 +3,7 @@ import { rangeBefore, rangeOf, shiftDays, endOfMonth, type Range } from '@/lib/d
 import { formatMonth, type Locale, type MessageKey } from '@/lib/i18n'
 import type { Sums } from '@/lib/measures'
 import { hasPermission, type PermissionSubject } from '@/lib/permissions'
+import { CATEGORY_NAMES, categories } from '@/lib/categories-server'
 import { db } from '@/lib/prisma'
 import { changeOf, marginOf, pageOf, type Cell, type Column, type Part, type Report, type Say } from '@/lib/report'
 import { LINES } from '@/lib/reports/lines'
@@ -20,7 +21,7 @@ export const WAYS = {
   product: { label: 'products.product', key: SOLD_AS, name: Prisma.sql`COALESCE(p."name", l.words)` },
   size: { label: 'reports.by.size', key: Prisma.sql`${SOLD_AS} || ':' || COALESCE(l."variantId", '')`, name: Prisma.sql`COALESCE(p."name", l.words) || COALESCE(' \u00b7 ' || v."name", '')` },
   // An item in two categories counts in both; the total counts it once.
-  category: { label: 'products.category', key: Prisma.sql`k."id"`, name: Prisma.sql`k."name"`, join: Prisma.sql`LEFT JOIN "CollectionProduct" kp ON kp."productId" = l."productId" LEFT JOIN "Collection" k ON k."id" = kp."collectionId"` },
+  category: { label: 'products.category', key: Prisma.sql`k."id"`, name: Prisma.sql`k."name"`, join: Prisma.sql`LEFT JOIN "CollectionProduct" kp ON kp."productId" = l."productId" LEFT JOIN ${CATEGORY_NAMES} k ON k."id" = kp."collectionId"` },
   brand: { label: 'products.brand', key: Prisma.sql`lower(NULLIF(btrim(p."brand"), ''))`, name: Prisma.sql`p."brand"` },
   supplier: { label: 'products.vendor', key: Prisma.sql`p."vendor"`, name: Prisma.sql`p."vendor"` },
   type: { label: 'products.type', key: Prisma.sql`lower(NULLIF(btrim(p."productType"), ''))`, name: Prisma.sql`p."productType"` },
@@ -98,7 +99,7 @@ export async function salesReport(f: SalesFilter, { t, user, zone, locale }: Con
 // The names of what the rows are kept to, to show and take off again.
 export async function keptNames(f: SalesFilter, t: Say): Promise<{ way: Keep; label: string; name: string }[]> {
   const nameOf: Record<Keep, (id: string) => Promise<string | undefined>> = {
-    customer: async id => (await db.customer.findUnique({ where: { id }, select: { name: true } }))?.name, product: async id => (id.startsWith('words:') ? id.slice(6) : (await db.product.findUnique({ where: { id }, select: { name: true } }))?.name), category: async id => (await db.collection.findUnique({ where: { id }, select: { name: true } }))?.name,
+    customer: async id => (await db.customer.findUnique({ where: { id }, select: { name: true } }))?.name, product: async id => (id.startsWith('words:') ? id.slice(6) : (await db.product.findUnique({ where: { id }, select: { name: true } }))?.name), category: async id => (await categories()).find(c => c.id === id)?.path,
     branch: async id => (await db.storeLocation.findUnique({ where: { id }, select: { name: true } }))?.name, seller: async id => (await db.salesperson.findUnique({ where: { id }, select: { name: true } }))?.name, list: async id => (await db.priceList.findUnique({ where: { id }, select: { name: true } }))?.name, channel: async id => t(id === 'till' ? 'home.sales.till' : 'home.sales.invoices'),
     town: async id => id, brand: async id => id, supplier: async id => id, type: async id => id }
   return Promise.all(KEEP.filter(k => f.keep[k]).map(async way => ({ way, label: t(WAYS[way].label), name: f.keep[way] === NONE ? t(way === 'customer' ? 'returns.passer' : 'reports.none') : await nameOf[way](f.keep[way]!) ?? t('reports.gone') })))

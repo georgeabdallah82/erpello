@@ -131,9 +131,15 @@ model Collection {
   seoTitle       String?
   seoDescription String?
   products    CollectionProduct[]
+  // The category it is inside (lib/category-tree.ts).
+  parentId    String?
+  parent      Collection?          @relation("inside", fields: [parentId], references: [id], onDelete: SetNull)
+  inside      Collection[]         @relation("inside")
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
   promotions PromotionItem[]
+
+  @@index([parentId])
 }
 
 model CollectionProduct {

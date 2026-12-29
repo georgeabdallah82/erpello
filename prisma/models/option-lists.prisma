@@ -1,0 +1,22 @@
+// The company's own lists of sizes and colours (lib/option-lists.ts).
+model OptionList {
+  id        String   @id @default(cuid())
+  name      String
+  // What it is a list of: Size, Colour.
+  option    String
+  values    OptionListValue[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model OptionListValue {
+  id       String     @id @default(cuid())
+  listId   String
+  list     OptionList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  name     String
+  // Its part of an item's SKU. Empty: made from the name.
+  code     String?
+  position Int
+
+  @@index([listId, position])
+}

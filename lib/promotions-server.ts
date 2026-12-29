@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { day, readDay } from '@/lib/batches'
+import { categories } from '@/lib/categories-server'
 import { db } from '@/lib/prisma'
 import { ALL_DAYS, PROMO_KINDS, WHOLE_DAY, type Promo, type PromoKind } from '@/lib/promotions'
 import { TIMES, type Tx } from '@/lib/stock'
@@ -41,7 +42,8 @@ export async function savePromotion(id: string | null, raw: Record<string, unkno
   }, TIMES)
 }
 export async function promotionList() {
+  const paths = new Map((await categories()).map(c => [c.id, c.path]))
   const [rows, used] = await Promise.all([db.promotion.findMany({ orderBy: [{ active: 'desc' }, { createdAt: 'desc' }], take: 500, include: { items: { include: { product: { select: { id: true, name: true } }, collection: { select: { id: true, name: true } } } } } }), db.$queryRaw<{ id: string; sales: number; given: number }[]>`SELECT "promotionId" AS id, count(DISTINCT "orderId")::int AS sales, sum("promoOff")::float8 AS given FROM "OrderItem" WHERE "promotionId" IS NOT NULL GROUP BY 1`]), of = new Map(used.map(u => [u.id, u]))
-  return rows.map(p => ({ ...asPromo(p), active: p.active, named: p.items.flatMap(i => (i.product ? [{ id: i.product.id, name: i.product.name }] : [])), groups: p.items.flatMap(i => i.collection?.name ?? []), sales: of.get(p.id)?.sales ?? 0, given: of.get(p.id)?.given ?? 0 }))
+  return rows.map(p => ({ ...asPromo(p), active: p.active, named: p.items.flatMap(i => (i.product ? [{ id: i.product.id, name: i.product.name }] : [])), groups: p.items.flatMap(i => (i.collection ? [paths.get(i.collection.id) ?? i.collection.name] : [])), sales: of.get(p.id)?.sales ?? 0, given: of.get(p.id)?.given ?? 0 }))
 }
 export type PromotionRow = Awaited<ReturnType<typeof promotionList>>[number]

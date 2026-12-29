@@ -10,7 +10,7 @@ type Context = { params: Promise<{ id: string }> }
 export const PATCH = route(async (req, { params }: Context) => {
   const actor = await requirePermission('products.manage')
   const body = await req.json(), { id } = await params
-  const { product, changed } = await updateProduct(id, readProduct(body), body.updatedAt)
+  const { product, changed } = await updateProduct(id, readProduct(body, body.give === true), body.updatedAt, body.give === true ? { barcodes: body.barcodes === true } : undefined)
   await audit(actor.id, 'product.updated', 'Product', id, { name: product.name, changed })
   return reply({ id })
 })

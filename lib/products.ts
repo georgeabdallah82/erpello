@@ -6,6 +6,8 @@ import { removeFile } from '@/lib/files'
 import { db } from '@/lib/prisma'
 import { codesText } from '@/lib/item-codes'
 import type { Pack } from '@/lib/packs'
+import { withAbove } from '@/lib/category-tree'
+import { fillCodes } from '@/lib/next-codes'
 import { readProduct, type ProductInput } from '@/lib/product-input'
 import { usedProducts, usedVariants } from '@/lib/product-usage'
 import { slugify } from '@/lib/slug'
@@ -45,6 +47,8 @@ const columns = (p: ProductInput) => {
 const variantColumns = (v: ProductInput['variants'][number]) => ({ name: v.name, sku: v.sku, barcode: v.barcode, optionJson: JSON.stringify(v.options), price: v.price, compareAtPrice: v.compareAtPrice, costPrice: v.costPrice })
 
 const samePacks = (a: Pack[], b: Pack[]) => a.length === b.length && a.every(x => b.some(y => y.name === x.name && y.size === x.size))
+// Those asked for and the ones above them.
+const wholeCategories = async (tx: Tx, ids: string[]) => (ids.length ? withAbove(await tx.collection.findMany({ select: { id: true, name: true, parentId: true } }), ids) : [])
 async function saveLists(tx: Tx, productId: string, p: ProductInput) {
   await tx.productImage.deleteMany({ where: { productId } })
   if (p.photos.length) await tx.productImage.createMany({ data: p.photos.map((url, sortOrder) => ({ productId, url, sortOrder })) })
@@ -59,15 +63,16 @@ async function saveLists(tx: Tx, productId: string, p: ProductInput) {
     await tx.productBarcode.createMany({ data: codes.map(c => ({ code: c.code, productId, variantId: c.sku === null ? null : sizes.get(c.sku)!, packName: c.pack })) })
   }
   // A product keeps its place in the categories it stays in.
-  await tx.collectionProduct.deleteMany({ where: { productId, collectionId: { notIn: p.categoryIds } } })
+  await tx.collectionProduct.deleteMany({ where: { productId, collectionId: { notIn: await wholeCategories(tx, p.categoryIds) } } })
   await addToCategories(tx, [productId], p.categoryIds)
   const definitions = await tx.metafieldDefinition.findMany({ where: { ownerType: 'PRODUCT', id: { in: p.fields.map(f => f.definitionId) } } })
   await tx.metafieldValue.deleteMany({ where: { ownerType: 'PRODUCT', ownerId: productId } })
   const values = p.fields.flatMap(f => { const d = definitions.find(x => x.id === f.definitionId); return d ? [{ definitionId: d.id, ownerType: 'PRODUCT', ownerId: productId, value: cleanFieldValue(d.type, d.name, f.value) }] : [] })
   if (values.length) await tx.metafieldValue.createMany({ data: values, skipDuplicates: true })
 }
-export async function addToCategories(tx: Tx, productIds: string[], categoryIds: string[]) {
-  if (!productIds.length || !categoryIds.length) return 0
+export async function addToCategories(tx: Tx, productIds: string[], asked: string[]) {
+  if (!productIds.length || !asked.length) return 0
+  const categoryIds = await wholeCategories(tx, asked)
   const found = await tx.collection.findMany({ where: { id: { in: categoryIds } }, select: { id: true } })
   if (found.length !== new Set(categoryIds).size) throw userError('categories.err.gone', 409)
   const last = new Map((await tx.collectionProduct.groupBy({ by: ['collectionId'], where: { collectionId: { in: categoryIds } }, _max: { sortOrder: true } })).map(r => [r.collectionId, r._max.sortOrder ?? -1]))
@@ -85,12 +90,15 @@ async function createIn(tx: Tx, p: ProductInput) {
   return product
 }
 const TIMES = { timeout: 30_000 }
-export const createProduct = (p: ProductInput) => db.$transaction(async tx => { await lockCodes(tx); return createIn(tx, p) }, TIMES)
+// `give`: fill in the SKUs left empty, and a barcode for each item without one if asked.
+export type Give = { barcodes: boolean }
+export const createProduct = (p: ProductInput, give?: Give) => db.$transaction(async tx => { await lockCodes(tx); return createIn(tx, give ? await fillCodes(tx, p, give.barcodes) : p) }, TIMES)
 
 // `seen` is when the product was last saved as the person's page showed it: someone else's change is never lost.
-export async function updateProduct(id: string, p: ProductInput, seen: unknown) {
+export async function updateProduct(id: string, asked: ProductInput, seen: unknown, give?: Give) {
   const { product, changed, gone } = await db.$transaction(async tx => {
     await lockCodes(tx)
+    const p = give ? await fillCodes(tx, asked, give.barcodes) : asked
     // Only what was never used can be counted in something else. Held whole then, so nobody uses it meanwhile.
     if ((await tx.product.findUnique({ where: { id }, select: { measure: true } }))?.measure !== p.measure) {
       await tx.$queryRaw`SELECT 1 AS ok FROM "Product" WHERE "id" = ${id} FOR UPDATE`

@@ -14,7 +14,8 @@ export const WEIGHT_UNITS = ['kg', 'g', 'lb', 'oz'] as const
 export const MAX_VARIANTS = 100, MAX_PHOTOS = 20, MAX_OPTIONS = 3
 export const PHOTO_PATH = /^products\/[a-f0-9-]{36}\.(?:png|jpg|webp)$/
 
-export type VariantInput = { id: string | null; name: string; sku: string; barcode: string | null; codes: ItemCode[]; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
+// `suffix`: what its SKU ends in when Erpello makes it.
+export type VariantInput = { id: string | null; name: string; sku: string; suffix?: string; barcode: string | null; codes: ItemCode[]; options: Option; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 export type ProductInput = {
   measure: Measure; name: string; sku: string; barcode: string | null; codes: ItemCode[]; description: string | null; brand: string | null; vendor: string | null; productType: string | null
   basePrice: number; compareAtPrice: number | null; costPrice: number | null; status: ProductStatus
@@ -44,11 +45,12 @@ const readCodes = (value: unknown) => list(value).map((c: any): ItemCode => {
   return { code, pack: optional(c?.pack, 40)?.replace(/\s+/g, ' ') ?? null }
 })
 
-export function readProduct(raw: unknown): ProductInput {
+// `mayGive`: an empty SKU is left empty, for fillCodes (lib/next-codes.ts) to fill in.
+export function readProduct(raw: unknown, mayGive = false): ProductInput {
   const b = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const name = text(b.name, 200), sku = text(b.sku, 120), basePrice = readCents(b.basePrice)
   if (!name) throw userError('products.err.name')
-  if (!sku) throw userError('products.err.sku')
+  if (!sku && !mayGive) throw userError('products.err.sku')
   if (basePrice === null) throw userError('products.err.price')
   if (!PRODUCT_STATUSES.includes(b.status as ProductStatus)) throw userError('error.invalid')
   const weight = b.weight === null || b.weight === undefined || b.weight === '' ? null : Number(b.weight)
@@ -60,8 +62,8 @@ export function readProduct(raw: unknown): ProductInput {
     const options = Object.fromEntries(Object.entries(v?.options && typeof v.options === 'object' ? v.options : {}).slice(0, MAX_OPTIONS + 1).map(([k, value]) => [text(k, 60), text(value, 80)]).filter(([k, value]) => k && value))
     const price = readCents(v?.price), variantName = Object.values(options).join(' / ')
     if (!variantName || Object.keys(options).length > MAX_OPTIONS) throw userError('products.err.options')
-    if (!text(v?.sku, 120)) throw userError('products.err.variantSku', 400, undefined, { name: variantName })
-    return { id: optional(v?.id, 64), name: variantName, sku: text(v.sku, 120), barcode: optional(v.barcode, 120), codes: readCodes(v.codes), options, price, compareAtPrice: compareAt(v.compareAtPrice, price ?? basePrice), costPrice: readCents(v.costPrice) }
+    if (!text(v?.sku, 120) && !mayGive) throw userError('products.err.variantSku', 400, undefined, { name: variantName })
+    return { id: optional(v?.id, 64), name: variantName, sku: text(v.sku, 120), ...(mayGive ? { suffix: text(v.suffix, 60) } : {}), barcode: optional(v.barcode, 120), codes: readCodes(v.codes), options, price, compareAtPrice: compareAt(v.compareAtPrice, price ?? basePrice), costPrice: readCents(v.costPrice) }
   })
   // Every size and colour answers the same questions, and no two give the same answers.
   if (new Set(variants.map(v => Object.keys(v.options).sort().join('|'))).size > 1 || new Set(variants.map(v => optionKey(v.options).toLowerCase())).size < variants.length) throw userError('products.err.options')
