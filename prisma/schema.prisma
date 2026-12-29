@@ -209,6 +209,7 @@ model Product {
   @@index([status])
   @@index([featured])
   @@index([vendor])
+  priceChanges ProductPriceChange[]
 }
 
 model ProductImage {
@@ -240,6 +241,7 @@ model ProductVariant {
   supplierPrices SupplierPrice[]
   listPrices     PriceListItem[]
   serialNumbers SerialNumber[]
+  priceChanges ProductPriceChange[]
 }
 
 model InventoryItem {

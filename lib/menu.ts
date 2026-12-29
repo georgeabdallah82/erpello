@@ -4,8 +4,8 @@ import type { Permission } from '@/lib/permissions'
 // The menu: the apps on the home page, and the pages of each. Every page is listed once here, so the apps, the bar, the search
 // and the page title agree. An item
 // shows when the person has its permission ('staff' = everyone; `own` = their own account, so not whoever runs Erpello), an area when it has at least one item. Only pages that
-// work are listed; Insights joins as its module arrives (docs/PLAN.md).
-export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string; own?: true; also?: string[] }
+// work are listed. `and`: a second permission the page asks for.
+export type MenuItem = { href: string; label: MessageKey; permission: Permission | 'staff'; icon: string; and?: Permission; own?: true; also?: string[] }
 export type MenuArea = { id: string; label: MessageKey; icon: string; groups: { label?: MessageKey; items: MenuItem[] }[] }
 
 export const MENU: MenuArea[] = [
@@ -73,6 +73,14 @@ export const MENU: MenuArea[] = [
     { href: '/admin/books', label: 'page.books', permission: 'accounting.view', icon: 'books' },
     { href: '/admin/books/entries', label: 'page.entries', permission: 'accounting.view', icon: 'entries' },
   ] }] },
+  { id: 'reports', label: 'perm.reports', icon: 'reports', groups: [{ items: [
+    { href: '/admin/reports', label: 'page.reports', permission: 'reports.view', icon: 'reports' },
+    { href: '/admin/reports/sales', label: 'page.reportSales', permission: 'reports.view', icon: 'reportSales' },
+    { href: '/admin/reports/customers', label: 'page.customers', permission: 'reports.view', icon: 'customers' },
+    { href: '/admin/reports/owed', label: 'page.receivables', permission: 'reports.view', and: 'receivables.view', icon: 'receivables' },
+    { href: '/admin/reports/stock', label: 'area.stock', permission: 'reports.view', and: 'stockValue.view', icon: 'levels' },
+    { href: '/admin/reports/prices', label: 'page.reportPrices', permission: 'reports.view', icon: 'prices' },
+  ] }] },
   { id: 'settings', label: 'area.settings', icon: 'settings', groups: [{ items: [
     { href: '/admin/settings', label: 'page.company', permission: 'settings.view', icon: 'company' },
     { href: '/admin/settings/papers', label: 'page.papers', permission: 'settings.view', icon: 'papers' },
@@ -95,7 +103,7 @@ export const CREATE: MenuItem[] = [
 ]
 export const itemsOf = (area: MenuArea) => area.groups.flatMap(g => g.items)
 export function visibleMenu(can: (p: Permission) => boolean, operator = false): MenuArea[] {
-  return MENU.map(area => ({ ...area, groups: area.groups.map(g => ({ ...g, items: g.items.filter(i => i.own ? !operator : i.permission === 'staff' || can(i.permission)) })).filter(g => g.items.length) })).filter(area => area.groups.length)
+  return MENU.map(area => ({ ...area, groups: area.groups.map(g => ({ ...g, items: g.items.filter(i => i.own ? !operator : i.permission === 'staff' || (can(i.permission) && (!i.and || can(i.and)))) })).filter(g => g.items.length) })).filter(area => area.groups.length)
 }
 // The most specific page for an address, and its area. `also`: pages that belong with it and have no list of their own.
 export function locate(menu: MenuArea[], pathname: string) {

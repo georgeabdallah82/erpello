@@ -23,3 +23,19 @@ model ProductCostChange {
   @@index([productId, createdAt])
   @@index([createdAt])
 }
+
+// Every change of a normal price, written by the database (docs/decisions/029-reports.md).
+model ProductPriceChange {
+  id        String          @id @default(cuid())
+  productId String
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // The size it is about. Empty: the product, and its sizes without a price of their own.
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  oldPrice  Int?
+  newPrice  Int?
+  createdAt DateTime        @default(now())
+  @@index([productId, createdAt])
+  @@index([createdAt])
+  @@index([variantId])
+}
