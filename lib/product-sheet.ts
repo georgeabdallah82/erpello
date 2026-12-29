@@ -1,6 +1,7 @@
 import { cleanFieldValue } from '@/lib/custom-fields'
 import { LOCALES, messagesFor, translator, type MessageKey, type Vars } from '@/lib/i18n'
 import { codesFor, codesText, parseCodes, type ItemCode, type StoredCode } from '@/lib/item-codes'
+import { EXEMPT, VAT } from '@/lib/lists'
 import { MEASURES } from '@/lib/measures'
 import { PRODUCT_STATUSES, WEIGHT_UNITS, readProduct, type ProductInput } from '@/lib/product-input'
 import type { Table } from '@/lib/table-file'
@@ -12,7 +13,7 @@ import { optionKey, parseOptionJson, type Option } from '@/lib/variant-plan'
 // - Only filled-in cells count: a file with SKU and Price changes prices and nothing else; an empty cell keeps what is there.
 // - Each product ends up as the same whole product its page would send, checked by the same rules (readProduct).
 
-type Kind = 'code' | 'text' | 'money' | 'number' | 'bool' | 'status' | 'list' | 'options' | 'measure' | 'codes'
+type Kind = 'code' | 'text' | 'money' | 'number' | 'bool' | 'status' | 'list' | 'options' | 'measure' | 'codes' | 'tax'
 const column = <K extends string>(key: K, label: MessageKey, kind: Kind, width = 14, aliases: string[] = []) => ({ key, label, kind, width, aliases })
 export const COLUMNS = [
   column('sku', 'products.sku', 'code', 16),
@@ -31,7 +32,7 @@ export const COLUMNS = [
   column('vendor', 'products.vendor', 'text', 14, ['vendor']),
   column('productType', 'products.type', 'text', 14, ['product type']),
   column('description', 'products.description', 'text', 40),
-  column('taxable', 'import.col.taxable', 'bool', 10, ['taxable']),
+  column('taxId', 'import.col.tax', 'tax', 16, ['taxable', 'vat applies', 'vat', 'تخضع للضريبة']),
   column('trackInventory', 'import.col.track', 'bool', 12, ['track stock']),
   column('measure', 'measure.by', 'measure', 12, ['unit', 'uom', 'unit of measure']),
   column('continueSellingWhenOutOfStock', 'import.col.oversell', 'bool', 18, ['sell when out of stock']),
@@ -128,7 +129,7 @@ export type Mode = 'all' | 'new' | 'update'
 export type Options = { mode: Mode; asDraft: boolean; newCategories: boolean }
 type StoredVariant = { id: string; name: string; sku: string; barcode: string | null; optionJson: string; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 export type Stored = Omit<ProductInput, 'photos' | 'tags' | 'categoryIds' | 'fields' | 'variants' | 'packs' | 'codes'> & { id: string; updatedAt: Date; images: { url: string }[]; tags: { value: string }[]; collections: { collectionId: string }[]; metafields: { definitionId: string; value: string }[]; variants: StoredVariant[]; codes: StoredCode[]; packs: { name: string }[] }
-export type Catalog = { products: Stored[]; categories: { id: string; name: string }[]; fields: Field[]; owners: { code: string; productId: string; name: string }[] }
+export type Catalog = { products: Stored[]; categories: { id: string; name: string }[]; taxes: { id: string; name: string | null }[]; fields: Field[]; owners: { code: string; productId: string; name: string }[] }
 // A category to be made has its name in place of an id until it is saved.
 export const NEW_CATEGORY = 'new:'
 export type Save = { before: Stored | null; next: ProductInput }
@@ -184,6 +185,14 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
       else entry!.problems.push({ key: 'import.err.category', vars: { name: c } })
     }
     if (!before) { if (!name) entry!.problems.push({ key: 'products.err.name' }); if (v.basePrice === undefined && !row!.problems.length) entry!.problems.push({ key: 'import.err.price' }) }
+    // A tax by its name, or yes and no as files said it before there was a list.
+    let taxId = before?.taxId ?? null
+    if (v.taxId !== undefined) {
+      const wanted = fold(String(v.taxId)), said = readCell('bool', String(v.taxId), ''), tax = catalog.taxes.find(x => (x.name ? [fold(x.name)] : words(x.id === EXEMPT ? 'taxes.exempt' : 'taxes.vat')).includes(wanted))
+      if (tax) taxId = tax.id
+      else if ('value' in said) taxId = !said.value ? EXEMPT : taxId === EXEMPT ? VAT : taxId
+      else entry!.problems.push({ key: 'import.err.tax', vars: { name: String(v.taxId).slice(0, 60) } })
+    }
     if (v.weightUnit !== undefined && !WEIGHT_UNITS.some(u => u === String(v.weightUnit).toLowerCase())) entry!.problems.push({ key: 'import.err.unit', vars: { units: WEIGHT_UNITS.join(', ') } })
     const variants = (before?.variants ?? []).map(x => ({ ...x, id: x.id as string | null, codes: codesFor(before!.codes, x.id), options: parseOptionJson(x.optionJson) }))
     for (const { row: r, entry: e } of g.variants) {
@@ -204,7 +213,7 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
     let next: ProductInput
     try {
       next = readProduct({
-        ...(before ?? { taxable: true, trackInventory: true, requiresShipping: true, continueSellingWhenOutOfStock: false }), ...plain, sku, variants, codes: v.codes ?? codesFor(before?.codes ?? [], null),
+        ...(before ?? { trackInventory: true, requiresShipping: true, continueSellingWhenOutOfStock: false }), ...plain, taxId, sku, variants, codes: v.codes ?? codesFor(before?.codes ?? [], null),
         // Only their names, for the barcodes on them: the file never changes a pack.
         packs: before?.packs.map(k => ({ name: k.name, size: 2 })),
         status: before ? v.status ?? before.status : options.asDraft ? 'DRAFT' : v.status ?? 'DRAFT', weightUnit: v.weightUnit === undefined ? before?.weightUnit : String(v.weightUnit).toLowerCase(),
@@ -245,7 +254,7 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
         e.changes.push({ label: 'products.price', from: null, to: money(next.basePrice) }, { label: 'common.status', from: null, to: { key: `products.status.${next.status}` } })
       } else for (const c of COLUMNS) {
         if (c.key === 'sku' || c.key === 'variantOf' || c.key === 'options' || c.key === 'categories' || c.key === 'tags' || c.key === 'codes') continue
-        changed(c.label, c.kind === 'money' ? money : c.kind === 'bool' ? yesNo : c.kind === 'status' ? x => ({ key: `products.status.${x as ProductInput['status']}` }) : c.kind === 'measure' ? x => ({ key: `measure.name.${x as ProductInput['measure']}` }) : text, before[c.key], next[c.key])
+        changed(c.label, c.kind === 'money' ? money : c.kind === 'bool' ? yesNo : c.kind === 'status' ? x => ({ key: `products.status.${x as ProductInput['status']}` }) : c.kind === 'measure' ? x => ({ key: `measure.name.${x as ProductInput['measure']}` }) : c.kind === 'tax' ? (x: unknown): Shown => { const tax = catalog.taxes.find(r => r.id === (x ?? VAT)); return tax?.name ?? { key: tax?.id === EXEMPT ? 'taxes.exempt' : 'taxes.vat' } } : text, before[c.key], next[c.key])
       }
       const nameOf = (id: string) => categoryNames.get(id) ?? wanted.get(id.slice(NEW_CATEGORY.length)) ?? id
       const lists: [MessageKey, string[], string[]][] = [['products.categories', (before?.collections ?? []).map(c => nameOf(c.collectionId)), next.categoryIds.map(nameOf)], ['codes.title', codesFor(before?.codes ?? [], null).map(c => codesText([c])), next.codes.map(c => codesText([c]))], ['products.tags', (before?.tags ?? []).map(x => x.value), next.tags]]

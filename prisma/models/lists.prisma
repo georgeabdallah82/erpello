@@ -1,0 +1,70 @@
+// The short lists of a company, the till's screen and returns on hold (docs/decisions/030-lists-till-screen-held-returns.md). The rules are in the migration.
+model Tax {
+  // 'vat' is the company's VAT, at the rate in its settings; 'exempt' has none. Both are always there.
+  id        String   @id @default(cuid())
+  name      String?
+  printName String?
+  bps       Int
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  products  Product[]
+  fees      Fee[]
+  orderLines SalesOrderLine[]
+}
+
+model Fee {
+  id        String   @id @default(cuid())
+  name      String
+  // One of the two: cents, or hundredths of a percent of the sale after its discount.
+  amount    Int?
+  bps       Int?
+  taxId     String?
+  tax       Tax?     @relation(fields: [taxId], references: [id], onDelete: Restrict)
+  always    Boolean  @default(false)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  items     OrderItem[]
+}
+
+model DiscountReason {
+  id        String   @id @default(cuid())
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  sales     Order[]
+}
+
+model DeliveryType {
+  id        String   @id @default(cuid())
+  name      String
+  price     Int?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  orders    SalesOrder[]
+}
+
+model TillTile {
+  productId String  @id
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  // Its place before the best sellers. Empty: no tile.
+  position  Int?
+}
+
+model HeldReturn {
+  id        String    @id @default(cuid())
+  orderId   String
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  lines     Json
+  reason    String
+  method    String
+  // HELD, DONE or DROPPED
+  status    String    @default("HELD")
+  heldById  String
+  createdAt DateTime  @default(now())
+  endedById String?
+  endedAt   DateTime?
+  returnId  String?   @unique
+  back      ReturnRequest? @relation(fields: [returnId], references: [id], onDelete: Restrict)
+  @@index([orderId])
+  @@index([status, createdAt])
+}

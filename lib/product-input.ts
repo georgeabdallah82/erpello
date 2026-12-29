@@ -1,3 +1,4 @@
+import { EXEMPT, VAT } from '@/lib/lists'
 import { MAX_CODES, type ItemCode } from '@/lib/item-codes'
 import { MAX_CENTS } from '@/lib/money'
 import { inUnits, measureOf, scaleOf, type Measure } from '@/lib/measures'
@@ -17,7 +18,7 @@ export type VariantInput = { id: string | null; name: string; sku: string; barco
 export type ProductInput = {
   measure: Measure; name: string; sku: string; barcode: string | null; codes: ItemCode[]; description: string | null; brand: string | null; vendor: string | null; productType: string | null
   basePrice: number; compareAtPrice: number | null; costPrice: number | null; status: ProductStatus
-  weight: number | null; weightUnit: string | null; taxable: boolean; trackInventory: boolean; serials: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
+  weight: number | null; weightUnit: string | null; taxId: string | null; trackInventory: boolean; serials: boolean; continueSellingWhenOutOfStock: boolean; requiresShipping: boolean
   photos: string[]; tags: string[]; categoryIds: string[]; fields: { definitionId: string; value: string }[]; variants: VariantInput[]; packs: Pack[]
 }
 
@@ -98,7 +99,8 @@ export function readProduct(raw: unknown): ProductInput {
     measure, name, sku, barcode, codes, description: optional(b.description, 20_000), brand: optional(b.brand, 160), vendor: optional(b.vendor, 160), productType: optional(b.productType, 160),
     basePrice, compareAtPrice: compareAt(b.compareAtPrice, basePrice), costPrice: readCents(b.costPrice), status: b.status as ProductStatus,
     weight, weightUnit: weight === null ? null : WEIGHT_UNITS.find(u => u === b.weightUnit) ?? 'kg',
-    taxable: b.taxable !== false, trackInventory: b.trackInventory !== false, serials: b.serials === true, continueSellingWhenOutOfStock: b.continueSellingWhenOutOfStock === true, requiresShipping: b.requiresShipping !== false,
+    // Empty: the company's VAT. `taxable`: as the source said it, yes or no.
+    taxId: b.taxId === undefined ? (b.taxable === false ? EXEMPT : null) : b.taxId === VAT ? null : optional(b.taxId, 64), trackInventory: b.trackInventory !== false, serials: b.serials === true, continueSellingWhenOutOfStock: b.continueSellingWhenOutOfStock === true, requiresShipping: b.requiresShipping !== false,
     photos, tags: unique(list(b.tags).map(t => text(t, 80))).slice(0, 100), categoryIds: unique(list(b.categoryIds).map(c => text(c, 64))).slice(0, 200),
     fields: list(b.fields).slice(0, 200).map((f: any) => ({ definitionId: text(f?.definitionId, 64), value: text(f?.value, 2000) })).filter(f => f.definitionId && f.value), variants, packs,
   }

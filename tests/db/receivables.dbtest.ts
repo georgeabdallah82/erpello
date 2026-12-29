@@ -141,7 +141,7 @@ describe('the account', () => {
   }))
   it('fills in what a customer pays', inA(async () => {
     const x = await make('P9', 0, { packs: [{ name: 'Box', size: 12, price: null }], taxable: false }), list = await db.priceList.create({ data: { name: 'Tenth off', discountBps: 1000 } }), c = await customer('Listed', { priceListId: list.id })
-    assert.deepEqual(await linePrices(c, [x, { productId: 'gone', variantId: null }]), [{ ...x, taxable: false, packs: [{ name: 'Box', size: 12 }], prices: [{ size: null, price: 999 }, { size: 12, price: 11_988 }] }]); assert.equal((await linePrices('', [x]))[0].prices[0].price, 1110)
+    assert.deepEqual(await linePrices(c, [x, { productId: 'gone', variantId: null }]), [{ ...x, tax: 'exempt', packs: [{ name: 'Box', size: 12 }], prices: [{ size: null, price: 999 }, { size: 12, price: 11_988 }] }]); assert.equal((await linePrices('', [x]))[0].prices[0].price, 1110)
   }))
 })
 describe('another company', () => {

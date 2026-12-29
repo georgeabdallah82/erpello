@@ -17,6 +17,7 @@ export const MENU: MenuArea[] = [
     { href: '/admin/till', label: 'page.till', permission: 'pos.sell', icon: 'till' },
     { href: '/admin/till/sales', label: 'page.tillSales', permission: 'pos.sell', icon: 'tillSales' },
     { href: '/admin/till/shifts', label: 'page.tillShifts', permission: 'pos.sell', icon: 'tillShifts' },
+    { href: '/admin/till/screen', label: 'page.tillScreen', permission: 'pos.approve', icon: 'tillScreen' },
     { href: '/admin/till/setup', label: 'page.tillSetup', permission: 'pos.approve', icon: 'tillSetup' },
   ] }] },
   { id: 'offers', label: 'area.offers', icon: 'promotions', groups: [{ items: [
@@ -83,6 +84,10 @@ export const MENU: MenuArea[] = [
   ] }] },
   { id: 'settings', label: 'area.settings', icon: 'settings', groups: [{ items: [
     { href: '/admin/settings', label: 'page.company', permission: 'settings.view', icon: 'company' },
+    { href: '/admin/settings/taxes', label: 'page.taxes', permission: 'settings.view', icon: 'taxes' },
+    { href: '/admin/settings/fees', label: 'page.fees', permission: 'settings.view', icon: 'fees' },
+    { href: '/admin/settings/discount-reasons', label: 'page.discount-reasons', permission: 'settings.view', and: 'pos.approve', icon: 'reasons' },
+    { href: '/admin/settings/delivery-types', label: 'page.delivery-types', permission: 'settings.view', and: 'orders.view', icon: 'deliveryTypes' },
     { href: '/admin/settings/papers', label: 'page.papers', permission: 'settings.view', icon: 'papers' },
     { href: '/admin/settings/online-payment', label: 'page.onlinePayment', permission: 'receivables.manage', icon: 'cards' },
     { href: '/admin/users', label: 'page.users', permission: 'users.view', icon: 'users' },

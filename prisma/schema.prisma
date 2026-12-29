@@ -125,6 +125,8 @@ model Collection {
   description String?
   imageUrl    String?
   isActive    Boolean              @default(true)
+  // No button on the till.
+  tillHidden  Boolean              @default(false)
   sortOrder   Int                  @default(0)
   seoTitle       String?
   seoDescription String?
@@ -190,6 +192,10 @@ model Product {
   images             ProductImage[]
   variants           ProductVariant[]
   orderItems         OrderItem[]
+  // Empty: the company's VAT. `taxable` follows it, written by the database.
+  taxId              String?
+  tax                Tax?                 @relation(fields: [taxId], references: [id], onDelete: Restrict)
+  tile               TillTile?
   inventory          InventoryItem[]
   tags               ProductTag[]
   packs              ProductPack[]
@@ -210,6 +216,7 @@ model Product {
   @@index([featured])
   @@index([vendor])
   priceChanges ProductPriceChange[]
+  @@index([taxId])
 }
 
 model ProductImage {
@@ -437,6 +444,12 @@ model Order {
   driver              Driver?              @relation(fields: [driverId], references: [id], onDelete: SetNull)
   credit SalesCredit?
   points PointEntry?
+  // Why the cashier took something off, and everything they took off, by a discount and by lower prices.
+  discountReasonId String?
+  discountReason DiscountReason? @relation(fields: [discountReasonId], references: [id], onDelete: Restrict)
+  givenByHand Int @default(0)
+  heldReturns HeldReturn[]
+  @@index([discountReasonId])
   @@index([createdAt])
   @@index([driverId])
   @@index([status])
@@ -449,7 +462,8 @@ model Order {
 model OrderItem {
   id         String           @id @default(cuid())
   orderId    String
-  productId  String
+  // Empty on a fee.
+  productId  String?
   variantId  String?
   name       String
   sku        String
@@ -470,7 +484,7 @@ model OrderItem {
   vatBps     Int     @default(0)
   vatAmount  Int     @default(0)
   order      Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product    Product          @relation(fields: [productId], references: [id])
+  product    Product?         @relation(fields: [productId], references: [id], onDelete: Restrict)
   variant    ProductVariant?  @relation(fields: [variantId], references: [id])
   // What a promotion took off the line, and its name then. `totalPrice` is after it.
   promotionId String?
@@ -478,6 +492,11 @@ model OrderItem {
   promoName String?
   promoOff Int @default(0)
   serials String[] @default([])
+  // What the tax was called; empty in Erpello's own words.
+  taxName String?
+  feeId String?
+  fee Fee? @relation(fields: [feeId], references: [id], onDelete: Restrict)
+  @@index([feeId])
   @@index([promotionId])
   @@index([orderId])
 }

@@ -11,6 +11,8 @@ import type { ProductInput } from '@/lib/product-input'
 import { COLUMNS, NEW_CATEGORY, fold, optionsText, planImport, readSheet, type Catalog, type Options, type Plan, type Sheet } from '@/lib/product-sheet'
 import { slugify } from '@/lib/slug'
 import type { Table } from '@/lib/table-file'
+import { VAT, taxName } from '@/lib/lists'
+import { taxesIn } from '@/lib/lists-server'
 import { userError } from '@/lib/user-error'
 import { parseOptionJson } from '@/lib/variant-plan'
 import { buildXlsx, type Cell } from '@/lib/xlsx'
@@ -29,7 +31,7 @@ async function loadCatalog(tx: Tx, sheet: Sheet, fields: Catalog['fields']): Pro
   const own = await tx.product.findMany({ where: match, select: { id: true, name: true, sku: true, barcode: true } }), sizes = await tx.productVariant.findMany({ where: match, select: { productId: true, name: true, sku: true, barcode: true, product: { select: { name: true } } } })
   const more = await tx.productBarcode.findMany({ where: { code: { in: codes } }, select: { code: true, productId: true, product: { select: { name: true } }, variant: { select: { name: true } } } })
   const owner = (x: { sku: string; barcode: string | null }, productId: string, name: string) => [x.sku, x.barcode].flatMap(code => (code ? [{ code, productId, name }] : []))
-  return { products: products.map(p => ({ ...p, measure: measureOf(p.measure) })), fields, categories: await tx.collection.findMany({ select: { id: true, name: true } }), owners: [...own.flatMap(p => owner(p, p.id, p.name)), ...sizes.flatMap(v => owner(v, v.productId, `${v.product.name} (${v.name})`)), ...more.map(c => ({ code: c.code, productId: c.productId, name: c.variant ? `${c.product.name} (${c.variant.name})` : c.product.name }))] }
+  return { products: products.map(p => ({ ...p, measure: measureOf(p.measure) })), fields, categories: await tx.collection.findMany({ select: { id: true, name: true } }), taxes: await taxesIn(tx), owners: [...own.flatMap(p => owner(p, p.id, p.name)), ...sizes.flatMap(v => owner(v, v.productId, `${v.product.name} (${v.name})`)), ...more.map(c => ({ code: c.code, productId: c.productId, name: c.variant ? `${c.product.name} (${c.variant.name})` : c.product.name }))] }
 }
 // Everything the person was shown, and the state it was worked out from. Saving compares it, so what is saved is
 // exactly what they saw.
@@ -77,8 +79,8 @@ export async function applyImport(table: Table, options: Options, stamp: unknown
     if (moved.length) await tx.product.updateMany({ where: { id: { in: moved } }, data: { barcode: null } })
     if (movedSizes.length) await tx.productVariant.updateMany({ where: { id: { in: movedSizes } }, data: { barcode: null } })
     for (const part of chunks(old)) await tx.$executeRaw`UPDATE "Product" p SET measure = x.measure, name = x.name, barcode = x.barcode, description = x.description, brand = x.brand, vendor = x.vendor, "productType" = x."productType", "basePrice" = x."basePrice", "compareAtPrice" = x."compareAtPrice", "costPrice" = x."costPrice", status = x.status::"ProductStatus",
-      weight = x.weight, "weightUnit" = x."weightUnit", taxable = x.taxable, "trackInventory" = x."trackInventory", "continueSellingWhenOutOfStock" = x."continueSellingWhenOutOfStock", "requiresShipping" = x."requiresShipping", "updatedAt" = ${new Date()}
-      FROM jsonb_to_recordset(${JSON.stringify(part.map(s => ({ id: s.id, ...own(s.next) })))}::jsonb) AS x(id text, measure text, name text, barcode text, description text, brand text, vendor text, "productType" text, "basePrice" int, "compareAtPrice" int, "costPrice" int, status text, weight float8, "weightUnit" text, taxable bool, "trackInventory" bool, "continueSellingWhenOutOfStock" bool, "requiresShipping" bool) WHERE p.id = x.id`
+      weight = x.weight, "weightUnit" = x."weightUnit", "taxId" = x."taxId", "trackInventory" = x."trackInventory", "continueSellingWhenOutOfStock" = x."continueSellingWhenOutOfStock", "requiresShipping" = x."requiresShipping", "updatedAt" = ${new Date()}
+      FROM jsonb_to_recordset(${JSON.stringify(part.map(s => ({ id: s.id, ...own(s.next) })))}::jsonb) AS x(id text, measure text, name text, barcode text, description text, brand text, vendor text, "productType" text, "basePrice" int, "compareAtPrice" int, "costPrice" int, status text, weight float8, "weightUnit" text, "taxId" text, "trackInventory" bool, "continueSellingWhenOutOfStock" bool, "requiresShipping" bool) WHERE p.id = x.id`
     for (const part of chunks(variants.filter(v => !v.was))) await tx.productVariant.createMany({ data: part.map(({ was: _w, codes: _b, ...v }) => v) })
     const changed = variants.filter(({ was: w, ...v }) => w && (w.name !== v.name || w.barcode !== v.barcode || w.price !== v.price || w.compareAtPrice !== v.compareAtPrice || w.costPrice !== v.costPrice || w.optionJson !== v.optionJson))
     for (const part of chunks(changed)) await tx.$executeRaw`UPDATE "ProductVariant" v SET name = x.name, barcode = x.barcode, "optionJson" = x."optionJson", price = x.price, "compareAtPrice" = x."compareAtPrice", "costPrice" = x."costPrice" FROM jsonb_to_recordset(${JSON.stringify(part.map(({ was: _w, ...v }) => v))}::jsonb) AS x(id text, name text, barcode text, "optionJson" text, price int, "compareAtPrice" int, "costPrice" int) WHERE v.id = x.id`
@@ -108,12 +110,13 @@ export async function exportProducts(where: Prisma.ProductWhereInput | null, t: 
   const fields = await loadFields(db)
   const products = where ? await db.product.findMany({ where, take: MAX_EXPORT + 1, orderBy: [{ name: 'asc' }, { id: 'asc' }], include: { ...FULL, collections: { select: { collection: { select: { name: true } } } } } }) : []
   if (products.length > MAX_EXPORT) throw userError('import.err.exportRows', 400, undefined, { max: MAX_EXPORT })
+  const taxNames = new Map((await taxesIn(db)).map(x => [x.id, taxName(t, x)]))
   const amount = (cents: number | null) => (cents === null ? null : cents / 100), yesNo = (v: boolean) => t(v ? 'common.yes' : 'common.no')
   const row = (cells: Partial<Record<typeof COLUMNS[number]['key'], Cell>>, values: Map<string, string> = new Map()): Cell[] => [...COLUMNS.map(c => cells[c.key]), ...fields.map(f => { const v = values.get(f.id); return v === undefined ? null : f.type === 'boolean' ? yesNo(v === 'true') : v })]
   const rows = products.flatMap(p => [
     row({
       sku: p.sku, name: p.name, basePrice: amount(p.basePrice), compareAtPrice: amount(p.compareAtPrice), costPrice: amount(p.costPrice), barcode: p.barcode, codes: codesText(codesFor(p.codes, null)), status: t(`products.status.${p.status}`), categories: p.collections.map(c => c.collection.name).join(' | '), tags: p.tags.map(x => x.value).join(' | '),
-      brand: p.brand, vendor: p.vendor, productType: p.productType, description: p.description, taxable: yesNo(p.taxable), trackInventory: yesNo(p.trackInventory), measure: t(`measure.name.${measureOf(p.measure)}`), continueSellingWhenOutOfStock: yesNo(p.continueSellingWhenOutOfStock), requiresShipping: yesNo(p.requiresShipping), weight: p.weight, weightUnit: p.weightUnit,
+      brand: p.brand, vendor: p.vendor, productType: p.productType, description: p.description, taxId: taxNames.get(p.taxId ?? VAT), trackInventory: yesNo(p.trackInventory), measure: t(`measure.name.${measureOf(p.measure)}`), continueSellingWhenOutOfStock: yesNo(p.continueSellingWhenOutOfStock), requiresShipping: yesNo(p.requiresShipping), weight: p.weight, weightUnit: p.weightUnit,
     }, new Map(p.metafields.map(m => [m.definitionId, m.value]))),
     ...p.variants.map(v => row({ sku: v.sku, variantOf: p.sku, name: p.name, options: optionsText(parseOptionJson(v.optionJson)), basePrice: amount(v.price), compareAtPrice: amount(v.compareAtPrice), costPrice: amount(v.costPrice), barcode: v.barcode, codes: codesText(codesFor(p.codes, v.id)) })),
   ])

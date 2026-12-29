@@ -78,6 +78,7 @@ model CustomerInvoiceLine {
   credited    CreditNoteLine[]
 
   serials String[] @default([])
+  taxName String?
   @@index([invoiceId])
 }
 
@@ -184,6 +185,9 @@ model CreditNoteLine {
   productId    String?
   variantId    String?
   measure      String     @default("PIECE")
+  // Empty on notes from before the list of taxes: the invoice's rate.
+  vatBps       Int?
+  taxName      String?
 
   @@index([creditNoteId])
   @@index([invoiceLineId])

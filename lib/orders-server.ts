@@ -108,8 +108,10 @@ export async function saveOrder(actorId: string, kind: OrderKind, input: Record<
     const lost = gone.find(l => l.delivered > 0)
     if (lost) throw userError('orders.err.delivered', 409, undefined, { name: lost.description, n: inUnits(lost.delivered, lost.measure) })
     if (gone.length && (await tx.salesDeliveryLine.count({ where: { orderLineId: { in: gone.map(l => l.id) } } }))) throw userError('orders.err.wasSent', 409)
+    const deliveryTypeId = optional(input.deliveryTypeId, 64)
+    if (deliveryTypeId && !(await tx.deliveryType.findFirst({ where: { id: deliveryTypeId, ...(deliveryTypeId === before?.deliveryTypeId ? {} : { active: true }) } }))) throw userError('smallLists.err.gone', 409)
     const seller = await sellerOf(tx, input.salespersonId, before?.salespersonId ?? (await tx.customer.findUniqueOrThrow({ where: { id: customer.id }, select: { salespersonId: true } })).salespersonId)
-    const data = { userId: customer.id, salespersonId: seller?.id ?? null, locationId, total, vatAmount: vat, vatBps, vatIncluded, orderedOn, wantedOn, reference: optional(input.reference, 60), notes: optional(input.notes, 500), address: optional(input.address, 300), ...(opens && !before?.confirmedAt ? { confirmedAt: new Date() } : {}) }
+    const data = { userId: customer.id, salespersonId: seller?.id ?? null, deliveryTypeId, locationId, total, vatAmount: vat, vatBps, vatIncluded, orderedOn, wantedOn, reference: optional(input.reference, 60), notes: optional(input.notes, 500), address: optional(input.address, 300), ...(opens && !before?.confirmedAt ? { confirmedAt: new Date() } : {}) }
     if (!before) {
       const status = kind === 'QUOTE' ? 'OPEN' : opens ? 'OPEN' : 'DRAFT', number = await nextNumber(tx, kind === 'QUOTE' ? 'salesQuote' : 'salesOrder', kind === 'QUOTE' ? 'QT' : 'SO')
       const { id: made } = await tx.salesOrder.create({ data: { ...data, kind, status, number, currency, clientRef, createdById: actorId, lines: { create: rows.map(({ was: _was, ...l }) => l) } } })
@@ -231,7 +233,7 @@ export async function sendDelivery(actorId: string, input: Record<string, unknow
 function worthOf(order: { vatIncluded: boolean }, parts: { line: Line; quantity: number; serials?: string[] }[]) {
   const lines = parts.map(({ line: l, quantity, serials = [] }, position) => {
     const part = (whole: number) => nextShare(whole, l.delivered, quantity, l.quantity)
-    return { position, description: l.description, productId: l.productId, variantId: l.variantId, packName: l.packName, packSize: l.packSize, measure: l.measure, quantity, unitPrice: l.unitPrice, discountBps: l.discountBps, vatBps: l.vatBps, total: part(l.total), vatAmount: part(l.vatAmount), serials }
+    return { position, description: l.description, productId: l.productId, variantId: l.variantId, packName: l.packName, packSize: l.packSize, measure: l.measure, quantity, unitPrice: l.unitPrice, discountBps: l.discountBps, vatBps: l.vatBps, taxName: l.taxName, total: part(l.total), vatAmount: part(l.vatAmount), serials }
   })
   return { lines, ...addLines(lines, order.vatIncluded) }
 }
@@ -320,7 +322,7 @@ export async function orderList(kind: OrderKind, input: { q: string; customerId:
   return { rows, total: n, page, pages }
 }
 export async function orderPage(kind: OrderKind, id: string) {
-  const order = await db.salesOrder.findUnique({ where: { id }, include: { lines: { orderBy: { position: 'asc' } }, customer: { include: { addresses: { orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }] } } }, location: { select: { name: true } }, salesperson: { select: { name: true } }, quote: { select: { id: true, number: true } }, order: { select: { id: true, number: true } }, deliveries: { include: { driver: { select: { name: true } }, invoice: { select: { id: true, number: true, total: true } }, lines: true }, orderBy: { createdAt: 'asc' } } } })
+  const order = await db.salesOrder.findUnique({ where: { id }, include: { lines: { orderBy: { position: 'asc' } }, customer: { include: { addresses: { orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }] } } }, location: { select: { name: true } }, salesperson: { select: { name: true } }, deliveryType: { select: { name: true } }, quote: { select: { id: true, number: true } }, order: { select: { id: true, number: true } }, deliveries: { include: { driver: { select: { name: true } }, invoice: { select: { id: true, number: true, total: true } }, lines: true }, orderBy: { createdAt: 'asc' } } } })
   if (order?.kind !== kind) return null
   const today = await companyToday(), out = await outOf(db, id), counted = new Set((await db.product.findMany({ where: { id: { in: order.lines.flatMap(l => l.productId ?? []) }, trackInventory: true }, select: { id: true } })).map(p => p.id))
   const lines = order.lines.map(l => { const away = out.get(l.id) ?? 0, left = l.quantity - l.delivered - away, stock = !!l.productId && counted.has(l.productId); return { ...l, stock, away, left, held: stock ? Math.max(0, l.reserved - away) : left, short: stock && kind === 'ORDER' && order.status === 'OPEN' ? Math.max(0, l.quantity - l.delivered - l.reserved) : 0 } })
@@ -329,20 +331,20 @@ export async function orderPage(kind: OrderKind, id: string) {
   const worth = new Map(order.deliveries.map(d => [d.id, d.invoice?.total ?? worthOf(order, d.lines.map(s => ({ line: order.lines.find(l => l.id === s.orderLineId)!, quantity: s.quantity }))).total]))
   return { order, lines, state, worth, late: order.status === 'OPEN' && past, today }
 }
-export type DeliveryRow = { id: string; number: string; status: DeliveryStatus; leftOn: Date; orderId: string; order: string; customer: string; phone: string | null; address: string | null; note: string | null; driverId: string | null; driver: string | null; invoiceId: string | null; invoice: string | null; total: number }
+export type DeliveryRow = { id: string; number: string; status: DeliveryStatus; leftOn: Date; orderId: string; order: string; customer: string; phone: string | null; address: string | null; note: string | null; way: string | null; driverId: string | null; driver: string | null; invoiceId: string | null; invoice: string | null; total: number }
 export async function deliveryList(input: { q: string; view: DeliveryView; driverId: string; page: number; size: number }) {
   const { q, driverId } = input, where: Prisma.SalesDeliveryWhereInput = {
     ...(input.view === 'all' ? {} : { status: { in: { out: ['OUT'], delivered: ['DELIVERED'], back: ['BACK', 'VOID'] }[input.view] } }), ...(driverId ? { driverId } : {}),
     ...(q ? { OR: [{ number: { contains: q, mode: 'insensitive' } }, { order: { number: { contains: q, mode: 'insensitive' } } }, { order: { customer: { name: { contains: q, mode: 'insensitive' } } } }] } : {}),
   }
   const total = await db.salesDelivery.count({ where }), pages = Math.max(1, Math.ceil(total / input.size)), page = Math.min(pages, Math.max(1, input.page))
-  const found = await db.salesDelivery.findMany({ where, include: { driver: true, invoice: { select: { id: true, number: true, total: true } }, lines: { include: { orderLine: true } }, order: { include: { customer: true } } }, orderBy: input.view === 'out' ? [{ leftOn: 'asc' }, { createdAt: 'asc' }] : [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * input.size, take: input.size })
-  const rows: DeliveryRow[] = found.map(d => ({ id: d.id, number: d.number, status: d.status as DeliveryStatus, leftOn: d.leftOn, orderId: d.orderId, order: d.order.number, customer: d.order.customer.name, phone: d.order.customer.phone, address: d.address, note: d.note, driverId: d.driverId, driver: d.driver?.name ?? null, invoiceId: d.invoiceId, invoice: d.invoice?.number ?? null, total: d.invoice?.total ?? worthOf(d.order, d.lines.map(l => ({ line: l.orderLine, quantity: l.quantity }))).total }))
+  const found = await db.salesDelivery.findMany({ where, include: { driver: true, invoice: { select: { id: true, number: true, total: true } }, lines: { include: { orderLine: true } }, order: { include: { customer: true, deliveryType: { select: { name: true } } } } }, orderBy: input.view === 'out' ? [{ leftOn: 'asc' }, { createdAt: 'asc' }] : [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * input.size, take: input.size })
+  const rows: DeliveryRow[] = found.map(d => ({ id: d.id, number: d.number, status: d.status as DeliveryStatus, leftOn: d.leftOn, orderId: d.orderId, order: d.order.number, customer: d.order.customer.name, phone: d.order.customer.phone, address: d.address, note: d.note, way: d.order.deliveryType?.name ?? null, driverId: d.driverId, driver: d.driver?.name ?? null, invoiceId: d.invoiceId, invoice: d.invoice?.number ?? null, total: d.invoice?.total ?? worthOf(d.order, d.lines.map(l => ({ line: l.orderLine, quantity: l.quantity }))).total }))
   return { rows, total, page, pages }
 }
 export const deliveryWorth = (order: { vatIncluded: boolean }, lines: { orderLine: Line; quantity: number }[]) => worthOf(order, lines.map(l => ({ line: l.orderLine, quantity: l.quantity }))).total
 export async function deliveryPage(id: string) {
-  const d = await db.salesDelivery.findUnique({ where: { id }, include: { driver: true, invoice: { select: { id: true, number: true, total: true } }, lines: { include: { orderLine: true }, orderBy: { orderLine: { position: 'asc' } } }, order: { include: { customer: { include: { addresses: { where: { isDefault: true }, take: 1 } } }, location: { select: { name: true } } } } } })
+  const d = await db.salesDelivery.findUnique({ where: { id }, include: { driver: true, invoice: { select: { id: true, number: true, total: true } }, lines: { include: { orderLine: true }, orderBy: { orderLine: { position: 'asc' } } }, order: { include: { customer: { include: { addresses: { where: { isDefault: true }, take: 1 } } }, location: { select: { name: true } }, deliveryType: { select: { name: true } } } } } })
   return d && { ...d, status: d.status as DeliveryStatus, total: d.invoice?.total ?? worthOf(d.order, d.lines.map(l => ({ line: l.orderLine, quantity: l.quantity }))).total }
 }
 // Orders holding an item, for the page of its stock.

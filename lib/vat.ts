@@ -11,6 +11,17 @@ export function addLines(lines: Amounts[], included: boolean) {
   const lineTotal = lines.reduce((n, l) => n + l.total, 0), vat = lines.reduce((n, l) => n + l.vatAmount, 0)
   return { net: included ? lineTotal - vat : lineTotal, vat, total: included ? lineTotal : lineTotal + vat }
 }
+// The same, tax by tax, highest rate first. `on`: what the VAT was worked out from.
+export type TaxedLine = Amounts & { vatBps: number | null; taxName?: string | null }
+export type TaxPart = { bps: number; name: string | null; on: number; vat: number }
+export function taxParts(lines: TaxedLine[], included: boolean, usual = 0): TaxPart[] {
+  const parts = new Map<string, TaxPart>()
+  for (const l of lines) {
+    const bps = l.vatBps ?? (l.vatAmount ? usual : 0), name = l.taxName ?? null, key = `${bps}:${name ?? ''}`, on = included ? l.total - l.vatAmount : l.total, p = parts.get(key)
+    if (p) { p.on += on; p.vat += l.vatAmount } else parts.set(key, { bps, name, on, vat: l.vatAmount })
+  }
+  return [...parts.values()].sort((a, b) => b.bps - a.bps || (a.name ?? '').localeCompare(b.name ?? ''))
+}
 // As typed: 11, or 11.5. Null when it isn't a rate.
 export function readRate(raw: unknown): number | null {
   const n = raw == null || raw === '' ? 0 : Number(raw), bps = Math.round(n * 100)
