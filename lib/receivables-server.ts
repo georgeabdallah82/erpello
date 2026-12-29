@@ -47,7 +47,7 @@ export async function holdCustomer(tx: Tx, id: unknown) {
 // ---- What is paid ----
 // Money that names an invoice pays that one first. What is left of it, and all other money, pays the oldest first. Whatever
 // remains is money paid ahead. A voided entry counts for nothing. `customerId`: only theirs, or '' for everyone's.
-const PAID = (customerId = '') => Prisma.sql`(WITH live AS (SELECT * FROM "CustomerAccountEntry" WHERE "voidedAt" IS NULL AND (${customerId} = '' OR "userId" = ${customerId})),
+export const PAID = (customerId = '') => Prisma.sql`(WITH live AS (SELECT * FROM "CustomerAccountEntry" WHERE "voidedAt" IS NULL AND (${customerId} = '' OR "userId" = ${customerId})),
   named AS (SELECT p."invoiceId", sum(-p."amount") AS n FROM live p WHERE p."amount" < 0 AND p."invoiceId" IS NOT NULL GROUP BY 1),
   charge AS (SELECT c."id", c."userId", c."invoiceId", c."amount", c."onDay", c."createdAt", LEAST(c."amount", CASE WHEN c."type" = 'CHARGE' THEN COALESCE(n.n, 0) ELSE 0 END) AS own FROM live c LEFT JOIN named n ON n."invoiceId" = c."invoiceId" WHERE c."amount" > 0),
   pool AS (SELECT p."userId", sum(-p."amount") - COALESCE((SELECT sum(c.own) FROM charge c WHERE c."userId" = p."userId"), 0) AS n FROM live p WHERE p."amount" < 0 GROUP BY 1),

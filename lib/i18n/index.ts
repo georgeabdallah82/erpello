@@ -23,4 +23,6 @@ export function formatDateTime(value: Date | string, locale: Locale, timeZone: s
 }
 // A day with no time in it (an expiry date): the same day everywhere.
 export const formatDay = (value: Date, locale: Locale) => new Intl.DateTimeFormat(formatLocale(locale), { dateStyle: 'medium', timeZone: 'UTC' }).format(value)
+// The month a day is in: Dec 2026.
+export const formatMonth = (day: string, locale: Locale) => new Intl.DateTimeFormat(formatLocale(locale), { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`))
 export const formatDaysLeft = (days: number, locale: Locale) => new Intl.RelativeTimeFormat(formatLocale(locale), { numeric: 'auto' }).format(days, 'day')

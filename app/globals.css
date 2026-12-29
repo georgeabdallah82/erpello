@@ -552,4 +552,19 @@ a.bar-app:hover { text-decoration: underline; }
 .till-kept { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 14px; background: var(--ice); color: var(--ink); } .till-kept[data-bad] { background: #ffe3d6; } .till-kept .btn { margin-inline-start: auto; } .till-kept > .modal { margin: 0; }
 .gift-code { margin: 0; padding: 16px; border: 1px dashed var(--line); border-radius: 10px; font-size: 1.35rem; font-weight: 600; letter-spacing: .06em; text-align: center; overflow-wrap: anywhere; } .receipt svg { display: block; inline-size: 100%; block-size: 16mm; margin-block-start: 10px; } .gift-worth { font-size: 26px; margin-block: 6px; }
 .till-app:has(> .till-kept) { grid-template-rows: 58px auto minmax(0, 1fr); }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; } .chips li { display: flex; align-items: center; gap: 4px; padding-inline-start: 12px; border-radius: 999px; background: var(--ice); color: #123d7a; } .chips button { min-inline-size: 34px; min-block-size: 34px; border: 0; border-radius: 999px; background: none; color: inherit; font-size: 1.1rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; } .chips li { display: flex; align-items: center; gap: 4px; padding-inline-start: 12px; border-radius: 999px; background: var(--ice); color: #123d7a; } .chips :is(button, a) { min-inline-size: 34px; min-block-size: 34px; border: 0; border-radius: 999px; background: none; color: inherit; font-size: 1.1rem; }
+
+/* Reports. */
+.report th { vertical-align: bottom; } .report :is(th, td):not(:first-child, :last-child) { padding-inline: 10px; }
+.report .num { white-space: nowrap; } .report th.num { white-space: normal; min-inline-size: 76px; }
+.report td:first-child { min-inline-size: 170px; } .report .meter { margin-block-start: 6px; max-inline-size: 260px; }
+.report td.bad :is(a, .ltr) { color: var(--danger); }
+.stats dd small.bad { color: var(--danger); }
+.periods { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px var(--pad) 0; }
+.periods a { padding: 4px 12px; border: 1px solid var(--line); border-radius: 99px; color: var(--ink); text-decoration: none; }
+.periods a:hover { border-color: var(--field); } .periods a[aria-current] { background: var(--ink); border-color: var(--ink); color: var(--white); }
+.report-list { columns: 300px; column-gap: 16px; } .report-list section { break-inside: avoid; margin-block-end: 16px; }
+.report .day { white-space: nowrap; } .report .num a { font-weight: 400; } .report tfoot .num a { font-weight: 600; } .list > .chips { margin: 0; padding-block: 10px; }
+.report-list ul { margin: 0; padding: 0; list-style: none; } .report-list li { border-block-start: 1px solid var(--line); }
+.report-list a { display: block; padding-block: 9px; color: var(--ink); text-decoration: none; } .report-list a:hover { text-decoration: underline; }
+.chips a { display: grid; place-content: center; text-decoration: none; }

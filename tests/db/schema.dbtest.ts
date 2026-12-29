@@ -19,7 +19,7 @@ describe('the database keeps the books right by itself', () => {
       (SELECT count(*)::int FROM pg_trigger WHERE NOT tgisinternal) AS triggers, (SELECT count(*)::int FROM "LedgerAccount") AS accounts`, world.a.databaseUrl)
     // The last ones: 2 tables for salespeople, 2 for promotions and 1 for points, with 3 triggers and an account for points.
     // 109 from the source, plus CompanyProfile, StaffRole, Supplier and the 2 of a delivery. 49 triggers, plus 3 that keep movements and sent transfers as they are, 2 for batches and 7 for suppliers, orders and deliveries, and 1 for entries without lines.
-    assert.deepEqual(row, { tables: 132, triggers: 106, accounts: 34 })
+    assert.deepEqual(row, { tables: 133, triggers: 109, accounts: 34 })
   })
   it('matches prisma/schema.prisma', () => {
     assert.equal(spawnSync('npx', ['prisma', 'migrate', 'diff', '--from-url', world.a.databaseUrl, '--to-schema-datamodel', 'prisma', '--exit-code'], { encoding: 'utf8' }).status, 0)
