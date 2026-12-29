@@ -1,3 +1,4 @@
+import { categoryTree } from '@/lib/category-tree'
 import { db } from '@/lib/prisma'
 import { TIMES } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
@@ -11,7 +12,8 @@ export async function tillScreen() {
     db.collection.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], select: { id: true, name: true, tillHidden: true } }),
     db.tillTile.findMany({ orderBy: [{ position: 'asc' }, { product: { name: 'asc' } }], select: { position: true, product: { select: { id: true, name: true, sku: true } } } }),
   ])
-  return { categories: categories.map(c => ({ id: c.id, name: c.name, hidden: c.tillHidden })), first: tiles.filter(x => x.position !== null).map(x => x.product), hidden: tiles.filter(x => x.position === null).map(x => x.product) }
+  const path = new Map(categoryTree(await db.collection.findMany({ select: { id: true, name: true, parentId: true } })).map(c => [c.id, c.path]))
+  return { categories: categories.map(c => ({ id: c.id, name: path.get(c.id) ?? c.name, hidden: c.tillHidden })), first: tiles.filter(x => x.position !== null).map(x => x.product), hidden: tiles.filter(x => x.position === null).map(x => x.product) }
 }
 const ids = (raw: unknown) => { const list = Array.isArray(raw) ? raw.map(x => String(x)) : []; if (list.length > MAX_TILES || new Set(list).size !== list.length) throw userError('error.invalid'); return list }
 export async function saveTillScreen(raw: Record<string, unknown>) {

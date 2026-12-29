@@ -594,3 +594,32 @@ td .ltr { white-space: nowrap; }
 .report-list ul { margin: 0; padding: 0; list-style: none; } .report-list li { border-block-start: 1px solid var(--line); }
 .report-list a { display: block; padding-block: 9px; color: var(--ink); text-decoration: none; } .report-list a:hover { text-decoration: underline; }
 .chips a { display: grid; place-content: center; text-decoration: none; }
+
+/* A form in parts: what they are at the side, one open at a time. */
+.sectioned { display: grid; gap: 18px; align-items: start; } .sectioned > .stack { min-inline-size: 0; }
+.panel { display: grid; gap: 18px; min-inline-size: 0; } .panel[hidden] { display: none; }
+.sections { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.sections button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-block-size: 40px; padding: 8px 14px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); font-weight: 600; text-align: start; white-space: nowrap; cursor: pointer; }
+.sections button:hover { color: var(--ink); background: var(--chip); } .sections button[aria-selected='true'] { color: var(--ink); background: var(--white); }
+.sections button .muted { padding: 1px 8px; border-radius: 99px; background: var(--chip); font-size: .8rem; }
+@media (min-width: 1000px) { .sectioned { grid-template-columns: 190px minmax(0, 1fr); } .sections { display: grid; position: sticky; inset-block-start: 76px; } }
+.ticks-tree { grid-template-columns: minmax(0, 1fr); }
+.option { display: grid; gap: 14px; padding-block-end: 16px; border-block-end: 1px solid var(--line); } .option > .field:first-child { max-inline-size: 360px; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.picks > * { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid transparent; border-radius: 8px; background: var(--chip); color: var(--ink); font: inherit; }
+.picks small { color: var(--muted); } .picks button { min-inline-size: 44px; min-block-size: 38px; justify-content: center; font-weight: 600; cursor: pointer; } .picks button:hover { border-color: var(--edge); }
+.picks button[aria-pressed='true'] { background: var(--ice); color: #123d7a; border-color: var(--blue); } .picks .picks-all { background: none; color: var(--blue-text); }
+.values { display: grid; grid-template-columns: minmax(0, 1fr) 96px auto auto; gap: 8px; align-items: center; } .value { display: contents; } .values > :nth-child(2) { grid-column: 2 / -1; }
+.values input { inline-size: 100%; min-inline-size: 0; min-block-size: 38px; padding: 6px 11px; border: 1px solid #c4c4cd; border-radius: var(--radius); background: var(--head); }
+.sizes td:is(:nth-child(2), :nth-child(3)) input { min-inline-size: 10.5rem; }
+.browse :is(th, td) { padding-inline: 10px; } .browse th.check-cell, .browse td.check-cell { padding-inline-start: var(--pad); } .browse table .product-cell { min-inline-size: 170px; }
+/* The items, with their categories beside them. */
+.browse { display: grid; gap: 18px; align-items: start; } .tree { display: none; }
+@media (min-width: 1100px) { .browse { grid-template-columns: 212px minmax(0, 1fr); } .browse .list .filters .field.no-tree { display: none; }
+  .tree { display: block; position: sticky; inset-block-start: 76px; max-block-size: calc(100vh - 96px); overflow-y: auto; padding: 14px 10px; border-radius: var(--round); background: var(--white); } }
+.tree h2 { padding: 0 8px 8px; font-size: 1rem; } .tree ul { margin: 0; padding: 0; list-style: none; }
+.tree a { display: flex; align-items: center; gap: 6px; min-block-size: 34px; padding: 4px 8px; border-radius: 8px; color: var(--ink); text-decoration: none; } .tree a:hover { background: var(--chip); }
+.tree a[aria-current] { background: var(--ice); color: #123d7a; font-weight: 600; } .tree a > :is(svg, i) { flex: none; inline-size: 14px; color: var(--muted); } .tree a > bdi { min-inline-size: 0; overflow-wrap: anywhere; } .tree a > .muted { margin-inline-start: auto; font-size: .85rem; font-weight: 400; }
+[dir='rtl'] .flip { transform: scaleX(-1); }
+.sort { display: inline-flex; align-items: center; gap: 5px; color: inherit; font-weight: inherit; text-decoration: none; } .sort:hover, th[aria-sort] .sort { color: var(--ink); } .sort svg { flex: none; } th:not([aria-sort]) .sort svg { opacity: .45; }
+.pager-of { margin-inline-end: auto; } td.nowrap { white-space: nowrap; } .inside { display: flex; align-items: center; gap: 6px; } .inside svg { color: var(--muted); }

@@ -5,7 +5,7 @@ type Kit = { BASE: string; page: any; product: string; check: (name: string, wor
 export async function codeChecks({ BASE, page, product, check, shot }: Kit) {
   const scan = async (code: string) => { await page.getByLabel('Find an item').fill(''); await page.getByLabel('Find an item').focus(); await page.keyboard.type(code); await page.keyboard.press('Enter') }
   await check('a box and an old label get barcodes, and scanning the box orders, moves and counts boxes', async () => {
-    await page.goto(BASE + product); await page.getByRole('button', { name: 'Add a barcode' }).click(); await page.keyboard.type('15281234567893'); await page.keyboard.press('Enter'); await page.getByLabel('Barcode 2', { exact: true }).waitFor(); await page.keyboard.type('5280000000001')
+    await page.goto(BASE + product); await page.getByRole('tab', { name: 'Packs and barcodes' }).click(); await page.getByRole('button', { name: 'Add a barcode' }).click(); await page.keyboard.type('15281234567893'); await page.keyboard.press('Enter'); await page.getByLabel('Barcode 2', { exact: true }).waitFor(); await page.keyboard.type('5280000000001')
     await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('alert').filter({ hasText: 'Choose which size the barcode 15281234567893 is for.' }).waitFor()
     const big = await page.getByLabel('Size for barcode 1').locator('option').filter({ hasText: /^1/ }).first().textContent()
     for (const n of [1, 2]) await page.getByLabel(`Size for barcode ${n}`).selectOption({ label: big }); await page.getByLabel('What barcode 1 is on').selectOption({ label: 'Box of 12' }); await shot('56-more-barcodes')

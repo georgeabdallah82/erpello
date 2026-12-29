@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import { COST } from '@/lib/costs'
 import { daysIn, rangeOf, type Range } from '@/lib/date-range'
 import type { Sums } from '@/lib/measures'
+import { CATEGORY_NAMES } from '@/lib/categories-server'
 import { db } from '@/lib/prisma'
 import { hasPermission } from '@/lib/permissions'
 import { daysLeft, marginOf, pageOf, type Cell, type Column, type Part, type Report } from '@/lib/report'
@@ -29,7 +30,7 @@ export async function stockReport(f: StockFilter, { t, user, zone }: Context, pa
   const figures = (r: { value: number; net: number; cost: number }): Cell[] => [{ v: r.value }, { v: r.net }, { v: r.net - r.cost, bad: r.net < r.cost }, { v: marginOf(r.net, r.cost) }], heads = [cash(t('reports.stock.value')), cash(t('reports.net')), cash(t('reports.profit')), { label: t('reports.margin'), kind: 'percent' as const }]
   if (f.by === 'category') {
     // An item in two categories is in both; the total has it once.
-    const rows = await db.$queryRaw<(Row & { stocks: Sums; solds: Sums })[]>`${items} SELECT COALESCE(k."id", '-') AS id, k."name", count(*)::int AS items, ${KINDS(Prisma.sql`i.stock`)} AS stocks, ${KINDS(Prisma.sql`i.sold`)} AS solds, sum(i.value)::float8 AS value, sum(i.net)::float8 AS net, sum(i.cost)::float8 AS cost FROM i LEFT JOIN "CollectionProduct" kp ON kp."productId" = i."id" LEFT JOIN "Collection" k ON k."id" = kp."collectionId" GROUP BY k."id", k."name" ORDER BY net DESC, value DESC, lower(k."name")`
+    const rows = await db.$queryRaw<(Row & { stocks: Sums; solds: Sums })[]>`${items} SELECT COALESCE(k."id", '-') AS id, k."name", count(*)::int AS items, ${KINDS(Prisma.sql`i.stock`)} AS stocks, ${KINDS(Prisma.sql`i.sold`)} AS solds, sum(i.value)::float8 AS value, sum(i.net)::float8 AS net, sum(i.cost)::float8 AS cost FROM i LEFT JOIN "CollectionProduct" kp ON kp."productId" = i."id" LEFT JOIN ${CATEGORY_NAMES} k ON k."id" = kp."collectionId" GROUP BY k."id", k."name" ORDER BY net DESC, value DESC, lower(k."name")`
     const [all] = await db.$queryRaw<(Total & { stocks: Sums; solds: Sums })[]>`${items} SELECT count(*)::int AS n, ${KINDS(Prisma.sql`i.stock`)} AS stocks, ${KINDS(Prisma.sql`i.sold`)} AS solds, COALESCE(sum(i.value), 0)::float8 AS value, COALESCE(sum(i.net), 0)::float8 AS net, COALESCE(sum(i.cost), 0)::float8 AS cost, COALESCE(sum(i.unknown), 0)::int AS unknown FROM i`
     return { count: rows.length, page: 1, pages: 1, notes: [t('reports.note.category')], ...unpriced(t, all.unknown), columns: [text(t('products.category')), { label: t('reports.stock.items'), kind: 'count' }, { label: t('reports.stock.now'), kind: 'qty' }, { label: t('reports.stock.sold'), kind: 'qty' }, ...heads],
       rows: rows.map(r => [{ v: r.name ?? t('reports.none'), href: salesLink({ ...f, by: 'product', field: '', compare: '', keep: { category: r.id } }) }, { v: r.items }, { sums: r.stocks }, { sums: r.solds }, ...figures(r)]), total: rows.length ? [{ v: t('books.total') }, { v: all.n }, { sums: all.stocks }, { sums: all.solds }, ...figures(all)] : null }

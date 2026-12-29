@@ -1,3 +1,4 @@
+import { CATEGORY_DEPTH, INSIDE, categoryTree, deepest, withAbove, type CategoryRow } from '@/lib/category-tree'
 import { cleanFieldValue } from '@/lib/custom-fields'
 import { LOCALES, messagesFor, translator, type MessageKey, type Vars } from '@/lib/i18n'
 import { codesFor, codesText, parseCodes, type ItemCode, type StoredCode } from '@/lib/item-codes'
@@ -129,8 +130,9 @@ export type Mode = 'all' | 'new' | 'update'
 export type Options = { mode: Mode; asDraft: boolean; newCategories: boolean }
 type StoredVariant = { id: string; name: string; sku: string; barcode: string | null; optionJson: string; price: number | null; compareAtPrice: number | null; costPrice: number | null }
 export type Stored = Omit<ProductInput, 'photos' | 'tags' | 'categoryIds' | 'fields' | 'variants' | 'packs' | 'codes'> & { id: string; updatedAt: Date; images: { url: string }[]; tags: { value: string }[]; collections: { collectionId: string }[]; metafields: { definitionId: string; value: string }[]; variants: StoredVariant[]; codes: StoredCode[]; packs: { name: string }[] }
-export type Catalog = { products: Stored[]; categories: { id: string; name: string }[]; taxes: { id: string; name: string | null }[]; fields: Field[]; owners: { code: string; productId: string; name: string }[] }
+export type Catalog = { products: Stored[]; categories: CategoryRow[]; taxes: { id: string; name: string | null }[]; fields: Field[]; owners: { code: string; productId: string; name: string }[] }
 // A category to be made has its name in place of an id until it is saved.
+// Followed by its path, folded.
 export const NEW_CATEGORY = 'new:'
 export type Save = { before: Stored | null; next: ProductInput }
 export type Plan = { entries: Entry[]; saves: Save[]; newCategories: string[] }
@@ -144,7 +146,11 @@ const text = (v: unknown): Shown => { const s = String(v ?? '').replace(/\s+/g, 
 
 export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Plan {
   const bySku = new Map(catalog.products.map(p => [p.sku, p])), variantHome = new Map(catalog.products.flatMap(p => p.variants.map(v => [v.sku, p] as const)))
-  const categoryNames = new Map(catalog.categories.map(c => [c.id, c.name])), categoryIds = new Map(catalog.categories.map(c => [fold(c.name), c.id])), fieldNames = new Map(catalog.fields.map(f => [f.id, f.name]))
+  // A category by its path (Suit > Tuxedo), or by its name alone when only one has it.
+  const tree = categoryTree(catalog.categories), categoryNames = new Map(tree.map(c => [c.id, c.path])), paths = new Map(tree.map(c => [fold(c.path), c.id])), named = (name: string) => { const all = tree.filter(c => fold(c.name) === fold(name)); return all.length === 1 ? all[0].id : undefined }
+  const asPath = (raw: string) => raw.split(INSIDE.trim()).map(x => x.trim()).filter(Boolean), categoryId = (raw: string) => paths.get(fold(asPath(raw).join(INSIDE))) ?? named(raw)
+  const steps = (raw: string) => asPath(raw).map((_, i, parts) => parts.slice(0, i + 1).join(INSIDE))
+  const fieldNames = new Map(catalog.fields.map(f => [f.id, f.name]))
   type Group = { before?: Stored; row?: Row; entry?: Entry; variants: { row: Row; entry: Entry }[] }
   const groups = new Map<string, Group>(), entries: Entry[] = [], seen = new Set<string>()
   const group = (sku: string) => { let g = groups.get(sku); if (!g) groups.set(sku, g = { before: bySku.get(sku), variants: [] }); return g }
@@ -179,9 +185,9 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
     }
     const ids: string[] = []
     for (const c of (v.categories as string[] | undefined) ?? []) {
-      const id = categoryIds.get(fold(c))
-      if (id) ids.push(id)
-      else if (options.newCategories) ids.push(`${NEW_CATEGORY}${fold(c)}`)
+      const id = categoryId(c)
+      if (id) ids.push(...withAbove(catalog.categories, [id]))
+      else if (options.newCategories && asPath(c).length && asPath(c).length <= CATEGORY_DEPTH) ids.push(...steps(c).map(path => paths.get(fold(path)) ?? `${NEW_CATEGORY}${fold(path)}`))
       else entry!.problems.push({ key: 'import.err.category', vars: { name: c } })
     }
     if (!before) { if (!name) entry!.problems.push({ key: 'products.err.name' }); if (v.basePrice === undefined && !row!.problems.length) entry!.problems.push({ key: 'import.err.price' }) }
@@ -227,7 +233,7 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
     }
     if (!before && options.asDraft && v.status && v.status !== 'DRAFT') entry!.notes.push({ key: 'import.note.draft' })
     planned.push({ g, before: before ?? null, next, all })
-    for (const c of (v.categories as string[] | undefined) ?? []) if (!categoryIds.has(fold(c)) && !wanted.has(fold(c))) wanted.set(fold(c), c)
+    for (const c of (v.categories as string[] | undefined) ?? []) if (!categoryId(c)) for (const path of steps(c)) if (!paths.has(fold(path)) && !wanted.has(fold(path))) wanted.set(fold(path), path)
   }
 
   // One code, one item, across the file and everything already saved. Only codes this file adds are checked, so an old
@@ -257,7 +263,7 @@ export function planImport(sheet: Sheet, catalog: Catalog, options: Options): Pl
         changed(c.label, c.kind === 'money' ? money : c.kind === 'bool' ? yesNo : c.kind === 'status' ? x => ({ key: `products.status.${x as ProductInput['status']}` }) : c.kind === 'measure' ? x => ({ key: `measure.name.${x as ProductInput['measure']}` }) : c.kind === 'tax' ? (x: unknown): Shown => { const tax = catalog.taxes.find(r => r.id === (x ?? VAT)); return tax?.name ?? { key: tax?.id === EXEMPT ? 'taxes.exempt' : 'taxes.vat' } } : text, before[c.key], next[c.key])
       }
       const nameOf = (id: string) => categoryNames.get(id) ?? wanted.get(id.slice(NEW_CATEGORY.length)) ?? id
-      const lists: [MessageKey, string[], string[]][] = [['products.categories', (before?.collections ?? []).map(c => nameOf(c.collectionId)), next.categoryIds.map(nameOf)], ['codes.title', codesFor(before?.codes ?? [], null).map(c => codesText([c])), next.codes.map(c => codesText([c]))], ['products.tags', (before?.tags ?? []).map(x => x.value), next.tags]]
+      const lists: [MessageKey, string[], string[]][] = [['products.categories', deepest(catalog.categories, (before?.collections ?? []).map(c => c.collectionId)).map(nameOf), deepest([...catalog.categories, ...[...wanted.keys()].map(k => { const up = k.split(INSIDE).slice(0, -1).join(INSIDE); return { id: `${NEW_CATEGORY}${k}`, name: k, parentId: up ? paths.get(up) ?? `${NEW_CATEGORY}${up}` : null } })], next.categoryIds).map(nameOf)], ['codes.title', codesFor(before?.codes ?? [], null).map(c => codesText([c])), next.codes.map(c => codesText([c]))], ['products.tags', (before?.tags ?? []).map(x => x.value), next.tags]]
       for (const [label, was, now] of lists) if (!same(was, now)) e.changes.push({ label, from: text(was.join(' | ')), to: text(now.join(' | ')) })
       const values = new Map(before?.metafields.map(m => [m.definitionId, m.value]))
       for (const f of next.fields) if (values.get(f.definitionId) !== f.value) e.changes.push({ label: 'import.col.field', vars: { name: fieldNames.get(f.definitionId) ?? '' }, from: text(values.get(f.definitionId)), to: text(f.value) })

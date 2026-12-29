@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client'
-import { IN_STORE_MAX, IN_STORE_PREFIX, inStoreCode, inStoreNumber, isInStoreCode } from '@/lib/barcode-codes'
 import { holdProducts } from '@/lib/costs'
+import { nextBarcodes } from '@/lib/next-codes'
 import { db } from '@/lib/prisma'
 import { lockCodes } from '@/lib/products'
 import { TIMES, UNITS, readUnit, unitKey, type Unit } from '@/lib/stock'
@@ -34,11 +34,8 @@ export async function giveBarcodes(raw: unknown): Promise<(Unit & { code: string
     await lockCodes(tx); await holdProducts(tx, units.map(u => u.productId))
     const open = await tx.$queryRaw<Unit[]>`SELECT u."productId", u."variantId" FROM ${UNITS} u JOIN jsonb_to_recordset(${JSON.stringify(units)}::jsonb) AS w("productId" text, "variantId" text)
       ON u."productId" = w."productId" AND u."variantId" IS NOT DISTINCT FROM w."variantId" WHERE u.barcode IS NULL ORDER BY lower(u.name), u."productId", u.size, u."variantId"`
-    // Also codes someone typed in as a SKU.
-    const used = await tx.$queryRaw<{ code: string }[]>`SELECT code FROM (SELECT "barcode" AS code FROM "Product" UNION SELECT "sku" FROM "Product" UNION SELECT "barcode" FROM "ProductVariant" UNION SELECT "sku" FROM "ProductVariant" UNION SELECT "code" FROM "ProductBarcode") c WHERE code LIKE ${`${IN_STORE_PREFIX}%`} AND length(code) = 13`
-    let next = used.reduce((top, { code }) => (isInStoreCode(code) ? Math.max(top, inStoreNumber(code)) : top), 0)
-    if (next + open.length > IN_STORE_MAX) throw userError('labels.err.full', 409)
-    const given = open.map(u => ({ ...u, code: inStoreCode(++next) })), rows = JSON.stringify(given)
+    const codes = await nextBarcodes(tx, open.length)
+    const given = open.map((u, i) => ({ ...u, code: codes[i] })), rows = JSON.stringify(given)
     await tx.$executeRaw`UPDATE "ProductVariant" v SET "barcode" = w.code FROM jsonb_to_recordset(${rows}::jsonb) AS w("variantId" text, code text) WHERE v."id" = w."variantId"`
     // The product's own time too: a page of it opened before this can't save over the new code.
     await tx.$executeRaw`UPDATE "Product" p SET "barcode" = COALESCE(w.code, p."barcode"), "updatedAt" = now() FROM (SELECT "productId", max(code) FILTER (WHERE "variantId" IS NULL) AS code FROM jsonb_to_recordset(${rows}::jsonb) AS x("productId" text, "variantId" text, code text) GROUP BY 1) w WHERE p."id" = w."productId"`

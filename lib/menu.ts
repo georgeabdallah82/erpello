@@ -48,6 +48,7 @@ export const MENU: MenuArea[] = [
   { id: 'products', label: 'page.products', icon: 'prices', groups: [{ items: [
     { href: '/admin/products', label: 'page.products', permission: 'products.view', icon: 'stock' },
     { href: '/admin/categories', label: 'page.categories', permission: 'collections.view', icon: 'categories' },
+    { href: '/admin/option-lists', label: 'page.optionLists', permission: 'products.view', icon: 'optionLists' },
     { href: '/admin/products/prices', label: 'page.prices', permission: 'products.manage', icon: 'prices' },
     { href: '/admin/products/import', label: 'page.import', permission: 'products.manage', icon: 'import' },
     { href: '/admin/custom-fields', label: 'page.fields', permission: 'metafields.view', icon: 'fields' },
