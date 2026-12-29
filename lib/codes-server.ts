@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { day, readDay } from '@/lib/batches'
 import { cleanCode } from '@/lib/codes'
+import { hasFeature } from '@/lib/company/features'
 import { isUniqueConflict } from '@/lib/error-classify'
 import { MAX_CENTS } from '@/lib/money'
 import { db } from '@/lib/prisma'
@@ -38,7 +39,7 @@ const offOf = (c: Coupon): NonNullable<Off> => ({ percent: c.percentBps ? c.perc
 // Whether this code can be used now, by this customer. In a sale, `tx` holds it until the sale is saved.
 export async function couponFor(raw: unknown, customerId: string | null, today: string, tx?: Tx): Promise<{ id: string; code: string; off: NonNullable<Off> }> {
   const own = tx ?? db, code = cleanCode(raw)
-  if (!(await own.companyProfile.findUniqueOrThrow({ where: { id: 1 }, select: { tillCodes: true } })).tillCodes) throw userError('coupons.err.offNow', 409)
+  if (!(await own.companyProfile.findUniqueOrThrow({ where: { id: 1 }, select: { tillCodes: true } })).tillCodes || !await hasFeature('coupons')) throw userError('coupons.err.offNow', 409)
   const found = await own.coupon.findUnique({ where: { code } }), c = found && tx ? await hold(tx, found.id) : found
   if (!c || !c.active) throw userError('coupons.err.unknown', 409, undefined, { code })
   if (c.startsOn && day(c.startsOn) > today) throw userError('coupons.err.early', 409, undefined, { code })

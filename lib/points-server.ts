@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { hasFeature } from '@/lib/company/features'
 import { MAX_CENTS } from '@/lib/money'
 import { db } from '@/lib/prisma'
 import { TIMES, type Tx } from '@/lib/stock'
@@ -29,7 +30,7 @@ export async function changePoints(actorId: string, input: Record<string, unknow
   return db.$transaction(async tx => {
     const customer = await holdCustomer(tx, input.customerId), same = await tx.pointEntry.findUnique({ where: { clientRef } })
     if (same) return { entry: same, customer, again: true }
-    if (!(await tx.companyProfile.findUniqueOrThrow({ where: { id: 1 }, select: { tillPoints: true } })).tillPoints) throw userError('points.err.off', 409)
+    if (!(await tx.companyProfile.findUniqueOrThrow({ where: { id: 1 }, select: { tillPoints: true } })).tillPoints || !await hasFeature('points')) throw userError('points.err.off', 409)
     if (points < 0 && await pointsOf(tx, customer.id) < -points) throw userError('points.err.few', 409, undefined, { left: await pointsOf(tx, customer.id) })
     return { again: false, customer, entry: await tx.pointEntry.create({ data: { customerId: customer.id, type: points > 0 ? 'GIVEN' : 'TAKEN', points, reason, actorId, clientRef } }) }
   }, TIMES)

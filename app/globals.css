@@ -623,3 +623,8 @@ td .ltr { white-space: nowrap; }
 [dir='rtl'] .flip { transform: scaleX(-1); }
 .sort { display: inline-flex; align-items: center; gap: 5px; color: inherit; font-weight: inherit; text-decoration: none; } .sort:hover, th[aria-sort] .sort { color: var(--ink); } .sort svg { flex: none; } th:not([aria-sort]) .sort svg { opacity: .45; }
 .pager-of { margin-inline-end: auto; } td.nowrap { white-space: nowrap; } .inside { display: flex; align-items: center; gap: 6px; } .inside svg { color: var(--muted); }
+
+/* A client's modules, and the parts inside each. */
+.modules .module { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+.parts { margin-block-start: 8px; margin-inline-start: 28px; } .parts summary { cursor: pointer; color: var(--blue-text); font-weight: 500; min-block-size: 32px; }
+.parts-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; padding-block: 8px 4px; }

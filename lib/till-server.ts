@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client'
 import { sayTo, type Say } from '@/components/paper'
 import { companyToday, readDay } from '@/lib/batches'
 import { getCompanyProfile } from '@/lib/company/profile'
+import { hasFeature } from '@/lib/company/features'
 import { couponFor } from '@/lib/codes-server'
 import { giftCardFor, sellCard } from '@/lib/gift-cards-server'
 import { inUnits } from '@/lib/measures'
@@ -29,7 +30,7 @@ import { slipCompany, writeSlip, type Slip } from '@/lib/till-slip'
 import { userError } from '@/lib/user-error'
 import { MAX_VAT, addLines } from '@/lib/vat'
 import { VAT, printed } from '@/lib/lists'
-import { taxesIn } from '@/lib/lists-server'
+import { reasonsOn, taxesIn } from '@/lib/lists-server'
 
 // The till: a cashier opens a register with a counted drawer, sells, and closes it with a counted drawer. Every write first holds
 // the shift, so a close waits for a sale in progress and counts it, and a closed till takes nothing more. A save carries a
@@ -106,7 +107,7 @@ export async function saveRules(raw: Record<string, unknown>) {
   await db.companyProfile.update({ where: { id: 1 }, data })
   return data
 }
-const rulesOf = (tx: Tx) => tx.companyProfile.findUniqueOrThrow({ where: { id: 1 } })
+const rulesOf = async (tx: Tx) => { const own = await tx.companyProfile.findUniqueOrThrow({ where: { id: 1 } }); return { ...own, tillPoints: own.tillPoints && await hasFeature('points') } }
 
 // ---- Shifts ----
 type Shift = { id: string; number: string; cashierId: string; registerId: string; status: string; openingUsd: number; openingLbp: number }
@@ -300,7 +301,7 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     }
     const seller = await sellerOf(tx, input.salespersonId, customer ? (await tx.customer.findUniqueOrThrow({ where: { id: customer.id }, select: { salespersonId: true } })).salespersonId : null, !!late)
     const feeRows = new Map((wanted.length ? await tx.fee.findMany({ where: { id: { in: wanted.map(f => f.id) } } }) : []).map(f => [f.id, f]))
-    if (feeRows.size !== wanted.length) throw userError('smallLists.err.gone', 409, 'CHANGED')
+    if (feeRows.size !== wanted.length || (wanted.length && !late && !await hasFeature('fees'))) throw userError('smallLists.err.gone', 409, 'CHANGED')
     const fees = wanted.map(w => { const f = feeRows.get(w.id)!, tax = taxList.get(f.taxId ?? VAT)!; if (!f.active && !late) throw userError('smallLists.err.gone', 409, 'CHANGED'); return { row: f, taxName: printed(tax), vatBps: late ? w.vatBps : tax.id === VAT ? vatBps : tax.bps, amount: f.amount, bps: f.bps, ...(late ? { took: w.amount } : {}) } })
     const priced = items.map((i, n) => ({ ...i, cut: cuts[n]?.cut })), sums = priceSale(priced, off, vatIncluded, fees)
     if (late && fees.length) priceSale(priced, off, vatIncluded, fees.map(({ took: _took, ...f }) => f)).fees.forEach((f, n) => { if (f.total !== wanted[n].amount || !fees[n].row.active) check('fee', { name: fees[n].row.name, was: usd(wanted[n].amount), now: usd(fees[n].row.active ? f.total : 0) }) })
@@ -312,7 +313,7 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     if (given > 0 && (!hasPermission(actor, 'pos.discount') || given * 100 > sums.list * rules.tillDiscount)) { if (late && !yes) check('discount', { amount: usd(given) }); else approvedById = need(yes, 'till.err.discount', { amount: usd(given) }) }
     // Why, when the company wants to know. Not asked again of a sale that already happened.
     const reasonId = given > 0 ? optional(input.reasonId, 64) : null, reason = reasonId ? await tx.discountReason.findUnique({ where: { id: reasonId } }) : null
-    if (given > 0 && !late && !reason?.active && await tx.discountReason.count({ where: { active: true } })) throw userError('reasons.err.choose', 409, 'REASON')
+    if (given > 0 && !late && !reason?.active && (await reasonsOn(tx)).length) throw userError('reasons.err.choose', 409, 'REASON')
     const paid = (input.paid ?? {}) as Record<string, unknown>
     const { rows, left } = settle(sums.total, Object.fromEntries(TENDERS.map(m => [m, (paid[m] ?? 0) as number])), { rate, step: late?.step ?? rules.tillStep, change })
     if (!late && rows.some(r => r.method === 'CASH_LBP') && rate !== input.rate) throw userError('till.err.rate', 409, 'CHANGED')

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { control } from '@/lib/control/db'
 import { clearTries, countTry } from '@/lib/control/limits'
 import type { Identity } from '@/lib/control/people'
+import { knownFeatures, type FeatureId } from '@/lib/features'
 import { knownModules, type ModuleId } from '@/lib/modules'
 import { verifyPassword } from '@/lib/password'
 import { readTicket, setTicket } from '@/lib/session'
@@ -60,9 +61,9 @@ export async function operatorLog(operatorId: string, action: string, companyId:
 }
 export type LogRow = { id: string; action: string; email: string | null; company: string | null; created_at: Date }
 export const recentLog = () => control<LogRow>('SELECT l.id::text, l.action, o.email, c.name AS company, l.created_at FROM operator_log l LEFT JOIN operator_account o ON o.id = l.operator_id LEFT JOIN company c ON c.id = l.company_id ORDER BY l.id DESC LIMIT 30')
-export type CompanyRow = { id: string; name: string; status: 'active' | 'suspended'; owner_email: string | null; is_canary: boolean; schema_version: string | null; failed: boolean; people: number; modules: ModuleId[]; created_at: Date }
+export type CompanyRow = { id: string; name: string; status: 'active' | 'suspended'; owner_email: string | null; is_canary: boolean; schema_version: string | null; failed: boolean; people: number; modules: ModuleId[]; off: FeatureId[]; created_at: Date }
 // Only what this database knows. Nothing here opens a company's own database.
-export const allCompanies = async () => (await control<CompanyRow>(`SELECT c.id, c.name, c.status, c.owner_email, c.modules, c.is_canary, c.schema_version, c.schema_error IS NOT NULL AS failed, c.created_at,
-  (SELECT count(*)::int FROM membership m WHERE m.company_id = c.id AND m.is_active) AS people FROM company c ORDER BY c.created_at DESC, c.id`)).map(c => ({ ...c, modules: knownModules(c.modules) }))
-export async function setCompanyModules(id: string, modules: ModuleId[]) { if (!(await control('UPDATE company SET modules = $2 WHERE id = $1 RETURNING id', [id, modules])).length) throw userError('operator.err.gone', 404) }
+export const allCompanies = async () => (await control<CompanyRow>(`SELECT c.id, c.name, c.status, c.owner_email, c.modules, c.features_off AS off, c.is_canary, c.schema_version, c.schema_error IS NOT NULL AS failed, c.created_at,
+  (SELECT count(*)::int FROM membership m WHERE m.company_id = c.id AND m.is_active) AS people FROM company c ORDER BY c.created_at DESC, c.id`)).map(c => ({ ...c, modules: knownModules(c.modules), off: knownFeatures(c.off) }))
+export async function setCompanyModules(id: string, modules: ModuleId[], off: FeatureId[]) { if (!(await control('UPDATE company SET modules = $2, features_off = $3 WHERE id = $1 RETURNING id', [id, modules, off])).length) throw userError('operator.err.gone', 404) }
 export async function setCompanyStatus(id: string, status: 'active' | 'suspended') { return (await control('UPDATE company SET status = $2 WHERE id = $1 AND status <> $2 RETURNING id', [id, status])).length === 1 }

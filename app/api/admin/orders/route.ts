@@ -1,6 +1,6 @@
 import { reply, route } from '@/lib/api'
 import { audit } from '@/lib/audit'
-import { requirePermission } from '@/lib/auth'
+import { requireFeature, requirePermission } from '@/lib/auth'
 import { orderCustomers, saveOrder } from '@/lib/orders-server'
 import { hasPermission } from '@/lib/permissions'
 import { linePrices } from '@/lib/receivables-server'
@@ -16,6 +16,7 @@ export const GET = route(async req => {
 export const POST = route(async req => {
   const actor = await requirePermission('orders.manage'), body = await req.json() as Record<string, unknown>, kind = body.kind
   if (kind !== 'QUOTE' && kind !== 'ORDER') throw userError('error.invalid')
+  if (kind === 'QUOTE') requireFeature(actor, 'quotes')
   // Going over what a customer may owe is for whoever looks after what customers owe.
   const { order, again } = await saveOrder(actor.id, kind, { ...body, anyway: body.anyway === true && hasPermission(actor, 'receivables.manage') })
   if (!again) await audit(actor.id, kind === 'QUOTE' ? 'quote.created' : 'sales_order.created', 'SalesOrder', order.id, { number: order.number, total: order.total, status: order.status })

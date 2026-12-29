@@ -1,4 +1,5 @@
 import { companyToday, readDay } from '@/lib/batches'
+import { hasFeature } from '@/lib/company/features'
 import { audit } from '@/lib/audit'
 import { PAYMENT_REF, isTestMerchant, verdictOn } from '@/lib/gateway'
 import { gateway, gatewayOrder, openCheckout } from '@/lib/gateway-server'
@@ -17,11 +18,13 @@ type Source = 'back' | 'message' | 'page' | 'night' | 'staff' | 'start'
 const DAY = 86_400_000, LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const newRef = () => `INVPAY-${[...crypto.getRandomValues(new Uint8Array(16))].map(b => LETTERS[b % LETTERS.length]).join('')}`
 
-export async function takesCards() { const row = await db.paymentGateway.findUnique({ where: { id: 1 }, select: { active: true, merchantId: true } }); return row?.active ? { test: isTestMerchant(row.merchantId) } : null }
+export async function takesCards() {
+  if (!await hasFeature('onlinePayment')) return null
+  const row = await db.paymentGateway.findUnique({ where: { id: 1 }, select: { active: true, merchantId: true } }); return row?.active ? { test: isTestMerchant(row.merchantId) } : null }
 
 export async function startCardPayment(invoiceId: string, origin: string, link: string) {
   const g = await gateway()
-  if (!g?.active) throw userError('pay.err.off', 409)
+  if (!g?.active || !await hasFeature('onlinePayment')) throw userError('pay.err.off', 409)
   // An earlier try may have gone through without the customer coming back: the same money isn't asked for twice.
   await settleRecent(invoiceId, 'start')
   const attempt = await db.$transaction(async tx => {

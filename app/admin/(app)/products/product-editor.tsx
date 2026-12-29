@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import { Confirm } from '@/components/confirm'
 import { MoneyInput, NumInput, QtyInput } from '@/components/num-input'
 import { useLeaveGuard } from '@/components/use-leave-guard'
+import { useFeature } from '@/components/features'
 import { useSend } from '@/components/use-send'
 import { gtinTypo } from '@/lib/barcode-codes'
 import { below, withAbove, type Category } from '@/lib/category-tree'
@@ -46,6 +47,8 @@ export function ProductEditor(props: Props) {
 type Part = { note: Note; setNote: (note: Note) => void; tab: Tab; setTab: (tab: Tab) => void; again: () => void }
 function Editor({ initial, canEdit, seesStock, used, taxes, categories, lists, fields, vendors, brands, note, setNote, tab, setTab, again }: Props & Part) {
   const { t, locale } = useI18n(), router = useRouter(), { run, busy, confirm } = useSend(), creating = !initial
+  // What a product already has stays in sight, also when the company no longer has that part.
+  const hasSizes = useFeature('sizes') || !!initial?.variants.length, hasFields = useFeature('customFields'), hasSerials = useFeature('serials') || !!initial?.serials
   const [form, setForm] = useState<Form>(initial ?? EMPTY), [options, setOptions] = useState(() => optionsOf(form.variants)), [dirty, setDirty] = useState(false)
   const [ask, setAsk] = useState<Ask>(null), [uploading, setUploading] = useState(false), [find, setFind] = useState(''), [newCode, setNewCode] = useState(''), [giving, setGiving] = useState(creating)
   const file = useRef<HTMLInputElement>(null)
@@ -118,7 +121,7 @@ function Editor({ initial, canEdit, seesStock, used, taxes, categories, lists, f
       <button type="button" className="btn" disabled={busy || dirty} title={dirty ? t('products.saveFirst') : undefined} onClick={duplicate}>{t('products.duplicate')}</button>
       <button type="button" className="btn btn-danger" disabled={busy} onClick={() => setAsk({ title: t('products.delete.one', { name: initial.name }), body: t('products.delete.body'), action: t('common.delete'), yes: remove })}>{t('common.delete')}</button></>}</div>}</div>
     {!canEdit && <p className="note">{t('products.readOnly')}</p>}
-    <div className="sectioned"><div className="sections" role="tablist" aria-label={t('products.sections')}>{(Object.keys(TABS) as Tab[]).map(k => <button type="button" role="tab" key={k} id={`tab-${k}`} aria-controls={`panel-${k}`} aria-selected={tab === k} onClick={() => setTab(k)}>{t(TABS[k])}{k === 'sizes' && form.variants.length > 0 && <span className="muted">{form.variants.length}</span>}</button>)}</div><div className="stack">
+    <div className="sectioned"><div className="sections" role="tablist" aria-label={t('products.sections')}>{(Object.keys(TABS) as Tab[]).filter(k => k !== 'sizes' || hasSizes).map(k => <button type="button" role="tab" key={k} id={`tab-${k}`} aria-controls={`panel-${k}`} aria-selected={tab === k} onClick={() => setTab(k)}>{t(TABS[k])}{k === 'sizes' && form.variants.length > 0 && <span className="muted">{form.variants.length}</span>}</button>)}</div><div className="stack">
     <div className="panel" role="tabpanel" id="panel-main" aria-labelledby="tab-main" hidden={tab !== 'main'}>
     <div className="editor"><div>
     <section className="card"><h2>{t('products.details')}</h2>
@@ -186,11 +189,11 @@ function Editor({ initial, canEdit, seesStock, used, taxes, categories, lists, f
     </div>
     <div className="panel" role="tabpanel" id="panel-more" aria-labelledby="tab-more" hidden={tab !== 'more'}>
     <section className="card"><h2>{t('products.selling')}</h2>
-      {tick('trackInventory', 'products.track', 'products.track.hint')}{form.trackInventory && form.measure === 'PIECE' && tick('serials', 'products.serials', 'products.serials.hint')}{form.trackInventory && tick('continueSellingWhenOutOfStock', 'products.oversell', 'products.oversell.hint')}{tick('requiresShipping', 'products.ships')}
+      {tick('trackInventory', 'products.track', 'products.track.hint')}{form.trackInventory && form.measure === 'PIECE' && hasSerials && tick('serials', 'products.serials', 'products.serials.hint')}{form.trackInventory && tick('continueSellingWhenOutOfStock', 'products.oversell', 'products.oversell.hint')}{tick('requiresShipping', 'products.ships')}
       <div className="grid2"><div className="field"><label htmlFor="weight">{t('products.weight')}</label><div className="row nowrap"><NumInput id="weight" decimals value={form.weight} disabled={!canEdit} onValue={weight => set({ weight })} /><select aria-label={t('products.weight.unit')} value={form.weightUnit} disabled={!canEdit} onChange={e => set({ weightUnit: e.target.value })}>{WEIGHT_UNITS.map(u => <option key={u} value={u}>{t(`unit.${u}`)}</option>)}</select></div></div></div>
     </section>
     <section className="card"><h2>{t('products.organise')}</h2><div className="grid2">{input('productType', 'products.type', { maxLength: 160, dir: 'auto' })}{input('tags', 'products.tags', { dir: 'auto' }, t('products.tags.hint'))}</div></section>
-    {fields.length > 0 && <section className="card"><h2>{t('page.fields')}</h2><div className="grid2">{fields.map(f => {
+    {hasFields && fields.length > 0 && <section className="card"><h2>{t('page.fields')}</h2><div className="grid2">{fields.map(f => {
       const id = `field-${f.id}`, common = { id, value: form.fields[f.id] ?? '', disabled: !canEdit, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => set({ fields: { ...form.fields, [f.id]: e.target.value } }) }
       return <div className="field" key={f.id}><label htmlFor={id}>{f.name}</label>{f.type === 'boolean' ? <select {...common}><option value="">{t('common.none')}</option><option value="true">{t('common.yes')}</option><option value="false">{t('common.no')}</option></select> : <input {...common} type={f.type === 'date' ? 'date' : 'text'} inputMode={f.type === 'number_decimal' ? 'decimal' : undefined} className={f.type === 'number_decimal' ? 'ltr' : undefined} maxLength={2000} />}</div>
     })}</div></section>}

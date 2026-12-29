@@ -1,6 +1,7 @@
 import { reply, route } from '@/lib/api'
 import { createCompany } from '@/lib/control/new-company'
 import { assertOperatorConfirmed, operatorLog, requireOperator, setCompanyStatus } from '@/lib/control/operators'
+import { readOff } from '@/lib/features'
 import { readModules } from '@/lib/modules'
 import { userError } from '@/lib/user-error'
 
@@ -9,7 +10,7 @@ export const POST = route(async req => {
   const operator = await requireOperator()
   await assertOperatorConfirmed(operator)
   const body = await req.json() as Record<string, unknown>
-  const { company, token } = await createCompany({ name: String(body.name ?? ''), ownerName: String(body.ownerName ?? ''), ownerEmail: String(body.ownerEmail ?? ''), databaseUrl: body.databaseUrl, canary: body.canary === true, modules: readModules(body.modules) })
+  const { company, token } = await createCompany({ name: String(body.name ?? ''), ownerName: String(body.ownerName ?? ''), ownerEmail: String(body.ownerEmail ?? ''), databaseUrl: body.databaseUrl, canary: body.canary === true, modules: readModules(body.modules), off: readOff(body.off) })
   await operatorLog(operator.id, 'company_added', company.id, { name: company.name })
   return reply({ name: company.name, path: `/join/${token}`, kind: 'join' }, 201)
 })

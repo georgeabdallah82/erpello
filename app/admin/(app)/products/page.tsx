@@ -15,6 +15,7 @@ import { db } from '@/lib/prisma'
 import { productFilter } from '@/lib/product-filter'
 import { PRODUCT_STATUSES } from '@/lib/product-input'
 import { ProductList } from './product-list'
+import { sees } from '@/lib/auth'
 
 const SIZES = [50, 25, 100], SORTS = { name: 'name', sku: 'sku', price: 'basePrice', added: 'createdAt' } as const
 type Sort = keyof typeof SORTS
@@ -52,7 +53,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
       <div className="field"><label htmlFor="size">{t('products.perPage')}</label><select id="size" name="size" defaultValue={size}>{[...SIZES].sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}</option>)}</select></div>
       <button className="btn">{t('common.search')}</button>
     </Filters>
-    {rows.length ? <ProductList key={link({ page: String(page) })} sorts={sorts} canEdit={canEdit} canLabel={hasPermission(user, 'inventory.view')} categories={tree.map(c => ({ id: c.id, name: c.path }))} rows={rows.map(r => ({ per: per(t, r.measure), id: r.id, name: r.name, sku: r.sku, status: r.status, added: day(r.createdAt), photo: r.images[0]?.url ?? null, prices: r.variants.length ? r.variants.map(v => v.price ?? r.basePrice) : [r.basePrice], variants: r.variants.length, categories: places(r.collections.map(c => c.collectionId)) }))} />
+    {rows.length ? <ProductList key={link({ page: String(page) })} sorts={sorts} canEdit={canEdit} canLabel={hasPermission(user, 'inventory.view') && sees(user, 'labels')} categories={tree.map(c => ({ id: c.id, name: c.path }))} rows={rows.map(r => ({ per: per(t, r.measure), id: r.id, name: r.name, sku: r.sku, status: r.status, added: day(r.createdAt), photo: r.images[0]?.url ?? null, prices: r.variants.length ? r.variants.map(v => v.price ?? r.basePrice) : [r.basePrice], variants: r.variants.length, categories: places(r.collections.map(c => c.collectionId)) }))} />
       : <p className="card">{t(q || category || status ? 'products.noMatch' : 'products.empty')}</p>}
     {total > 0 && <nav className="pager" aria-label={t('activity.page', { page, pages })}><span className="muted pager-of">{t('products.shown', { from: ((page - 1) * size + 1).toLocaleString('en'), to: Math.min(total, page * size).toLocaleString('en'), total: total.toLocaleString('en') })}</span>{pages > 1 && <>{page > 1 && <Link className="btn" href={link({ page: String(page - 1) })}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link({ page: String(page + 1) })}>{t('common.next')}</Link>}</>}</nav>}</section></div>
   </>

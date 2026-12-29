@@ -1,6 +1,6 @@
 import { reply, route } from '@/lib/api'
 import { audit } from '@/lib/audit'
-import { requirePermission } from '@/lib/auth'
+import { requireFeature, requirePermission } from '@/lib/auth'
 import { createInvoice, linePrices } from '@/lib/receivables-server'
 import { readUnit } from '@/lib/stock'
 
@@ -12,7 +12,9 @@ export const GET = route(async req => {
 })
 export const POST = route(async req => {
   const actor = await requirePermission('receivables.manage')
-  const { invoice, again } = await createInvoice(actor.id, await req.json() as Record<string, unknown>)
+  const body = await req.json() as Record<string, unknown>
+  if (body.kind === 'DEBIT_NOTE') requireFeature(actor, 'debitNotes')
+  const { invoice, again } = await createInvoice(actor.id, body)
   if (!again) await audit(actor.id, invoice.kind === 'DEBIT_NOTE' ? 'debit_note.created' : 'invoice.created', 'CustomerInvoice', invoice.id, { number: invoice.number, total: invoice.total, vatAmount: invoice.vatAmount })
   return reply({ id: invoice.id })
 })

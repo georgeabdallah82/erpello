@@ -9,7 +9,8 @@ import { send } from '@/components/use-send'
 import { useI18n } from '@/lib/i18n/client'
 import { forgetTill } from '@/lib/till-device'
 import { CREATE, itemsOf, locate, visibleMenu, type MenuArea } from '@/lib/menu'
-import { isBought, type ModuleId } from '@/lib/modules'
+import { FeaturesOff } from '@/components/features'
+import { closedFeatures, isBought, under, type Bought } from '@/lib/features'
 import type { Permission } from '@/lib/permissions'
 
 const ICONS: Record<string, typeof House> = { home: House, user: UserRound, settings: Settings, company: Building2, cards: CreditCard, users: Users, activity: Activity, health: HeartPulse, stock: Package, categories: FolderTree, optionLists: Ruler, prices: Tags, import: FileSpreadsheet, fields: ListPlus, levels: Boxes, money: Wallet, books: BookOpen, entries: ScrollText, transfers: ArrowLeftRight, takes: ClipboardCheck, locations: MapPin, batches: CalendarClock, serials: Hash, debits: FilePlus2, papers: Printer, taxes: Landmark, fees: CirclePlus, reasons: MessageSquareText, deliveryTypes: Route, tillScreen: LayoutDashboard, reports: ChartColumn, reportSales: ChartNoAxesCombined, labels: Barcode, reorder: TrendingDown, purchases: ShoppingCart, suppliers: Handshake, stockValue: Coins, bills: ReceiptText, invoices: FileText, receivables: Banknote, owed: HandCoins, sell: Store, customers: ContactRound, priceLists: BadgePercent, till: Calculator, tillSales: Receipt, tillShifts: Clock, tillSetup: SlidersHorizontal, coupons: TicketPercent, giftCards: Gift, quotes: FileQuestion, orders: ClipboardList, deliveries: Truck, returns: Undo2, drivers: IdCard, promotions: Percent, points: Star, salespeople: UserCheck }
@@ -28,9 +29,9 @@ export function SideMenu({ areas, open, before, link }: { areas: MenuArea[]; ope
 
 // The areas are always at the side, an icon and a word each; on top, the pages of the open one, a search, something new and the
 // account. On a phone the areas are a drawer. The till has the whole screen (`alone`), with a bar of its own.
-export function Shell({ operator, modules, company, companies, user, permissions, children }: { operator: boolean; modules: ModuleId[]; company: { id: string; name: string }; companies: { id: string; name: string }[]; user: { name: string; email: string; role: string }; permissions: Permission[]; children: React.ReactNode }) {
+export function Shell({ operator, bought, company, companies, user, permissions, children }: { operator: boolean; bought: Bought; company: { id: string; name: string }; companies: { id: string; name: string }[]; user: { name: string; email: string; role: string }; permissions: Permission[]; children: React.ReactNode }) {
   const { t, locale } = useI18n(), pathname = usePathname(), router = useRouter()
-  const menu = useMemo(() => visibleMenu(p => permissions.includes(p), operator), [permissions, operator])
+  const closed = useMemo(() => (operator ? [] : closedFeatures(bought)), [operator, bought]), menu = useMemo(() => visibleMenu(p => permissions.includes(p), operator, closed), [permissions, operator, closed])
   const here = locate(menu, pathname), area = here?.area ?? menu[0], alone = pathname === '/admin/till'
   const [open, setOpen] = useState(false), [account, setAccount] = useState(false), [making, setMaking] = useState(false), [mark, setMark] = useState(0), [searching, setSearching] = useState(false), [query, setQuery] = useState(''), [moved, setMoved] = useState(false)
   const pop = useRef<HTMLDivElement>(null), make = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
@@ -51,7 +52,7 @@ export function Shell({ operator, modules, company, companies, user, permissions
     return () => window.removeEventListener('storage', other)
   }, [company.id])
   const leave = async () => { await forgetTill(); await send('/api/operator/leave', 'POST', {}, ''); window.location.assign('/operator') }
-  const news = CREATE.filter(c => permissions.includes(c.permission as Permission) && isBought(c.permission, modules))
+  const news = CREATE.filter(c => permissions.includes(c.permission as Permission) && !under(c.href, closed) && isBought(c, bought))
   const found = [...menu.flatMap(a => itemsOf(a).map(i => ({ ...i, area: t(a.label), name: t(i.label) }))), ...news.filter(c => c.href !== '/admin/till').map(c => ({ ...c, area: t('nav.new'), name: t(c.label) }))].filter(i => `${i.name} ${i.area}`.toLowerCase().includes(query.trim().toLowerCase()))
 
   return <>
@@ -59,15 +60,15 @@ export function Shell({ operator, modules, company, companies, user, permissions
     <div className={alone ? 'app wide alone' : 'app wide'} data-company={company.id} data-home={area.id === 'home' ? '' : undefined}>
       {!alone && <aside id="side" className={open ? 'side open' : 'side'}>
         <div className="side-head"><strong title={company.name}><bdi>{company.name}</bdi></strong></div>
-        <SideMenu areas={menu} open={area.id} link={({ key, href, className, on, item, children }) => <Link key={key} href={href} className={className} aria-current={item ? (here?.item.href === href ? 'page' : undefined) : on ? 'true' : undefined} onClick={item || key === 'home' ? () => setOpen(false) : undefined}>{children}{item && !isBought(item.permission, modules) && <Lock size={14} className="locked" role="img" aria-label={t('operator.notBought')} />}</Link>} />
+        <SideMenu areas={menu} open={area.id} link={({ key, href, className, on, item, children }) => <Link key={key} href={href} className={className} aria-current={item ? (here?.item.href === href ? 'page' : undefined) : on ? 'true' : undefined} onClick={item || key === 'home' ? () => setOpen(false) : undefined}>{children}{item && !isBought(item, bought) && <Lock size={14} className="locked" role="img" aria-label={t('operator.notBought')} />}</Link>} />
       </aside>}
       {!alone && <nav className="rail" aria-label={t('nav.areas')}><Link href="/admin" className="rail-mark" aria-label={t('app.name')}><img src="/brand/erpello-mark-color.svg" alt="" /></Link>
-        {menu.map(a => { const first = itemsOf(a)[0]; return <Link key={a.id} href={first.href} data-app={a.id} aria-current={a.id === area.id ? 'true' : undefined}><Icon name={a.icon} size={20} /><span>{t(a.label)}</span>{!isBought(first.permission, modules) && <Lock size={12} className="rail-lock" role="img" aria-label={t('operator.notBought')} />}</Link> })}</nav>}
+        {menu.map(a => { const first = itemsOf(a)[0]; return <Link key={a.id} href={first.href} data-app={a.id} aria-current={a.id === area.id ? 'true' : undefined}><Icon name={a.icon} size={20} /><span>{t(a.label)}</span>{!isBought(first, bought) && <Lock size={12} className="rail-lock" role="img" aria-label={t('operator.notBought')} />}</Link> })}</nav>}
       <div className="work">
         {!alone && <header className="bar">
           <button type="button" className="bar-btn menu-btn" aria-expanded={open} aria-controls="side" onClick={() => setOpen(o => !o)}>{open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}{t('nav.menu')}</button>
           {area.id === 'home' ? <strong className="bar-app"><bdi>{company.name}</bdi></strong> : <><Link href={itemsOf(area)[0].href} className="bar-app">{t(area.label)}</Link>
-            <nav className="bar-pages" aria-label={t('nav.sections')}>{itemsOf(area).map(i => <Link key={i.href} href={i.href} aria-current={here?.item.href === i.href ? 'page' : undefined}>{t(i.label)}{!isBought(i.permission, modules) && <Lock size={13} role="img" aria-label={t('operator.notBought')} />}</Link>)}</nav></>}
+            <nav className="bar-pages" aria-label={t('nav.sections')}>{itemsOf(area).map(i => <Link key={i.href} href={i.href} aria-current={here?.item.href === i.href ? 'page' : undefined}>{t(i.label)}{!isBought(i, bought) && <Lock size={13} role="img" aria-label={t('operator.notBought')} />}</Link>)}</nav></>}
           <button type="button" className="bar-btn find-btn" aria-label={t('nav.search')} onClick={() => { setOpen(false); setMark(0); setSearching(true) }}><Search size={17} aria-hidden="true" /><span>{t('nav.search')}</span><kbd className="ltr">{'Ctrl K'}</kbd></button>
           {news.length > 0 && <div className="menu-pop" ref={make}><button type="button" className={area.id === 'home' ? 'btn new-btn btn-main' : 'btn new-btn'} aria-expanded={making} onClick={() => setMaking(m => !m)}><Plus size={17} aria-hidden="true" />{t('nav.new')}</button>{making && <div>{news.map(c => <Link key={c.href} href={c.href} onClick={() => setMaking(false)}><Icon name={c.icon} />{t(c.label)}</Link>)}</div>}</div>}
           <div className="menu-pop" ref={pop}>
@@ -81,8 +82,8 @@ export function Shell({ operator, modules, company, companies, user, permissions
             </div>}
           </div>
         </header>}
-        {operator && <div className="visit"><span>{t('operator.visit', { name: company.name })}{here && !isBought(here.item.permission, modules) && <> <strong>{t('operator.notBought.body')}</strong></>}</span><button type="button" className="btn btn-small" onClick={leave}>{t('operator.leave')}</button></div>}
-        <main id="page" className={alone ? 'page-alone' : 'page'} key={locale} onClick={() => setOpen(false)}>{children}</main>
+        {operator && <div className="visit"><span>{t('operator.visit', { name: company.name })}{here && !isBought(here.item, bought) && <> <strong>{t('operator.notBought.body')}</strong></>}</span><button type="button" className="btn btn-small" onClick={leave}>{t('operator.leave')}</button></div>}
+        <main id="page" className={alone ? 'page-alone' : 'page'} key={locale} onClick={() => setOpen(false)}><FeaturesOff.Provider value={closed}>{children}</FeaturesOff.Provider></main>
       </div>
     </div>
     {moved && <Dialog title={t('nav.moved')} onClose={() => window.location.assign('/admin')}><p>{t('nav.moved.body', { name: company.name })}</p><div className="row"><button type="button" className="btn btn-main" onClick={() => window.location.assign('/admin')}>{t('common.continue')}</button></div></Dialog>}
