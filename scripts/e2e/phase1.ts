@@ -114,7 +114,7 @@ async function main() {
       await page.getByRole('heading', { name: `Hello, ${A.owner}` }).waitFor(); await shot('03-home')
     })
     await check('company details and logo are saved and shown again', async () => {
-      await page.locator('.apps [data-app=settings]').click()
+      await page.locator('.rail [data-app=settings]').click()
       await page.getByLabel('VAT number').fill('123456-601'); await page.getByLabel('Phone').fill('+961 1 234 567'); await page.getByLabel('Address', { exact: true }).fill('Hamra Street, Beirut'); await page.getByLabel('Company name in Arabic').fill('شركة الأرز للتجارة')
       await page.getByRole('button', { name: 'Save' }).click(); await page.getByRole('status').filter({ hasText: 'Saved' }).waitFor()
       await page.locator('input[type=file]').setInputFiles('brand/icons/app-icon-rounded-192.png')

@@ -20,7 +20,7 @@ export async function productChecks({ BASE, page, check, shot, sql }: Kit) {
   })
   let path = ''
   await check('a product with a photo, sizes, a category and a custom field is added and shown again', async () => {
-    await page.goto(`${BASE}/admin`); await page.locator('.apps [data-app=products]').click()
+    await page.goto(`${BASE}/admin`); await page.locator('.rail [data-app=products]').click()
     await page.getByText('No products yet').waitFor(); await page.getByRole('link', { name: 'Add a product' }).click()
     await page.getByLabel('Name', { exact: true }).fill('Koura olive oil'); await page.getByLabel('SKU', { exact: true }).fill('OIL'); await page.getByLabel('Barcode', { exact: true }).fill('4006381333932')
     await page.getByText('The last digit doesn’t fit').waitFor(); await page.getByLabel('Barcode', { exact: true }).fill('4006381333931')
@@ -42,7 +42,7 @@ export async function productChecks({ BASE, page, check, shot, sql }: Kit) {
     await page.getByLabel('SKU', { exact: true }).fill('4006381333931'); await page.getByRole('button', { name: 'Save' }).click()
     await page.getByRole('alert').filter({ hasText: 'already belongs to Koura olive oil' }).waitFor()
     let asked = ''; page.once('dialog', (d: any) => { asked = d.message(); void d.dismiss() })
-    await page.getByRole('link', { name: 'Home page' }).click(); assert.match(asked, /not saved/); assert.match(page.url(), /products/)
+    await page.locator('.rail').getByRole('link', { name: 'Home' }).click(); assert.match(asked, /not saved/); assert.match(page.url(), /products/)
     await page.getByLabel('SKU', { exact: true }).fill('OIL-B'); await page.getByRole('button', { name: 'Save' }).click(); await saved()
   })
   await check('the list finds a product by a size\'s SKU, filters, archives and deletes', async () => {

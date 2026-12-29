@@ -7,11 +7,11 @@ import { companyToday, day } from '@/lib/batches'
 import { runAsCompany } from '@/lib/company/current'
 import { acceptQuote, confirmOrder, deliveryArrived, deliveryBack, deliveryList, deliveryPage, endOrder, giveToDriver, holdAgain, orderList, orderPage, ordersHolding, returnList, saveDriver, saveOrder, sendDelivery } from '@/lib/orders-server'
 import { createLocation, deleteLocation, readLocation, updateLocation } from '@/lib/locations'
-import { addDays } from '@/lib/payables'
+import { SOON_DAYS, addDays } from '@/lib/payables'
 import * as prisma from '@/lib/prisma'
 import { readProduct } from '@/lib/product-input'
 import { createProduct } from '@/lib/products'
-import { createCreditNote, createInvoice, owedBy, saveTerms, voidInvoice } from '@/lib/receivables-server'
+import { createCreditNote, createInvoice, invoiceList, owedBy, saveTerms, voidInvoice } from '@/lib/receivables-server'
 import { lineAmounts } from '@/lib/receivables'
 import { whatToReorder } from '@/lib/reorder'
 import { adjustStock, type Unit } from '@/lib/stock'
@@ -53,6 +53,15 @@ describe('orders', () => {
     const again = await deliveryArrived(ME, sent.id, {}); assert.equal(again.again, true); assert.equal(await db.customerInvoice.count({ where: { userId: c } }), 1)
     const { invoice } = await send(o.id, [2, 1], { now: true, paid: { method: 'CASH', amount: 2720 } }); assert.equal(invoice!.total, 2720); assert.deepEqual(await shelf(x), [4, 0]); assert.equal((await owedBy(db, c)).owed, 4440)
     const done = await look(o.id); assert.equal(done.state, 'DONE'); assert.equal((await db.customerInvoice.aggregate({ where: { userId: c }, _sum: { total: true } }))._sum.total, done.order.total, 'the invoices add up to the order')
+  }))
+  it('every open order and unpaid invoice is in exactly one column of its board, and the columns add up to the list', inA(async () => {
+    const c = await customer('Columns'), today = await companyToday(), rich = await make('BOARD1', 40), poor = await make('BOARD2', 1)
+    await order(c, [{ ...rich, quantity: 2, unitPrice: 100 }]); await order(c, [{ ...poor, quantity: 3, unitPrice: 100 }]); const away = await order(c, [{ ...rich, quantity: 5, unitPrice: 100 }]); await send(away.id, [5]); await order(c, [{ ...rich, quantity: 1, unitPrice: 700 }], { confirm: false })
+    const column = async (view: string) => { const l = await orderList('ORDER', { q: '', customerId: c, view: view as 'all', today, page: 1, size: 1 }); return [l.total, l.sum] }
+    assert.deepEqual([await column('draft'), await column('waiting'), await column('ready'), await column('out'), await column('done')], [[1, 700], [1, 300], [1, 200], [1, 500], [0, 0]]); assert.deepEqual(await column('open'), [3, 1000])
+    const before = addDays(today, -30); for (const [due, amount] of [[-1, 100], [0, 200], [SOON_DAYS, 400], [SOON_DAYS + 1, 800]]) await createInvoice(ME, { ...input(c, [{ description: 'Work', quantity: 1, unitPrice: amount }]), issuedOn: before, dueOn: addDays(today, due) })
+    const owed = async (view: string) => { const l = await invoiceList({ q: '', customerId: c, view: view as 'all', today, page: 1, size: 1 }); return [l.total, l.left] }
+    assert.deepEqual([await owed('later'), await owed('soon'), await owed('overdue'), await owed('open'), await owed('paid')], [[1, 800], [2, 600], [1, 100], [4, 1500], [0, 0]])
   }))
   it('parts of an order add up to it to the cent, with a discount and VAT', inA(async () => {
     const c = await customer('Cents'), x = await make('C1', 30), o = await order(c, [{ ...x, quantity: 7, unitPrice: 333, vat: true, discountPercent: 13 }, { ...x, quantity: 3, unitPrice: 101, vat: true }])

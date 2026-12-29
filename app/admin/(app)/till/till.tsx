@@ -226,7 +226,7 @@ export function Till({ shift, cashier, company, rate, rules, managers, start, ca
 
   return <div className="till-app">
     <header className="till-bar">
-      <Link href="/admin" className="till-home" aria-label={t('nav.home')}><img src="/brand/erpello-mark-reversed.svg" alt="" /></Link>
+      <Link href="/admin" className="till-home" aria-label={t('nav.home')}><img src="/brand/erpello-mark-color.svg" alt="" /></Link>
       <div className="till-tabs" role="group" aria-label={t('till.open.sales')}>{sales.map(c => <button key={c.ref || 'first'} type="button" aria-pressed={c.ref === cart.ref} disabled={Boolean(paying)} onClick={() => open(c)}>{name(c)}{c.ref === cart.ref ? due > 0 && <small>{money(due)}</small> : c.lines.length > 0 && <small>{t('till.heldItems', { n: c.lines.length })}</small>}</button>)}<button type="button" className="plus" aria-label={t('till.newSale')} disabled={!ready || Boolean(paying)} onClick={another}><Plus size={18} aria-hidden="true" /></button></div>
       <label className="till-find"><Search size={18} aria-hidden="true" /><input id="till-find" ref={box} type="search" dir="auto" autoComplete="off" autoFocus aria-label={t('stock.find')} value={text} placeholder={t('till.find')} disabled={Boolean(paying)} onChange={e => { const q = e.target.value; setText(q); clearTimeout(timer.current); timer.current = setTimeout(() => void show(q, false), 300) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void show(text, true) } }} /></label>
       <h1><i aria-hidden="true" />{shift.register}</h1>

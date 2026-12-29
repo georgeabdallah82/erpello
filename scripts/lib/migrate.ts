@@ -7,6 +7,8 @@ import pg from 'pg'
 const run = promisify(execFile)
 // Updates need Neon's direct address, not the pooled one.
 export const direct = (url: string) => url.replace('-pooler.', '.')
+// Neon puts a quiet database to sleep, and waking it can take longer than the 5 seconds Prisma waits.
+export const patient = (url: string) => { const u = new URL(url); if (!u.searchParams.has('connect_timeout')) u.searchParams.set('connect_timeout', '60'); return u.toString() }
 const hide = (text: string) => text.replace(/postgres(ql)?:\/\/\S+/g, 'postgresql://(hidden)')
 
 // The control database: each file in control/migrations once, in order, all or nothing. A file that already ran and was
@@ -33,7 +35,7 @@ export async function migrateControl(url: string): Promise<string[]> {
 
 // One company's database, with prisma migrate deploy: a failed update is recorded there and blocks the next until fixed.
 export async function migrateCompanyDatabase(url: string): Promise<string> {
-  try { await run('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: direct(url) }, timeout: 10 * 60_000 }) }
+  try { await run('npx', ['prisma', 'migrate', 'deploy'], { env: { ...process.env, DATABASE_URL: patient(direct(url)) }, timeout: 10 * 60_000 }) }
   catch (e: any) { throw new Error(hide(String(e.stderr || e.stdout || e.message)).trim().slice(-1500)) }
   return latestMigration()
 }
