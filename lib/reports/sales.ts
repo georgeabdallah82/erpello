@@ -62,6 +62,8 @@ type Row = Figures & { key: string; name: string | null; src: string; doc: strin
 const FIGURES = Prisma.sql`count(DISTINCT l.ref) FILTER (WHERE l.now AND l.src IN ('till', 'invoice'))::int AS sales, ${SUMS(Prisma.sql`CASE WHEN l.now THEN l.n ELSE 0 END`, Prisma.sql`l."measure"`)}, COALESCE(sum(l.net) FILTER (WHERE l.now AND l.src IN ('till', 'invoice')), 0)::float8 AS sold, COALESCE(-sum(l.net) FILTER (WHERE l.now AND l.src IN ('tillBack', 'credit')), 0)::float8 AS back,
   COALESCE(sum(l.net) FILTER (WHERE l.now), 0)::float8 AS net, COALESCE(sum(l.vat) FILTER (WHERE l.now), 0)::float8 AS vat, COALESCE(sum(l.cost) FILTER (WHERE l.now), 0)::float8 AS cost, count(*) FILTER (WHERE l.now AND l."noCost")::int AS unknown, COALESCE(sum(l.net) FILTER (WHERE NOT l.now), 0)::float8 AS before, COALESCE(sum(l.cost) FILTER (WHERE NOT l.now), 0)::float8 AS "beforeCost"`
 
+// Sold without a known cost: their profit looks like all of the price.
+export const unpriced = (t: Say, n: number) => (n ? { warn: t('reports.note.noCost', { n }) } : {})
 export type Context = { t: Say; user: PermissionSubject; zone: string; locale: Locale }
 export async function salesFigures(f: SalesFilter, zone: string, part: Part) {
   const way = wayOf(f), dated = DATES.includes(f.by), compare = !!f.compare && !dated && f.by !== 'document', ranges: Range[] = [{ from: f.from, to: f.to }, ...(compare ? [rangeBefore(f, f.compare as 'before')] : [])]
@@ -91,7 +93,7 @@ export async function salesReport(f: SalesFilter, { t, user, zone, locale }: Con
   return { columns, count, page, pages, totals, profit,
     rows: rows.map(r => [{ v: dated ? when(r.key) : name(r), href: behind(r), ...(doc ? { sub: t(`reports.doc.${r.src as 'till'}`) } : { bar: Math.max(0, r.net) / most }) }, ...(doc ? [{ v: r.day }, { v: r.customer }] : [{ v: r.sales }]), ...cells(r)]),
     total: count ? [{ v: t('books.total') }, ...(doc ? [{}, {}] : [{ v: totals.sales }]), ...cells(totals)] : null,
-    notes: [...(f.by === 'category' ? [t('reports.note.category')] : []), ...(f.by === 'list' ? [t('reports.note.list')] : []), ...(profit && totals.unknown ? [t('reports.note.noCost', { n: totals.unknown })] : [])] }
+    notes: [...(f.by === 'category' ? [t('reports.note.category')] : []), ...(f.by === 'list' ? [t('reports.note.list')] : [])], ...(profit ? unpriced(t, totals.unknown) : {}) }
 }
 // The names of what the rows are kept to, to show and take off again.
 export async function keptNames(f: SalesFilter, t: Say): Promise<{ way: Keep; label: string; name: string }[]> {

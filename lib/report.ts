@@ -9,7 +9,8 @@ export type Kind = 'text' | 'code' | 'money' | 'count' | 'qty' | 'percent' | 'da
 // `v`: whole cents, a count, a percentage or a day (2026-12-31), by the column's kind. `href`: where a press leads. `sub`: under it, on the page only.
 export type Cell = { v?: string | number | null; sums?: Sums; measure?: string; href?: string; sub?: string; bad?: boolean; bar?: number; pill?: 'ok' | 'wait' | 'bad' }
 export type Column = { label: string; kind: Kind; wide?: number; sub?: string }
-export type Report = { columns: Column[]; rows: Cell[][]; total: Cell[] | null; count: number; page: number; pages: number; notes: string[] }
+export type Report = { columns: Column[]; rows: Cell[][]; total: Cell[] | null; count: number; page: number; pages: number; notes: string[]; warn?: string }
+// `warn`: what makes the figures wrong, said above them.
 export const MAX_ROWS = 20_000
 export type Part = { page: number; size: number }
 export const pageOf = (count: number, { page, size }: Part) => { const pages = Math.max(1, Math.ceil(count / size)); return { pages, page: Math.min(pages, Math.max(1, page)) } }

@@ -77,9 +77,9 @@ describe('reports', () => {
     assert.equal((await sales({ by: 'customer' })).rows.some(x => x[0].v === 'Gone quiet'), false)
   }))
   it('show cost and profit only to who may see what things cost, and say when a cost is missing', inA(async () => {
-    const seen = await sales({}, can('reports.view')); assert.deepEqual(seen.columns.map(c => c.label).filter(l => /Cost|Profit/.test(l)), []); assert.equal(seen.notes.length, 0); assert.equal((await sales({ by: 'document' }, can('reports.view'))).rows.every(x => !x[0].href), true)
+    const seen = await sales({}, can('reports.view')); assert.deepEqual(seen.columns.map(c => c.label).filter(l => /Cost|Profit/.test(l)), []); assert.equal(seen.warn, undefined); assert.equal((await sales({ by: 'document' }, can('reports.view'))).rows.every(x => !x[0].href), true)
     const free = await make(0, { costPrice: '' }); await adjustStock('x', { unit: { productId: free.productId, variantId: null }, locationId: 'shop', kind: 'add', quantity: 2, reason: 'found', seen: undefined }); await bill(X.nour, free, 1)
-    const r = await sales(); assert.equal(r.notes.length, 1); assert.match(r.notes[0], /: 1\./)
+    const r = await sales(); assert.match(r.warn!, /: 1\./); assert.equal((await sales({}, can('reports.view'))).warn, undefined); assert.match((await stockReport({ from: today, to: today, by: 'product', q: '', show: '' }, OWNER, part)).warn!, /: 1\./); assert.match((await peopleReport({ from: today, to: today, q: '', show: '' }, OWNER, part)).warn!, /: 1\./)
   }))
   it('of who owes agree with each other and with the page of who owes', inA(async () => {
     await receivePayment('x', { clientRef: ref(), customerId: X.nour, amount: 500, method: 'CASH' }); const owed = (await owingList(today)).reduce((n, o) => n + o.owed, 0)

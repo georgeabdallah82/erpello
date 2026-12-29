@@ -36,6 +36,7 @@ export async function ReportPage({ title, intro, report, file, link, tabs, stats
     {stats && report.count > 0 && <dl className="stats">{stats.map(s => <div className="card" key={s.label}><dt>{s.label}</dt><dd><strong>{s.value}</strong>{s.note}</dd></div>)}</dl>}
     <section className="list">{children}
       {kept.length > 0 && <ul className="chips said" aria-label={t('reports.kept')}>{kept.map(k => <li key={k.label}><span>{k.label}{': '}<strong><bdi>{k.name}</bdi></strong></span><Link href={k.off} aria-label={t('reports.keepOff', { name: k.name })}>{'×'}</Link></li>)}</ul>}
+      {report.warn && <p className="note said">{report.warn}</p>}
       <ReportTable r={report} t={t} locale={locale} empty={empty ?? t('reports.empty')} />
       {report.count > 0 && report.notes.map(n => <p key={n} className="said muted">{n}</p>)}
       {pages > 1 && <nav className="pager" aria-label={t('activity.page', { page, pages })}>{page > 1 && <Link className="btn" href={link({ page: String(page - 1) })}>{t('common.previous')}</Link>}<span>{t('activity.page', { page, pages })}</span>{page < pages && <Link className="btn" href={link({ page: String(page + 1) })}>{t('common.next')}</Link>}</nav>}</section></>
