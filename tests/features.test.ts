@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { BUSINESSES, BUSINESS_IDS, FEATURES, FEATURE_IDS, closedFeatures, isBought, knownFeatures, readOff, toggleFeature, under, withinBought } from '@/lib/features'
 import { MENU, itemsOf, visibleMenu } from '@/lib/menu'
@@ -21,8 +21,10 @@ describe('the parts of a module, for each client', () => {
     assert.ok(!under('/admin/products', ['bulkPrices', 'importExport'])); assert.ok(under('/admin/products/import', ['importExport']))
   })
   it('names only pages and permissions that exist, and each permission’s own module', () => {
+    // One with no page of its own is asked for by name where it works.
+    const asked = readdirSync('.', { recursive: true, encoding: 'utf8' }).filter(p => /^(app|lib|components)\/.*\.tsx?$/.test(p) && p !== 'lib/features.ts').flatMap(p => [...readFileSync(p, 'utf8').matchAll(/(?:sees\(user, |requireFeature\(actor, |hasFeature\(|useFeature\(|sold\()('\w+')/g)].map(m => m[1]))
     for (const id of FEATURE_IDS) {
-      const f = FEATURES[id]; assert.ok(f.permissions?.length || f.paths?.length, id)
+      const f = FEATURES[id]; assert.ok(f.permissions?.length || f.paths?.length || asked.includes(`'${id}'`), `nothing closes ${id}`)
       for (const p of f.paths ?? []) { const list = p.match(/^(\/api\/admin\/lists)\/|^(\/admin\/settings)\/(fees|delivery-types|discount-reasons)$/), at = p.startsWith('/api') ? `app${list ? '/api/admin/lists/[kind]' : p}` : `app/admin/(app)${list ? '/settings/[list]' : p.slice(6)}`; assert.ok(existsSync(`${at}/route.ts`) || existsSync(`${at}/page.tsx`), `${id}: ${at}`) }
       for (const p of f.permissions ?? []) { assert.ok(ALL_PERMISSIONS.includes(p), p); if (f.module !== 'base') assert.ok(MODULES[f.module].permissions.includes(p), `${id}: ${p}`) }
       if (f.needs) assert.equal(FEATURES[f.needs as typeof id]?.module, f.module)

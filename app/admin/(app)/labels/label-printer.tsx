@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ItemPicker } from '@/components/item-picker'
+import { useFeature } from '@/components/features'
 import { NumInput } from '@/components/num-input'
 import { shownCompany, useSend } from '@/components/use-send'
 import { gtinTypo } from '@/lib/barcode-codes'
@@ -15,8 +16,12 @@ import { formatMoney } from '@/lib/money'
 type Row = LabelItem & { count: number }
 const key = (i: { productId: string; variantId: string | null }) => `${i.productId}:${i.variantId ?? ''}`
 const LAYOUTS = Object.keys(LABEL_LAYOUTS) as LabelLayoutKey[]
-function Label({ item, layout, showPrice }: { item: LabelItem; layout: LabelLayoutKey; showPrice: boolean }) {
+function Label({ item, layout, showPrice, shelf }: { item: LabelItem; layout: LabelLayoutKey; showPrice: boolean; shelf: boolean }) {
   const { t, locale } = useI18n(), size = LABEL_LAYOUTS[layout], bars = code128Path(item.code, 40)
+  // On a shelf people read the price from a step away; the barcode is only for the shop.
+  if (shelf) return <div className={size.h < 32 ? 'label label-shelf label-small' : 'label label-shelf'} style={{ inlineSize: `${size.w}mm`, blockSize: `${size.h}mm`, paddingInline: `${sideMm(layout)}mm` }}>
+    <span className="label-name"><bdi>{item.name}</bdi>{item.size && <> <bdi>{item.size}</bdi></>}</span><strong>{formatMoney(item.price, locale)}{scaleOf(item.measure) !== 1 && <small> {per(t, item.measure)}</small>}</strong>
+    <svg viewBox={`0 0 ${bars.width} 40`} preserveAspectRatio="none" aria-hidden="true"><path d={bars.d} fill="#000" /></svg></div>
   return <div className={size.h < 32 ? 'label label-small' : 'label'} style={{ inlineSize: `${size.w}mm`, blockSize: `${size.h}mm`, paddingInline: `${sideMm(layout)}mm` }}>
     <div className="label-top"><span className="label-name"><bdi>{item.name}</bdi>{item.size && <> <bdi>{item.size}</bdi></>}</span>{showPrice && <strong>{formatMoney(item.price, locale)}{scaleOf(item.measure) !== 1 && <small> {per(t, item.measure)}</small>}</strong>}</div>
     <svg viewBox={`0 0 ${bars.width} 40`} preserveAspectRatio="none" aria-hidden="true"><path d={bars.d} fill="#000" /></svg><div className="label-code ltr">{item.code}</div></div>
@@ -24,7 +29,7 @@ function Label({ item, layout, showPrice }: { item: LabelItem; layout: LabelLayo
 
 export function LabelPrinter({ start, locations, canGive }: { start: LabelItem[]; locations: { id: string; name: string }[]; canGive: boolean }) {
   const { t } = useI18n(), { run, busy, confirm } = useSend()
-  const [rows, setRows] = useState<Row[]>(() => start.map(i => ({ ...i, count: 1 }))), [layout, setLayout] = useState<LabelLayoutKey>('a4_24'), [showPrice, setShowPrice] = useState(true)
+  const [rows, setRows] = useState<Row[]>(() => start.map(i => ({ ...i, count: 1 }))), [layout, setLayout] = useState<LabelLayoutKey>('a4_24'), [showPrice, setShowPrice] = useState(true), hasShelf = useFeature('shelfLabels'), [forShelf, setShelf] = useState(false), shelf = hasShelf && forShelf
   const [error, setError] = useState(''), [note, setNote] = useState(''), [loading, setLoading] = useState(false), [ready, setReady] = useState(false)
   useEffect(() => setReady(true), [])
   // `each`: how many labels a new line starts with. A line that is there already stays, and one more is printed of it.
@@ -62,11 +67,12 @@ export function LabelPrinter({ start, locations, canGive }: { start: LabelItem[]
     </section>
     <section className="card"><h2>{t('labels.print.title')}</h2>
       <div className="field"><label htmlFor="layout">{t('labels.size')}</label><select id="layout" value={layout} onChange={e => setLayout(e.target.value as LabelLayoutKey)}>{LAYOUTS.map(k => <option key={k} value={k}>{t(`labels.layout.${k}`)}</option>)}</select></div>
-      <label className="tick"><input type="checkbox" checked={showPrice} onChange={e => setShowPrice(e.target.checked)} /><span>{t('labels.price')}</span></label>
-      {tooMany ? <p className="note note-bad" role="alert">{t('labels.tooManyLabels', { count: labels.length, max: MAX_LABELS })}</p> : labels.length > 0 && <><div className="label-preview">{labels.slice(0, 3).map((r, i) => <Label key={i} item={r} layout={layout} showPrice={showPrice} />)}</div><p>{t('labels.total', { count: labels.length, pages: pages.length })}</p></>}
+      {hasShelf && <div className="field"><label htmlFor="label-kind">{t('labels.kind')}</label><select id="label-kind" value={shelf ? 'shelf' : 'item'} onChange={e => setShelf(e.target.value === 'shelf')}><option value="item">{t('labels.kind.item')}</option><option value="shelf">{t('labels.kind.shelf')}</option></select></div>}
+      {!shelf && <label className="tick"><input type="checkbox" checked={showPrice} onChange={e => setShowPrice(e.target.checked)} /><span>{t('labels.price')}</span></label>}
+      {tooMany ? <p className="note note-bad" role="alert">{t('labels.tooManyLabels', { count: labels.length, max: MAX_LABELS })}</p> : labels.length > 0 && <><div className="label-preview">{labels.slice(0, 3).map((r, i) => <Label key={i} item={r} layout={layout} showPrice={showPrice} shelf={shelf} />)}</div><p>{t('labels.total', { count: labels.length, pages: pages.length })}</p></>}
       <p className="muted">{t('labels.print.hint', { paper: size.paper })}</p>
       <div className="row"><button type="button" className="btn btn-main" disabled={!pages.length} onClick={() => window.print()}>{t('labels.print')}</button></div>
     </section>
-    {confirm}{ready && createPortal(<div className="label-print" aria-hidden="true"><style>{`@media print { @page { size: ${size.page}; margin: 0; } }`}</style>{pages.map((page, p) => <div key={p} className="label-page" style={{ gridTemplateColumns: `repeat(${size.cols}, ${size.w}mm)`, gridAutoRows: `${size.h}mm` }}>{page.map((r, i) => <Label key={i} item={r} layout={layout} showPrice={showPrice} />)}</div>)}</div>, document.body)}
+    {confirm}{ready && createPortal(<div className="label-print" aria-hidden="true"><style>{`@media print { @page { size: ${size.page}; margin: 0; } }`}</style>{pages.map((page, p) => <div key={p} className="label-page" style={{ gridTemplateColumns: `repeat(${size.cols}, ${size.w}mm)`, gridAutoRows: `${size.h}mm` }}>{page.map((r, i) => <Label key={i} item={r} layout={layout} showPrice={showPrice} shelf={shelf} />)}</div>)}</div>, document.body)}
   </>
 }

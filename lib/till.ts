@@ -8,6 +8,8 @@ import { addLines, vatOf } from '@/lib/vat'
 // here. Dollars are whole cents, pounds are whole pounds. See docs/decisions/021-till.md.
 export const TENDERS = ['CASH', 'CASH_LBP', 'CARD', 'BANK_TRANSFER', 'ACCOUNT', 'GIFT_CARD', 'POINTS'] as const
 export type Tender = typeof TENDERS[number]
+// EXCHANGE: what came back, worth something toward a new sale. It moves no money and nobody picks it.
+export type Way = Tender | 'EXCHANGE'
 export const MOVEMENTS = ['CASH_IN', 'PETTY_CASH', 'DEPOSIT', 'WITHDRAWAL'] as const
 export type Movement = typeof MOVEMENTS[number]
 export const CHANGE = ['BOTH', 'USD', 'LBP'] as const
@@ -39,7 +41,7 @@ export const poundsIn = (lbp: number, rate: number) => Math.floor(lbp * 100 / ra
 export const poundsOut = (cents: number, rate: number, step: number) => Math.floor(cents * rate / 100 / step) * step
 export const poundsDue = (cents: number, rate: number, step: number) => Math.ceil(cents * rate / 100 / step) * step
 
-export type Row = { method: Tender; amount: number; lbp: number | null }
+export type Row = { method: Way; amount: number; lbp: number | null }
 export type Paid = Partial<Record<Tender, number | null>>
 export type Settled = { rows: Row[]; left: number; change: { usd: number; lbp: number } | null }
 // How a sale is paid. Card, transfer and account are taken as they are. Cash in dollars and pounds may be more: the rest is the
@@ -80,6 +82,14 @@ export function giveBack(all: number, method: Tender, moved: { method: string; a
   if ((method === 'CARD' || method === 'BANK_TRANSFER') && money > sum(m => m === method)) throw userError('till.err.route', 409)
   if (method === 'CASH_LBP' && !opts.rate) throw userError('till.err.noRate', 409)
   return [...(money ? [{ method, amount: -money, lbp: method === 'CASH_LBP' ? -poundsOut(money, opts.rate!, opts.step) : null }] : []), ...(card ? [{ method: 'GIFT_CARD' as const, amount: -card, lbp: null }] : []), ...(rest ? [{ method: 'ACCOUNT' as const, amount: -rest, lbp: null }] : []), ...(points ? [{ method: 'POINTS' as const, amount: -points, lbp: null }] : [])]
+}
+
+// Goods that come back in the sale that takes their place: `total` is what the new sale comes to. Their worth pays for it first, and what is left of
+// it goes back as any return does. A sale paid on an account, with a gift card or with points is taken back first, so each gets its own.
+export function swap(worth: number, total: number, method: Tender, moved: { method: string; amount: number }[], opts: { rate: number | null; step: number }) {
+  if ((['ACCOUNT', 'GIFT_CARD', 'POINTS'] as const).some(m => moved.filter(p => p.method === m).reduce((n, p) => n + p.amount, 0))) throw userError('exchange.err.paid', 409)
+  const used = Math.min(worth, total), rest = worth - used
+  return { used, rows: [{ method: 'EXCHANGE' as const, amount: -used, lbp: null }, ...(rest ? giveBack(rest, method, [...moved, { method: 'EXCHANGE', amount: -used }], opts) : [])] as Row[] }
 }
 
 // What the drawer was off by, in cents: dollars, and pounds at the day's rate.

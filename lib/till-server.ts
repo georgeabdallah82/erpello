@@ -12,6 +12,7 @@ import { earns, pointsOf } from '@/lib/points-server'
 import { clockIn, promote, type Cut } from '@/lib/promotions'
 import { promosNow } from '@/lib/promotions-server'
 import { creditSale, sellerOf } from '@/lib/salespeople-server'
+import { knownRule, readRule, readScale, weigh } from '@/lib/scale-labels'
 import { MAX_AMOUNT } from '@/lib/payables'
 import { hashPassword, verifyPassword } from '@/lib/password'
 import { ITS_PEOPLE, cleanPermissions, hasPermission, permissionsFor } from '@/lib/permissions'
@@ -24,7 +25,7 @@ import { nextShare } from '@/lib/packs'
 import { readSerials } from '@/lib/serials'
 import { backSerials, outWith, takeSerials, unnumbered } from '@/lib/serials-server'
 import { TIMES, lockShelves, moveStock, nextNumber, openLocation, readItem, readQuantity, shelves, sizeName, unitKey, type Tx, type Unit } from '@/lib/stock'
-import { CHANGE, MAX_SALE_LINES, MOVEMENTS, TENDERS, backWorth, giveBack, offBy, poundsIn, priceSale, settle, type Off, type Row, type Tender } from '@/lib/till'
+import { CHANGE, MAX_SALE_LINES, MOVEMENTS, TENDERS, backWorth, giveBack, offBy, poundsIn, priceSale, settle, swap, type Off, type Row, type Tender } from '@/lib/till'
 import { LATE_METHODS, lateNumber, type Check, type KeptItem } from '@/lib/till-offline'
 import { slipCompany, writeSlip, type Slip } from '@/lib/till-slip'
 import { userError } from '@/lib/user-error'
@@ -107,6 +108,13 @@ export async function saveRules(raw: Record<string, unknown>) {
   await db.companyProfile.update({ where: { id: 1 }, data })
   return data
 }
+// How the shop's scale writes its barcodes, or that it has none.
+export async function saveScale(raw: unknown) {
+  const rule = readRule(raw)
+  await db.companyProfile.update({ where: { id: 1 }, data: { scaleRule: rule ?? Prisma.DbNull } })
+  return rule
+}
+export const scaleRule = async () => (await hasFeature('scale') ? knownRule((await getCompanyProfile()).scaleRule) : null)
 const rulesOf = async (tx: Tx) => { const own = await tx.companyProfile.findUniqueOrThrow({ where: { id: 1 } }); return { ...own, tillPoints: own.tillPoints && await hasFeature('points') } }
 
 // ---- Shifts ----
@@ -187,11 +195,16 @@ export async function closeShift(actor: Actor, id: string, input: Record<string,
 // ---- Selling ----
 // Found by a word or a scanned barcode; with nothing typed, what sells most. Only what is on sale, with this customer's prices.
 // `category` is its place in the till's categories, for its colour. `tracked`: its count means something.
-export type TillItem = Found & Pick<LinePrices, 'tax' | 'packs' | 'prices'> & { photo: string | null; category: string | null; categories?: string[]; tracked: boolean }
+export type TillItem = Found & Pick<LinePrices, 'tax' | 'packs' | 'prices'> & { photo: string | null; category: string | null; categories?: string[]; tracked: boolean; weighed?: number }
 export const tillCategories = () => db.collection.findMany({ where: { isActive: true, tillHidden: false, products: { some: { product: { status: 'ACTIVE' } } } }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], take: 60, select: { id: true, name: true } })
 export async function tillItems(raw: unknown, customerId: string, locationId: string, category = ''): Promise<TillItem[]> {
-  const q = String(raw ?? '').trim()
-  return dress(q ? await findItems(q, locationId, true) : await onSale(locationId, category, 60), customerId)
+  const q = String(raw ?? '').trim(), found = q ? await findItems(q, locationId, true) : await onSale(locationId, category, 60)
+  // A whole code always means its own item. Only one that means nothing here is read as the scale's.
+  const label = q && !found[0]?.exact ? readScale(q, /^2\d{12}$/.test(q) ? await scaleRule() : null) : null
+  if (!label) return dress(found, customerId)
+  const items = new Map<string, Found>()
+  for (const code of label.codes) for (const f of await findItems(code, locationId, true)) if (f.exact && !f.serial) items.set(unitKey(f), f)
+  return weigh(await dress([...items.values()], customerId), label)
 }
 // What was put first on the till's screen (lib/till-screen-server.ts), then what sells most. `all`: also what has no tile.
 const onSale = (locationId: string, category: string, most: number, all = false) => db.$queryRaw<Found[]>`SELECT p."id" AS "productId", v."id" AS "variantId", p."name", v."name" AS size, COALESCE(v."sku", p."sku") AS sku, p."measure", COALESCE(i."quantity", 0)::int AS "onHand", COALESCE(i."quantity" - i."reserved", 0)::int AS free, false AS exact, NULL AS pack
@@ -245,17 +258,19 @@ function readLate(input: Record<string, unknown>): Late | null {
 // `total`, `rate`: what the page showed. A price lowered by hand (`lowered`) and a discount count together: more than the cashier may
 // give needs a manager; a discount code needs nobody. Goods leave the register's location.
 export async function createSale(actor: Actor, input: Record<string, unknown>) {
-  const clientRef = refOf(input.clientRef), asked = readSale(input.lines), wanted = readFees(input.fees), late = readLate(input), byHand = readOff(input.discount), change = CHANGE.find(c => c === input.change) ?? 'BOTH', yes = await approval(actor, input.approval), checks: Check[] = [], onDay = await companyToday(), clock = clockIn((await getCompanyProfile()).timeZone, late?.madeAt ?? new Date())
+  const clientRef = refOf(input.clientRef), asked = readSale(input.lines), wanted = readFees(input.fees), late = readLate(input), byHand = readOff(input.discount), trade = readTrade(input.exchange), change = CHANGE.find(c => c === input.change) ?? 'BOTH', yes = await approval(actor, input.approval), checks: Check[] = [], onDay = await companyToday(), clock = clockIn((await getCompanyProfile()).timeZone, late?.madeAt ?? new Date())
   if (byHand && input.coupon) throw userError('coupons.err.both')
+  if (trade && (late || !await hasFeature('exchange'))) throw userError('exchange.err.off', 409)
   const check = (what: Check['what'], vars: Check['vars'] = {}) => { checks.push({ what, vars }) }, usd = (n: number) => formatMoney(n, 'en')
   return db.$transaction(async tx => {
     // Its own shift is held even when it was closed meanwhile, so the same late sale sent twice at once is still one.
     const first = late ? await hold(tx, Prisma.sql`"id" = ${late.shiftId} AND "cashierId" = ${actor.id}`) : await myShift(tx, actor.id)
     if (!first) throw userError('till.err.noShift', 404)
     const same = await tx.order.findUnique({ where: { clientRef } })
-    if (same) { if (same.cashierId !== actor.id) throw userError('error.invalid'); return { sale: same, again: true, checks: [] } }
+    if (same) { if (same.cashierId !== actor.id) throw userError('error.invalid'); return { sale: same, again: true, checks: [], back: null } }
     const shift = first.status === 'OPEN' ? first : await myShift(tx, actor.id)
     if (shift !== first) check('shift', { number: first.number })
+    if (trade) await holdTrade(tx, trade.saleId, input.customerId)
     const rules = await rulesOf(tx), now = await currentRate(tx), rate = late ? input.rate as number | null ?? null : now, customer = input.customerId ? await holdCustomer(tx, input.customerId) : null
     if (customer && !customer.active) throw userError('invoices.err.off', 409, undefined, { name: customer.name })
     if (late && rate !== now) {
@@ -315,7 +330,9 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     const reasonId = given > 0 ? optional(input.reasonId, 64) : null, reason = reasonId ? await tx.discountReason.findUnique({ where: { id: reasonId } }) : null
     if (given > 0 && !late && !reason?.active && (await reasonsOn(tx)).length) throw userError('reasons.err.choose', 409, 'REASON')
     const paid = (input.paid ?? {}) as Record<string, unknown>
-    const { rows, left } = settle(sums.total, Object.fromEntries(TENDERS.map(m => [m, (paid[m] ?? 0) as number])), { rate, step: late?.step ?? rules.tillStep, change })
+    // What came back pays first. How much that is worth is looked at again when it is taken back, further down.
+    const traded = trade ? Math.min(trade.worth, sums.total) : 0
+    const { rows, left } = settle(sums.total - traded, Object.fromEntries(TENDERS.map(m => [m, (paid[m] ?? 0) as number])), { rate, step: late?.step ?? rules.tillStep, change })
     if (!late && rows.some(r => r.method === 'CASH_LBP') && rate !== input.rate) throw userError('till.err.rate', 409, 'CHANGED')
     if (left) throw userError('till.err.left', 409, undefined, { amount: usd(left) })
     const byCard = rows.find(r => r.method === 'GIFT_CARD')?.amount ?? 0, gift = byCard ? await giftCardFor(input.giftCard, onDay, tx) : null
@@ -337,6 +354,15 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     }
     if (!late) await holds(tx, shift, cashOut(rows))
     const { locationId } = await tx.posRegister.findUniqueOrThrow({ where: { id: first.registerId } }), id = crypto.randomUUID(), units = [...goods.values()]
+    let back: Awaited<ReturnType<typeof takeBack>>['back'] | null = null
+    if (trade) {
+      // Both sides' shelves at once, so two exchanges the other way round never wait for each other.
+      const from = await tx.$queryRaw<{ id: string }[]>`SELECT DISTINCT "inventoryId" AS id FROM "InventoryMovement" WHERE "referenceId" = ${saleRef(trade.saleId)}`, to = units.length ? [...(await shelves(tx, locationId, units)).values()] : []
+      await lockShelves(tx, [...new Set([...from.map(f => f.id), ...to])])
+      back = (await takeBack(tx, actor, shift, trade.saleId, `${clientRef}-back`, trade.asked, yes, { orderId: id, total: sums.total })).back
+      if (byPoints && await pointsOf(tx, customer!.id) < byPoints) throw userError('points.err.few', 409, 'CHANGED', { left: await pointsOf(tx, customer!.id) })
+      rows.push({ method: 'EXCHANGE', amount: traded, lbp: null })
+    }
     if (units.length) {
       if (!late) await openLocation(tx, locationId)
       const shelf = await shelves(tx, locationId, units), there = late ? await lockShelves(tx, [...shelf.values()]) : null
@@ -356,7 +382,7 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     const orderNumber = await nextNumber(tx, 'tillSale', 'S'), most = [...rows].sort((a, b) => b.amount - a.amount)[0].method
     const sale = await tx.order.create({ data: { id, orderNumber, channel: 'pos', userId: customer?.id ?? null, cashierId: actor.id, posShiftId: shift.id, locationId, clientRef, approvedById, currency: rules.currency, lbpRate: rate, vatBps, vatIncluded, subtotal: sums.subtotal, discountTotal: sums.discount, taxTotal: sums.vat, grandTotal: sums.total, notes: optional(input.note, 300),
       couponId: coupon?.id ?? null, couponCode: coupon?.code ?? null, discountReasonId: reason?.id ?? null, givenByHand: given, createdAt: at, ...(late ? { sentAt: today, ...(checks.length ? { toCheck: checks } : {}) } : {}),
-      status: 'DELIVERED', fulfillmentStatus: 'FULFILLED', paymentStatus: 'PAID', paymentMethod: most === 'CASH_LBP' ? 'CASH' : most === 'ACCOUNT' || most === 'GIFT_CARD' || most === 'POINTS' ? 'WALLET' : most,
+      status: 'DELIVERED', fulfillmentStatus: 'FULFILLED', paymentStatus: 'PAID', paymentMethod: most === 'CASH_LBP' ? 'CASH' : most === 'ACCOUNT' || most === 'GIFT_CARD' || most === 'POINTS' || most === 'EXCHANGE' ? 'WALLET' : most,
       items: { create: [...items.map(({ pack, ...i }, n) => ({ ...i, position: n, serials: asked[n].serials, packName: pack?.name ?? null, packSize: pack?.size ?? null, discount: sums.lines[n].discount, totalPrice: sums.lines[n].total, vatAmount: sums.lines[n].vatAmount, promotionId: cuts[n]?.id ?? null, promoName: cuts[n]?.name ?? null, promoOff: cuts[n]?.cut ?? 0 })),
         ...fees.map((f, n) => ({ position: items.length + n, feeId: f.row.id, name: f.row.name, sku: '', quantity: 1, unitPrice: sums.fees[n].total, totalPrice: sums.fees[n].total, vatBps: f.vatBps, vatAmount: sums.fees[n].vatAmount, taxName: f.taxName }))] } } })
     await pay(tx, shift.id, { orderId: id }, rows, gift?.id ?? null, customer?.id ?? null)
@@ -364,8 +390,30 @@ export async function createSale(actor: Actor, input: Record<string, unknown>) {
     const points = customer && rules.tillPoints ? earns(sums.total - byPoints, rules.pointsPerDollar) : 0
     if (points) await tx.pointEntry.create({ data: { customerId: customer!.id, type: 'EARNED', points, orderId: id, actorId: actor.id } })
     if (later) await tx.customerAccountEntry.create({ data: { type: 'CHARGE', userId: customer!.id, orderId: id, shiftId: shift.id, amount: later, currency: rules.currency, onDay: readDay(onDay)!, reference: orderNumber, actorId: actor.id, approvedById, clientRef: `sale:${id}` } })
-    return { again: false, sale, checks }
+    return { again: false, sale, checks, back }
   }, TIMES)
+}
+// An exchange: what comes back of an earlier sale, in the new one. `total` in it is what the page showed those goods are worth.
+function readTrade(raw: unknown) {
+  if (!raw) return null
+  const x = raw as Record<string, unknown>
+  return { saleId: text(x.saleId, 64), worth: whole(x.total, 1, MAX_AMOUNT), asked: readBack(x) }
+}
+// Held in the order every save at the till uses: the earlier sale, then both customers.
+async function holdTrade(tx: Tx, saleId: string, customerId: unknown) {
+  const [was] = await tx.$queryRaw<{ who: string | null }[]>`SELECT "userId" AS who FROM "Order" WHERE "id" = ${saleId} AND "channel" = 'pos' FOR UPDATE`
+  if (!was) throw userError('till.err.noSale', 404)
+  for (const id of [...new Set([was.who, customerId])].filter((v): v is string => typeof v === 'string' && !!v).sort()) await holdCustomer(tx, id)
+}
+// What can come back of a sale, found by the number on its receipt.
+export async function tradeOf(raw: unknown) {
+  const q = text(raw, 40), late = /^OFF-[0-9A-Z]{6}$/i.test(q) ? q.slice(4).toLowerCase() : '', n = /^(S-)?\d{1,9}$/i.test(q) ? `S-${q.replace(/\D/g, '').padStart(5, '0')}` : ''
+  const [sale] = late || n ? await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Order" WHERE "channel" = 'pos' AND ("orderNumber" = ${n} OR (${late} <> '' AND "sentAt" IS NOT NULL AND right("clientRef", 6) = ${late})) LIMIT 1` : [], x = sale ? await returnable(sale.id) : null
+  if (!x) throw userError('till.err.noSale', 404)
+  swap(1, 1, 'CASH', x.moved, { rate: null, step: 1 })
+  const lines = x.lines.filter(l => l.left > 0), out = await outWith(saleRef(x.sale.id))
+  if (!lines.length || x.left <= 0) throw userError('credits.err.nothing', 409)
+  return { saleId: x.sale.id, number: x.sale.orderNumber, vatIncluded: x.sale.vatIncluded, lines: lines.map(l => ({ id: l.id, name: l.name, quantity: l.quantity, totalPrice: l.totalPrice, vatAmount: l.vatAmount, measure: l.measure, left: l.left, goods: !!l.productId, out: l.productId ? out.get(unitKey({ productId: l.productId, variantId: l.variantId })) ?? [] : [] })) }
 }
 // A sale kept on a till that Erpello could not record is taken off that till only with a manager's yes. The activity log keeps what it was.
 export async function dropLate(actor: Actor, input: Record<string, unknown>) {
@@ -379,58 +427,68 @@ export const sellGiftCard = (actor: Actor, input: Record<string, unknown>) => se
 // Chosen quantities of a sale come back, worth what was paid for them. `goods`: back on the shelf they left; otherwise damaged, and
 // a loss. Worth as much as the company's limit or more, it needs a manager.
 export async function createReturn(actor: Actor, saleId: string, input: Record<string, unknown>) {
-  const clientRef = refOf(input.clientRef), reason = text(input.reason, 300), method = TENDERS.find(m => m === input.method), yes = await approval(actor, input.approval)
+  const clientRef = refOf(input.clientRef), asked = readBack(input), yes = await approval(actor, input.approval)
+  return db.$transaction(async tx => {
+    const shift = await myShift(tx, actor.id), same = await tx.returnRequest.findUnique({ where: { clientRef } })
+    if (same) { if (same.cashierId !== actor.id) throw userError('error.invalid'); return { back: same, again: true } }
+    return { again: false, ...await takeBack(tx, actor, shift, saleId, clientRef, asked, yes) }
+  }, TIMES)
+}
+type Back = ReturnType<typeof readBack>
+function readBack(input: Record<string, unknown>) {
+  const reason = text(input.reason, 300), method = TENDERS.find(m => m === input.method)
   if (reason.length < 3) throw userError('receive.err.reason')
   if (!method) throw userError('bills.err.method')
   const wanted = (Array.isArray(input.lines) ? input.lines.slice(0, MAX_SALE_LINES) as Record<string, unknown>[] : []).map(l => ({ id: String(l?.id ?? ''), quantity: readQuantity(l?.quantity, 0, 'KG'), goods: l?.goods === true, serials: readSerials(l?.serials) })).filter(l => l.quantity)
   if (!wanted.length || new Set(wanted.map(l => l.id)).size !== wanted.length) throw userError('credits.err.nothing')
-  return db.$transaction(async tx => {
-    const shift = await myShift(tx, actor.id), same = await tx.returnRequest.findUnique({ where: { clientRef } })
-    if (same) { if (same.cashierId !== actor.id) throw userError('error.invalid'); return { back: same, again: true } }
-    await tx.$queryRaw`SELECT 1 AS ok FROM "Order" WHERE "id" = ${saleId} FOR UPDATE`
-    const found = await returnable(saleId, tx)
-    if (!found) throw userError('till.err.noSale', 404)
-    const { sale } = found, rules = await rulesOf(tx), rate = await currentRate(tx), customer = sale.userId ? await holdCustomer(tx, sale.userId) : null
-    const items = wanted.map(w => {
-      const l = found.lines.find(x => x.id === w.id)
-      if (!l) throw userError('error.invalid')
-      if (w.quantity > l.left) throw userError('bills.err.left', 409, undefined, { name: l.name, left: inUnits(l.left, l.measure) })
-      // A fee is given back, but there is nothing to put on a shelf.
-      return { ...w, goods: w.goods && l.productId !== null, line: { ...l, productId: l.productId ?? '' }, ...backWorth(l, l.quantity - l.left, w.quantity) }
-    }), sums = addLines(items, sale.vatIncluded), value = sums.total
-    if (!value) throw userError('credits.err.free')
-    if (value !== input.total) throw userError('invoices.err.changed', 409, 'CHANGED')
-    const approvedById = value >= rules.tillReturn ? need(yes, 'till.err.return', { amount: formatMoney(value, 'en') }) : null
-    if (method === 'CASH_LBP' && rate !== input.rate) throw userError('till.err.rate', 409, 'CHANGED')
-    const rows = giveBack(value, method, found.moved, { rate, step: rules.tillStep }), onAccount = -(rows.find(r => r.method === 'ACCOUNT')?.amount ?? 0), giftCardId = rows.some(r => r.method === 'GIFT_CARD') ? sale.tillPayments.find(p => p.giftCardId)!.giftCardId : null
-    if (onAccount && !customer) throw userError('till.err.who')
-    if (giftCardId) { await tx.$queryRaw`SELECT 1 AS ok FROM "GiftCard" WHERE "id" = ${giftCardId} FOR UPDATE`; if ((await tx.giftCard.findUniqueOrThrow({ where: { id: giftCardId } })).closedAt) throw userError('gifts.err.closed', 409) }
-    await holds(tx, shift, cashOut(rows))
-    const id = crypto.randomUUID(), number = await nextNumber(tx, 'tillReturn', 'R'), good = new Map<string, number>()
-    for (const i of items) if (i.goods) { const k = unitKey(i.line); good.set(k, (good.get(k) ?? 0) + i.quantity) }
-    // Only what this sale took out can come back, to the shelf it left.
-    const took = good.size ? await tx.$queryRaw<(Unit & { inventoryId: string })[]>`SELECT DISTINCT i."productId", i."variantId", i."id" AS "inventoryId" FROM "InventoryMovement" m JOIN "InventoryItem" i ON i."id" = m."inventoryId" WHERE m."referenceId" = ${saleRef(saleId)}` : []
-    const put = took.flatMap(m => (good.has(unitKey(m)) ? [{ inventoryId: m.inventoryId, delta: good.get(unitKey(m))! }] : []))
-    if (put.length) await moveStock(tx, { type: 'RETURN', reason, referenceId: returnRef(id), actorId: actor.id, costed: true }, put)
-    const onto = new Map(took.map(m => [unitKey(m), m.inventoryId]))
-    await backSerials(tx, saleRef(saleId), { ref: returnRef(id), kind: 'BACK', actorId: actor.id, note: reason }, items.filter(i => i.line.productId).map(i => ({ productId: i.line.productId, variantId: i.line.variantId, quantity: i.quantity, codes: i.serials, name: i.line.name, onto: i.goods ? onto.get(unitKey(i.line)) ?? null : null })))
-    const back = await tx.returnRequest.create({ data: { id, number, orderId: saleId, customerId: sale.userId, status: 'REFUNDED', reason, refundAmount: value, vatAmount: sums.vat, restock: put.length > 0, locationId: put.length ? sale.locationId : null, receivedAt: new Date(), refundedAt: new Date(), posShiftId: shift.id, cashierId: actor.id, approvedById, clientRef,
-      items: { create: items.map(i => ({ orderItemId: i.id, productId: i.line.productId || null, variantId: i.line.variantId, quantity: i.quantity, condition: !i.line.productId ? null : i.goods ? 'SELLABLE' : 'DAMAGED', total: i.total, vatAmount: i.vatAmount })) } } })
-    await pay(tx, shift.id, { returnId: id }, rows, giftCardId, sale.userId)
-    // What it had earned goes with it, as far as the customer still has it.
-    const earned = await tx.pointEntry.findUnique({ where: { orderId: saleId } }), taken = earned ? Math.min(nextShare(earned.points, sale.grandTotal - found.left, value, sale.grandTotal), await pointsOf(tx, earned.customerId)) : 0
-    if (taken > 0) await tx.pointEntry.create({ data: { customerId: earned!.customerId, type: 'BACK', points: -taken, returnId: id, actorId: actor.id } })
-    if (onAccount) await tx.customerAccountEntry.create({ data: { type: 'REFUND', userId: customer!.id, orderId: saleId, returnId: id, shiftId: shift.id, amount: -onAccount, currency: sale.currency, onDay: readDay(await companyToday())!, reference: number, note: reason, actorId: actor.id, approvedById, clientRef: `return:${id}` } })
-    await tx.heldReturn.updateMany({ where: { orderId: saleId, status: 'HELD' }, data: { status: 'DONE', endedAt: new Date(), endedById: actor.id, returnId: id } })
-    await tx.order.update({ where: { id: saleId }, data: { paymentStatus: value === found.left ? 'REFUNDED' : 'PARTIALLY_REFUNDED' } })
-    return { again: false, back }
-  }, TIMES)
+  return { reason, method, wanted, total: input.total, rate: input.rate }
+}
+// `into`: the new sale it pays for, in an exchange, and what that comes to.
+async function takeBack(tx: Tx, actor: Actor, shift: Shift, saleId: string, clientRef: string, input: Back, yes: Yes, into?: { orderId: string; total: number }) {
+  const { reason, method, wanted } = input
+  await tx.$queryRaw`SELECT 1 AS ok FROM "Order" WHERE "id" = ${saleId} FOR UPDATE`
+  const found = await returnable(saleId, tx)
+  if (!found) throw userError('till.err.noSale', 404)
+  const { sale } = found, rules = await rulesOf(tx), rate = await currentRate(tx), customer = sale.userId ? await holdCustomer(tx, sale.userId) : null
+  const items = wanted.map(w => {
+    const l = found.lines.find(x => x.id === w.id)
+    if (!l) throw userError('error.invalid')
+    if (w.quantity > l.left) throw userError('bills.err.left', 409, undefined, { name: l.name, left: inUnits(l.left, l.measure) })
+    // A fee is given back, but there is nothing to put on a shelf.
+    return { ...w, goods: w.goods && l.productId !== null, line: { ...l, productId: l.productId ?? '' }, ...backWorth(l, l.quantity - l.left, w.quantity) }
+  }), sums = addLines(items, sale.vatIncluded), value = sums.total
+  if (!value) throw userError('credits.err.free')
+  if (value !== input.total) throw userError('invoices.err.changed', 409, 'CHANGED')
+  const approvedById = value >= rules.tillReturn ? need(yes, 'till.err.return', { amount: formatMoney(value, 'en') }) : null
+  if (method === 'CASH_LBP' && rate !== input.rate) throw userError('till.err.rate', 409, 'CHANGED')
+  const how = { rate, step: rules.tillStep }, traded = into ? swap(value, into.total, method, found.moved, how) : null, rows = traded?.rows ?? giveBack(value, method, found.moved, how), onAccount = -(rows.find(r => r.method === 'ACCOUNT')?.amount ?? 0), giftCardId = rows.some(r => r.method === 'GIFT_CARD') ? sale.tillPayments.find(p => p.giftCardId)!.giftCardId : null
+  if (onAccount && !customer) throw userError('till.err.who')
+  if (giftCardId) { await tx.$queryRaw`SELECT 1 AS ok FROM "GiftCard" WHERE "id" = ${giftCardId} FOR UPDATE`; if ((await tx.giftCard.findUniqueOrThrow({ where: { id: giftCardId } })).closedAt) throw userError('gifts.err.closed', 409) }
+  await holds(tx, shift, cashOut(rows))
+  const id = crypto.randomUUID(), number = await nextNumber(tx, 'tillReturn', 'R'), good = new Map<string, number>()
+  for (const i of items) if (i.goods) { const k = unitKey(i.line); good.set(k, (good.get(k) ?? 0) + i.quantity) }
+  // Only what this sale took out can come back, to the shelf it left.
+  const took = good.size ? await tx.$queryRaw<(Unit & { inventoryId: string })[]>`SELECT DISTINCT i."productId", i."variantId", i."id" AS "inventoryId" FROM "InventoryMovement" m JOIN "InventoryItem" i ON i."id" = m."inventoryId" WHERE m."referenceId" = ${saleRef(saleId)}` : []
+  const put = took.flatMap(m => (good.has(unitKey(m)) ? [{ inventoryId: m.inventoryId, delta: good.get(unitKey(m))! }] : []))
+  if (put.length) await moveStock(tx, { type: 'RETURN', reason, referenceId: returnRef(id), actorId: actor.id, costed: true }, put)
+  const onto = new Map(took.map(m => [unitKey(m), m.inventoryId]))
+  await backSerials(tx, saleRef(saleId), { ref: returnRef(id), kind: 'BACK', actorId: actor.id, note: reason }, items.filter(i => i.line.productId).map(i => ({ productId: i.line.productId, variantId: i.line.variantId, quantity: i.quantity, codes: i.serials, name: i.line.name, onto: i.goods ? onto.get(unitKey(i.line)) ?? null : null })))
+  const back = await tx.returnRequest.create({ data: { id, number, orderId: saleId, customerId: sale.userId, status: 'REFUNDED', reason, refundAmount: value, vatAmount: sums.vat, restock: put.length > 0, locationId: put.length ? sale.locationId : null, receivedAt: new Date(), refundedAt: new Date(), posShiftId: shift.id, cashierId: actor.id, approvedById, clientRef, exchangeOrderId: into?.orderId ?? null,
+    items: { create: items.map(i => ({ orderItemId: i.id, productId: i.line.productId || null, variantId: i.line.variantId, quantity: i.quantity, condition: !i.line.productId ? null : i.goods ? 'SELLABLE' : 'DAMAGED', total: i.total, vatAmount: i.vatAmount })) } } })
+  await pay(tx, shift.id, { returnId: id }, rows, giftCardId, sale.userId)
+  // What it had earned goes with it, as far as the customer still has it.
+  const earned = await tx.pointEntry.findUnique({ where: { orderId: saleId } }), taken = earned ? Math.min(nextShare(earned.points, sale.grandTotal - found.left, value, sale.grandTotal), await pointsOf(tx, earned.customerId)) : 0
+  if (taken > 0) await tx.pointEntry.create({ data: { customerId: earned!.customerId, type: 'BACK', points: -taken, returnId: id, actorId: actor.id } })
+  if (onAccount) await tx.customerAccountEntry.create({ data: { type: 'REFUND', userId: customer!.id, orderId: saleId, returnId: id, shiftId: shift.id, amount: -onAccount, currency: sale.currency, onDay: readDay(await companyToday())!, reference: number, note: reason, actorId: actor.id, approvedById, clientRef: `return:${id}` } })
+  await tx.heldReturn.updateMany({ where: { orderId: saleId, status: 'HELD' }, data: { status: 'DONE', endedAt: new Date(), endedById: actor.id, returnId: id } })
+  await tx.order.update({ where: { id: saleId }, data: { paymentStatus: value === found.left ? 'REFUNDED' : 'PARTIALLY_REFUNDED' } })
+  return { back }
 }
 // A sale with what of it can still come back. `moved`: how it was paid, less what was given back already.
 export async function returnable(id: string, tx: Tx | typeof db = db) {
-  const sale = await tx.order.findFirst({ where: { id, channel: 'pos' }, include: { items: { orderBy: [{ position: 'asc' }, { id: 'asc' }] }, tillPayments: { orderBy: [{ createdAt: 'asc' }, { amount: 'desc' }] }, points: { select: { points: true } }, discountReason: { select: { name: true } }, heldReturns: { where: { status: 'HELD' } }, credit: { select: { salesperson: { select: { id: true, name: true } } } } } })
+  const sale = await tx.order.findFirst({ where: { id, channel: 'pos' }, include: { items: { orderBy: [{ position: 'asc' }, { id: 'asc' }] }, tillPayments: { orderBy: [{ createdAt: 'asc' }, { amount: 'desc' }] }, points: { select: { points: true } }, exchangeOf: { select: { number: true, orderId: true, order: { select: { orderNumber: true } } } }, discountReason: { select: { name: true } }, heldReturns: { where: { status: 'HELD' } }, credit: { select: { salesperson: { select: { id: true, name: true } } } } } })
   if (!sale) return null
-  const returns = await tx.returnRequest.findMany({ where: { orderId: id }, orderBy: { createdAt: 'asc' }, include: { items: true, tillPayments: true } }), gone = new Map<string, number>()
+  const returns = await tx.returnRequest.findMany({ where: { orderId: id }, orderBy: { createdAt: 'asc' }, include: { items: true, tillPayments: true, exchange: { select: { id: true, orderNumber: true } } } }), gone = new Map<string, number>()
   for (const r of returns) for (const i of r.items) gone.set(i.orderItemId, (gone.get(i.orderItemId) ?? 0) + i.quantity)
   return { sale, returns, lines: sale.items.map(l => ({ ...l, left: l.quantity - (gone.get(l.id) ?? 0) })), left: sale.grandTotal - returns.reduce((n, r) => n + r.refundAmount, 0), moved: [...sale.tillPayments, ...returns.flatMap(r => r.tillPayments)].map(p => ({ method: p.method, amount: p.amount })) }
 }
@@ -498,6 +556,6 @@ export async function receiptOf(id: string, screen: Say, returnId?: string): Pro
   if (!found || (returnId && !back)) return null
   const { sale, customer, shift, who } = found, say = customer ? sayTo(customer) : screen, { t } = say, late = !back && sale.sentAt && sale.clientRef ? lateNumber(sale.clientRef) : ''
   return writeSlip(say, slipCompany(await getCompanyProfile()), { back: !!back, number: back?.number ?? sale.orderNumber, at: back?.createdAt ?? sale.createdAt, discount: sale.discountTotal, code: sale.couponCode, total: back ? back.refundAmount : sale.grandTotal, vat: back ? back.vatAmount : sale.taxTotal, included: sale.vatIncluded, rate: sale.lbpRate, paid: back ? back.tillPayments : sale.tillPayments,
-    facts: [[t('till.cashier'), who.get((back ?? sale).cashierId ?? '') ?? ''], back ? [t('till.sale'), sale.orderNumber] : [t('till.register'), shift.register.name], ...(late ? [[t('till.late.number'), late] as [string, string]] : []), ...(customer ? [[t('invoices.customer'), customer.name] as [string, string]] : [])], points: back ? 0 : sale.points?.points ?? 0,
+    facts: [[t('till.cashier'), who.get((back ?? sale).cashierId ?? '') ?? ''], back ? [t('till.sale'), sale.orderNumber] : [t('till.register'), shift.register.name], ...(!back && sale.exchangeOf ? [[t('till.exchange'), sale.exchangeOf.order.orderNumber] as [string, string]] : []), ...(late ? [[t('till.late.number'), late] as [string, string]] : []), ...(customer ? [[t('invoices.customer'), customer.name] as [string, string]] : [])], points: back ? 0 : sale.points?.points ?? 0,
     lines: back ? back.items.map(i => ({ ...sale.items.find(l => l.id === i.orderItemId)!, serials: [], quantity: i.quantity, totalPrice: i.total, vatAmount: i.vatAmount, discount: 0 })) : sale.items })
 }

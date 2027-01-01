@@ -19,6 +19,7 @@ const LIST = {
   batches: { module: 'stock', paths: ['/admin/batches', '/api/admin/batches'] },
   serials: { module: 'stock', paths: ['/admin/serials', '/api/admin/serials'] },
   labels: { module: 'stock', paths: ['/admin/labels', '/api/admin/labels'] },
+  shelfLabels: { module: 'stock', needs: 'labels' },
   stockValue: { module: 'stock', permissions: ['stockValue.view'] },
   reorder: { module: 'buying', paths: ['/admin/reorder'] },
   supplierDebits: { module: 'buying', paths: ['/admin/supplier-debit-notes'] },
@@ -37,6 +38,10 @@ const LIST = {
   coupons: { module: 'till', permissions: ['coupons.view', 'coupons.manage'] },
   giftCards: { module: 'till', permissions: ['giftCards.view', 'giftCards.manage'], paths: ['/api/admin/till/gift-cards'] },
   discountReasons: { module: 'till', paths: ['/admin/settings/discount-reasons', '/api/admin/lists/discount-reasons'] },
+  scale: { module: 'till', paths: ['/api/admin/till/scale'] },
+  quickAdd: { module: 'till' },
+  exchange: { module: 'till', paths: ['/api/admin/till/exchange'] },
+  giftReceipts: { module: 'till' },
   tillScreen: { module: 'till', paths: ['/admin/till/screen', '/api/admin/till/screen'] },
 } as const satisfies Record<string, Feature>
 export type FeatureId = keyof typeof LIST
@@ -79,11 +84,11 @@ const without = (...off: FeatureId[]) => off, ALL = [...MODULE_IDS]
 const SHOP: ModuleId[] = ['stock', 'buying', 'selling', 'till'], COUNTER = without('orders', 'quotes', 'drivers', 'deliveryTypes', 'debitNotes', 'onlinePayment', 'salespeople')
 export const BUSINESSES = {
   everything: { modules: ALL, off: [] },
-  supermarket: { modules: SHOP, off: [...COUNTER, ...without('sizes', 'customFields', 'serials', 'priceLists')] },
-  thrift: { modules: SHOP, off: [...COUNTER, ...without('invoices', 'batches', 'serials', 'priceLists', 'reorder', 'supplierDebits', 'transfers', 'fees', 'bulkPrices')] },
-  gifts: { modules: SHOP, off: [...COUNTER, ...without('batches', 'serials', 'priceLists', 'supplierDebits')] },
-  clothing: { modules: SHOP, off: without('batches', 'serials', 'quotes', 'drivers', 'deliveryTypes', 'debitNotes', 'onlinePayment', 'priceLists') },
-  electronics: { modules: SHOP, off: without('batches', 'drivers', 'deliveryTypes') },
+  supermarket: { modules: SHOP, off: [...COUNTER, ...without('sizes', 'customFields', 'serials', 'priceLists', 'giftReceipts')] },
+  thrift: { modules: SHOP, off: [...COUNTER, ...without('invoices', 'batches', 'serials', 'priceLists', 'reorder', 'supplierDebits', 'transfers', 'fees', 'bulkPrices', 'scale', 'shelfLabels')] },
+  gifts: { modules: SHOP, off: [...COUNTER, ...without('batches', 'serials', 'priceLists', 'supplierDebits', 'scale')] },
+  clothing: { modules: SHOP, off: without('batches', 'serials', 'quotes', 'drivers', 'deliveryTypes', 'debitNotes', 'onlinePayment', 'priceLists', 'scale', 'shelfLabels') },
+  electronics: { modules: SHOP, off: without('batches', 'drivers', 'deliveryTypes', 'scale') },
   wholesale: { modules: ['stock', 'buying', 'selling'], off: without('sizes', 'fees') },
 } satisfies Record<string, { modules: ModuleId[]; off: FeatureId[] }>
 export type BusinessId = keyof typeof BUSINESSES

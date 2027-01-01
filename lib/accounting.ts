@@ -99,8 +99,9 @@ export function customerEntryPosting(e: { id: string; type: string; number: stri
 }
 
 // ---- The till ----
-// Money through a drawer. A card's is on its way to the bank; what goes on an account is owed.
-const TILL_MONEY = { CASH: 'cash', CASH_LBP: 'cash', CARD: 'card', BANK_TRANSFER: 'bank', ACCOUNT: 'receivable', GIFT_CARD: 'credit', POINTS: 'points' } as const
+// Money through a drawer. A card's is on its way to the bank; what goes on an account is owed. In an exchange the return and the new sale
+// each have a side of it, which come to nothing together.
+const TILL_MONEY = { CASH: 'cash', CASH_LBP: 'cash', CARD: 'card', BANK_TRANSFER: 'bank', ACCOUNT: 'receivable', GIFT_CARD: 'credit', POINTS: 'points', EXCHANGE: 'credit' } as const
 type TillMoney = { method: string; amount: number }[]
 const tillLines = (money: TillMoney) => money.flatMap(m => signed(TILL_MONEY[m.method as keyof typeof TILL_MONEY], m.amount))
 // A sale: paid, earned without its VAT, and the goods out at what they cost.

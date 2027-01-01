@@ -25,6 +25,7 @@ import { LINK_PAGES, linkChecks } from './links'
 import { ORDER_PAGES, orderChecks } from './orders'
 import { TILL_PAGES, tillChecks } from './till'
 import { CODE_PAGES, tillCodeChecks } from './till-codes'
+import { counterChecks } from './counter'
 import { MORE_PAGES, tillMoreChecks } from './till-more'
 import { SERIAL_PAGES, serialChecks } from './serials'
 import { LIST_PAGES, listChecks } from './lists'
@@ -168,6 +169,7 @@ async function main() {
     const linked = await linkChecks({ BASE, page, browser, bank, password: PASSWORD, customer: customers.customer, driver: orders.driver, check, shot, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }) }, sql: query => admin(query, urlOf(names[1])) })
     const till = await tillChecks({ BASE, page, password: PASSWORD, customer: customers.customer, check, shot, sql: query => admin(query, urlOf(names[1])) }); Object.assign(ONE, till.pages)
     Object.assign(ONE, await tillCodeChecks({ BASE, page, browser, check, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }) }, sql: query => admin(query, urlOf(names[1])) }))
+    await counterChecks({ BASE, page, browser, check, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }) }, sql: query => admin(query, urlOf(names[1])) })
     Object.assign(ONE, await tillMoreChecks({ BASE, page, browser, check, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }) }, sql: query => admin(query, urlOf(names[1])) }))
     Object.assign(ONE, await serialChecks({ BASE, page, browser, check, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }) }, sql: query => admin(query, urlOf(names[1])) }))
     Object.assign(ONE, await listChecks({ BASE, page, browser, customer: customers.customer, product: products.path, check, shotOf: async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` }) }, sql: query => admin(query, urlOf(names[1])) }))
