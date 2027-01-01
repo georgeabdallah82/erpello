@@ -630,7 +630,7 @@ td .ltr { white-space: nowrap; }
 .parts-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; padding-block: 8px 4px; }
 
 /* A price label for the shelf: the price is read from a step away. */
-.label-shelf { justify-content: space-between; text-align: center; } .label-shelf .label-name { font-size: 9pt; font-weight: 600; white-space: normal; max-block-size: 2.5em; }
-.label-shelf strong { font-size: 24pt; line-height: 1; white-space: nowrap; } .label-shelf strong small { font-size: 9pt; font-weight: 500; } .label-shelf svg { flex: none; block-size: 5mm; }
+.label-shelf { grid-template-rows: auto minmax(0, 1fr) 5mm; align-items: center; text-align: center; } .label-shelf .label-name { font-size: 9pt; font-weight: 600; white-space: normal; max-block-size: 2.5em; }
+.label-shelf strong { font-size: 24pt; line-height: 1; white-space: nowrap; } .label-shelf strong small { font-size: 9pt; font-weight: 500; } .label-shelf svg { block-size: 5mm; }
 .label-shelf.label-small strong { font-size: 18pt; } .label-shelf.label-small .label-name { font-size: 7.5pt; }
 .totals .trade button { border: 0; background: none; color: inherit; cursor: pointer; padding: 6px; vertical-align: middle; }

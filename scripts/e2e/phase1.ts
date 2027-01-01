@@ -267,7 +267,7 @@ async function main() {
       for (const query of ['', `?category=${products.category}`]) assert.equal((await readTable(new Uint8Array(await (await fetch(`${BASE}/api/admin/products/export${query}`, { headers: { cookie } })).arrayBuffer())).catch(e => e.key)), 'import.err.empty')
       const tried = await (await fetch(`${BASE}/api/admin/products/import?mode=update`, { method: 'POST', headers: { cookie, origin: BASE }, body: 'SKU,Price\nOIL,1' })).json(); assert.equal(tried.entries[0].action, 'skip')
       for (const action of ['DELETE', 'ARCHIVED']) assert.equal((await omar.ok('/api/admin/products/bulk', 'POST', { ids: [products.id], action })).data.count, 0)
-      assert.deepEqual((await admin('SELECT name, status FROM "Product" ORDER BY name', urlOf(names[1]))), [{ name: 'Field Phone', status: 'ACTIVE' }, { name: 'Halloumi, loose', status: 'ACTIVE' }, { name: 'Koura olive oil', status: 'ACTIVE' }])
+      assert.deepEqual((await admin('SELECT name, status FROM "Product" ORDER BY name', urlOf(names[1]))), [{ name: 'Blue mug', status: 'ACTIVE' }, { name: 'Field Phone', status: 'ACTIVE' }, { name: 'Halloumi, loose', status: 'ACTIVE' }, { name: 'Koura olive oil', status: 'ACTIVE' }, { name: 'Rose soap', status: 'ACTIVE' }])
       const spoofed = await omar.send('/admin', 'GET', undefined, { 'x-company-id': idA, 'x-forwarded-host': 'cedar.example' })
       assert.match(spoofed.text, /Jasmine Foods/); assert.ok(!spoofed.text.includes(A.name))
       // Changing his own company leaves A's as it was.
