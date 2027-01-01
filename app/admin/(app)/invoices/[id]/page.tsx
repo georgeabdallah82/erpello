@@ -27,6 +27,7 @@ import { CreditButton, ReceiveButton } from '../actions'
 import { Lines, Totals } from '../parts'
 import { RecordPage } from '@/components/record'
 import { stepsOf } from '@/lib/steps'
+import { sees } from '@/lib/auth'
 
 export async function generateMetadata() { return { title: (await getI18n()).t('invoices.invoice') } }
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
@@ -43,7 +44,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const seesOrders = hasPermission(user, 'orders.view'), about = [{ entity: 'CustomerInvoice', id: invoice.id }, ...invoice.creditNotes.map(c => ({ entity: 'CreditNote', id: c.id, href: `/admin/credit-notes/${c.id}` })), ...x.payments.map(p => ({ entity: 'CustomerAccountEntry', id: p.id, href: `/admin/receipts/${p.id}` }))]
   const actions = <>{canEdit && <>{left > 0 && <ReceiveButton customer={{ id: customer.id, name: customer.name }} owed={x.balance.owed} invoice={{ id: invoice.id, number: invoice.number, left }} today={today} rate={rate} />}
         {x.left.total > 0 && <CreditButton invoice={{ id: invoice.id, left: x.left.total, vatIncluded: invoice.vatIncluded, spare: x.balance.ahead - x.balance.owed }} place={x.location} lines={x.lines.map(l => ({ id: l.id, description: l.description, quantity: l.quantity, total: l.total, vatAmount: l.vatAmount, left: l.left, measure: l.measure, stock: !!l.productId, out: l.productId ? x.out.get(unitKey({ productId: l.productId, variantId: l.variantId })) ?? [] : [] }))} />}
-{!debit && <Link className="btn" href={`/admin/invoices/new?kind=debit&invoice=${invoice.id}`}>{t('debits.note')}</Link>}</>}
+{!debit && sees(user, 'debitNotes') && <Link className="btn" href={`/admin/invoices/new?kind=debit&invoice=${invoice.id}`}>{t('debits.note')}</Link>}</>}
       {!invoice.voidedAt && <PrintSheet><InvoicePaper company={company} x={x} /></PrintSheet>}
         {link && <LinkButton link={link} message={theirs.t('share.msg.invoice', { name: customer.name, number: invoice.number, amount: formatMoney(left || invoice.total, theirs.locale), company: company.name })} whatsapp={customer.phoneKey ?? ''} />}
         {canEdit && <>{!invoice.creditNotes.length && <VoidButton url={`/api/admin/invoices/${invoice.id}`} name={invoice.number} body={t(delivery ? 'invoices.void.delivery' : x.location ? 'invoices.void.stock' : 'invoices.void.body')} />}</>}</>

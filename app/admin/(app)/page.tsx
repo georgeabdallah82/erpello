@@ -9,11 +9,12 @@ import { formatDateTime, hasMessage, type MessageKey } from '@/lib/i18n'
 import { getI18n } from '@/lib/i18n/server'
 import { qty, sumText, type Sums } from '@/lib/measures'
 import { itemsOf, visibleMenu } from '@/lib/menu'
-import { isBought } from '@/lib/modules'
+import { isBought, under } from '@/lib/features'
 import { formatMoney } from '@/lib/money'
 import { pageStaff } from '@/lib/page'
 import { ITS_PEOPLE, hasPermission, type Permission } from '@/lib/permissions'
 import { db } from '@/lib/prisma'
+import { sees } from '@/lib/auth'
 
 export default async function Home() {
   const user = await pageStaff(), { t, locale } = await getI18n(), can = (p: Permission) => hasPermission(user, p), setUp = can('settings.manage')
@@ -29,7 +30,7 @@ export default async function Home() {
     { n: toDeliver?.late ?? 0, label: 'home.wait.toDeliver', href: '/admin/orders?view=late', bad: true }, { n: owing?.lateCustomers ?? 0, label: 'home.wait.owing', href: '/admin/invoices?view=overdue', bad: true },
     { n: owed?.lateSuppliers ?? 0, label: 'home.wait.bills', href: '/admin/bills?view=overdue', bad: true }, { n: orders?.late ?? 0, label: 'home.wait.orders', href: '/admin/purchase-orders', bad: true },
     { n: value?.noCost ?? 0, label: 'home.wait.noCost', href: '/admin/stock-value?nocost=1' },
-  ] as { n: number; text?: string; label: MessageKey; href: string; bad?: true }[]).filter(w => w.n > 0)
+  ] as { n: number; text?: string; label: MessageKey; href: string; bad?: true }[]).filter(w => w.n > 0 && !under(w.href.split('?')[0], user.closed))
   const steps = (setUp ? ([{ done: Boolean(profile.address && profile.phone), href: '/admin/settings', name: 'home.setup.company', body: 'home.setup.company.body' }, ...(products === null ? [] : [{ done: products > 0, href: '/admin/products', name: 'home.setup.products', body: 'home.setup.products.body' }] as const), { done: people > 1, href: '/admin/users', name: 'home.setup.team', body: 'home.setup.team.body' }] as const) : []).filter(s => !s.done)
   const change = sales?.before ? Math.round((sales.total / sales.before - 1) * 100) : null, series = sales ? (['till', 'invoices'] as const).filter(x => sales[x]) : [], seesProducts = can('products.view')
   // The apps, each with what is going on in it.
@@ -38,11 +39,11 @@ export default async function Home() {
     pos: note('app.note.till', sold?.open), orders: note('app.note.late', toDeliver?.late, true) ?? note('app.note.deliver', toDeliver?.open), invoices: note('app.note.overdue', owing?.lateCustomers, true),
     stock: note('app.note.out', levels?.out, true), buying: note('app.note.late', orders?.late, true) ?? note('app.note.ordered', orders?.open), bills: note('app.note.overdue', owed?.lateSuppliers, true),
   }
-  const FLOW = { QUOTE: ['home.flow.quotes', '/admin/quotes?view=open'], ORDER: ['orders.view.open', '/admin/orders?view=open'], open: ['invoices.view.open', '/admin/invoices?view=open'], overdue: ['bills.view.overdue', '/admin/invoices?view=overdue'] } as const, figures = value || levels || owed || orders || owing || sold || toDeliver
-  const apps = visibleMenu(can, user.access.operator).filter(a => a.id !== 'home')
+  const path = flow.filter(f => f.step !== 'QUOTE' || sees(user, 'quotes')), FLOW = { QUOTE: ['home.flow.quotes', '/admin/quotes?view=open'], ORDER: ['orders.view.open', '/admin/orders?view=open'], open: ['invoices.view.open', '/admin/invoices?view=open'], overdue: ['bills.view.overdue', '/admin/invoices?view=overdue'] } as const, figures = value || levels || owed || orders || owing || sold || toDeliver
+  const apps = visibleMenu(can, user.access.operator, user.closed).filter(a => a.id !== 'home')
   return <>
     <div className="page-head"><div><h1>{t('home.hello', { name: user.name })}</h1><p>{new Intl.DateTimeFormat(locale === 'ar' ? 'ar-LB-u-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: profile.timeZone }).format(new Date())}</p></div></div>
-    {apps.length > 0 && <nav className={figures ? 'apps apps-small' : 'apps'} aria-label={t('nav.areas')}>{apps.map(a => { const first = itemsOf(a)[0], n = notes[a.id]; return <Link key={a.id} href={first.href} data-app={a.id}><span aria-hidden="true"><Icon name={a.icon} size={38} /></span>{t(a.label)}{!isBought(first.permission, user.access.company.modules) ? <small>{t('operator.notBought')}</small> : n && <small className={n.bad ? 'bad' : undefined}>{n.text}</small>}</Link> })}</nav>}
+    {apps.length > 0 && <nav className={figures ? 'apps apps-small' : 'apps'} aria-label={t('nav.areas')}>{apps.map(a => { const first = itemsOf(a)[0], n = notes[a.id]; return <Link key={a.id} href={first.href} data-app={a.id}><span aria-hidden="true"><Icon name={a.icon} size={38} /></span>{t(a.label)}{!isBought(first, user.access.company) ? <small>{t('operator.notBought')}</small> : n && <small className={n.bad ? 'bad' : undefined}>{n.text}</small>}</Link> })}</nav>}
     {(value || levels || owed || orders || owing || sold || toDeliver) && <div className="tiles">
       {sold && tile('/admin/till/sales', 'tillSales', 'home.sold', money(sold.total), t('home.sold.note', { n: sold.count.toLocaleString('en-US'), open: sold.open }))}
       {owing && tile('/admin/receivables', 'receivables', 'home.owing', money(owing.total), owing.late ? t('home.owed.late', { amount: money(owing.late) }) : t('home.owed.none'), owing.late > 0)}
@@ -52,7 +53,7 @@ export default async function Home() {
       {levels && !toDeliver && tile('/admin/stock', 'levels', 'home.items', (levels.ok + levels.low + levels.out).toLocaleString('en-US'), t('home.items.note', { n: levels.ok.toLocaleString('en-US') }))}
       {orders && tile('/admin/purchase-orders', 'purchases', 'home.orders', orders.open.toLocaleString('en-US'), t('home.orders.note'))}
     </div>}
-    {flow.length > 1 && <section className="card"><div className="row spread"><h2>{t('home.flow')}</h2><span className="muted">{t('home.flow.now')}</span></div><div className="flow">{flow.map(f => <Link key={f.step} href={FLOW[f.step][1]} data-late={f.step === 'overdue' && f.count ? '' : undefined}><span>{t(FLOW[f.step][0])}</span><strong>{f.count.toLocaleString('en-US')}</strong><span>{money(f.sum)}</span></Link>)}</div></section>}
+    {path.length > 1 && <section className="card"><div className="row spread"><h2>{t('home.flow')}</h2><span className="muted">{t('home.flow.now')}</span></div><div className="flow">{path.map(f => <Link key={f.step} href={FLOW[f.step][1]} data-late={f.step === 'overdue' && f.count ? '' : undefined}><span>{t(FLOW[f.step][0])}</span><strong>{f.count.toLocaleString('en-US')}</strong><span>{money(f.sum)}</span></Link>)}</div></section>}
     {steps.length > 0 && <section className="card"><h2>{t('home.setup')}</h2><ul className="todo">{steps.map(s => <li key={s.href}><div><h3>{t(s.name)}</h3><p className="muted">{t(s.body)}</p></div><Link className="btn btn-small" href={s.href} aria-label={`${t('home.setup.do')}: ${t(s.name)}`}>{t('home.setup.do')}</Link></li>)}</ul></section>}
     <div className="home">
       <div>

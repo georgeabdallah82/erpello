@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { day, readDay } from '@/lib/batches'
 import { categories } from '@/lib/categories-server'
+import { hasFeature } from '@/lib/company/features'
 import { db } from '@/lib/prisma'
 import { ALL_DAYS, PROMO_KINDS, WHOLE_DAY, type Promo, type PromoKind } from '@/lib/promotions'
 import { TIMES, type Tx } from '@/lib/stock'
@@ -12,7 +13,7 @@ type Row = Prisma.PromotionGetPayload<{ include: typeof FULL }>
 const MAX_THINGS = 500
 const asPromo = (p: Row): Promo => ({ id: p.id, name: p.name, kind: p.kind as PromoKind, percentBps: p.percentBps, buyCount: p.buyCount, getCount: p.getCount, everything: p.everything, products: p.items.flatMap(i => i.productId ?? []).sort(), categories: p.items.flatMap(i => i.collectionId ?? []).sort(), startsOn: p.startsOn ? day(p.startsOn) : '', endsOn: p.endsOn ? day(p.endsOn) : '', days: p.days, fromMinute: p.fromMinute, toMinute: p.toMinute })
 // What the till goes by.
-export const promosNow = async (tx: Pick<Tx, 'promotion'> = db) => (await tx.promotion.findMany({ where: { active: true }, include: FULL, orderBy: { id: 'asc' } })).map(asPromo)
+export const promosNow = async (tx: Pick<Tx, 'promotion'> = db) => !await hasFeature('promotions') ? [] : (await tx.promotion.findMany({ where: { active: true }, include: FULL, orderBy: { id: 'asc' } })).map(asPromo)
 
 const count = (raw: unknown) => { if (!Number.isInteger(raw) || (raw as number) < 1 || (raw as number) > 100) throw userError('promos.err.counts'); return raw as number }
 const dayOr = (raw: unknown) => { if (!raw) return null; const d = readDay(raw); if (!d) throw userError('error.invalid'); return d }

@@ -200,7 +200,7 @@ model FulfillmentLine {
 model ReturnRequest {
   id            String       @id @default(cuid())
   orderId       String
-  order         Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  order         Order        @relation("back", fields: [orderId], references: [id], onDelete: Restrict)
   customerId    String?
   customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
   status        ReturnStatus  @default(REQUESTED)
@@ -226,7 +226,9 @@ model ReturnRequest {
   cashierId     String?
   approvedById  String?
   refundJson    String?
-  exchangeOrderId String?
+  // The new sale it paid for, in an exchange.
+  exchangeOrderId String?    @unique
+  exchange      Order?       @relation("exchange", fields: [exchangeOrderId], references: [id], onDelete: Restrict)
   clientRef     String?      @unique
   items         ReturnItem[]
   points PointEntry?

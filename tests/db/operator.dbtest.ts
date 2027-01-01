@@ -137,6 +137,8 @@ describe('the super admin inside a client\'s company', () => {
   it('modules are each client\'s own', async () => {
     const { company } = await createCompany(input(await emptyDatabase('mods'), { name: 'Mods', modules: ['stock'] })), of = async (name: string) => (await allCompanies()).find(c => c.name === name)!.modules
     assert.deepEqual([company.modules, await of('Mods'), await of('Cedar Trading')], [['stock'], ['stock'], ['stock', 'buying', 'selling', 'till', 'accounting']])
-    await setCompanyModules(company.id, []); assert.deepEqual([await of('Mods'), await of('Cedar Trading')], [[], ['stock', 'buying', 'selling', 'till', 'accounting']]); await assert.rejects(setCompanyModules('co_none', []), key('operator.err.gone'))
+    await setCompanyModules(company.id, [], ['serials']); assert.deepEqual([await of('Mods'), await of('Cedar Trading')], [[], ['stock', 'buying', 'selling', 'till', 'accounting']]); await assert.rejects(setCompanyModules('co_none', [], []), key('operator.err.gone'))
+    const off = async (name: string) => (await allCompanies()).find(c => c.name === name)!.off
+    assert.deepEqual([company.off, await off('Mods'), await off('Cedar Trading')], [[], ['serials'], []])
   })
 })

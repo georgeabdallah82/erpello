@@ -1,4 +1,5 @@
 import type { MessageKey } from '@/lib/i18n'
+import { under, type FeatureId } from '@/lib/features'
 import type { Permission } from '@/lib/permissions'
 
 // The menu: the apps on the home page, and the pages of each. Every page is listed once here, so the apps, the bar, the search
@@ -108,8 +109,8 @@ export const CREATE: MenuItem[] = [
   { href: '/admin/transfers/new', label: 'transfers.add', permission: 'transfers.manage', icon: 'transfers' },
 ]
 export const itemsOf = (area: MenuArea) => area.groups.flatMap(g => g.items)
-export function visibleMenu(can: (p: Permission) => boolean, operator = false): MenuArea[] {
-  return MENU.map(area => ({ ...area, groups: area.groups.map(g => ({ ...g, items: g.items.filter(i => i.own ? !operator : i.permission === 'staff' || (can(i.permission) && (!i.and || can(i.and)))) })).filter(g => g.items.length) })).filter(area => area.groups.length)
+export function visibleMenu(can: (p: Permission) => boolean, operator = false, closed: readonly FeatureId[] = []): MenuArea[] {
+  return MENU.map(area => ({ ...area, groups: area.groups.map(g => ({ ...g, items: g.items.filter(i => !under(i.href, closed)).filter(i => i.own ? !operator : i.permission === 'staff' || (can(i.permission) && (!i.and || can(i.and)))) })).filter(g => g.items.length) })).filter(area => area.groups.length)
 }
 // The most specific page for an address, and its area. `also`: pages that belong with it and have no list of their own.
 export function locate(menu: MenuArea[], pathname: string) {

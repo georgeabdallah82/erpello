@@ -435,7 +435,8 @@ model Order {
   posShiftId          String?
   posShift            PosShift?          @relation(fields: [posShiftId], references: [id], onDelete: Restrict)
   tillPayments        TillPayment[]
-  returns             ReturnRequest[]
+  returns             ReturnRequest[]    @relation("back")
+  exchangeOf          ReturnRequest?     @relation("exchange")
   lbpRate             Int?
   tendersJson         String?
   clientRef           String?              @unique

@@ -18,7 +18,7 @@ export default async function UsersPage() {
     db.staffRole.findMany({ orderBy: { name: 'asc' } }), membersOf(user.access.company.id), getCompanyProfile(),
   ])
   return <><div className="page-head"><div><h1>{t('users.title')}</h1><p>{t('users.intro')}</p></div></div>
-    <UsersAdmin me={user.id} modules={user.access.company.modules} canManage={hasPermission(user, 'users.manage')} roles={roles.map(r => ({ id: r.id, name: r.name, description: r.description, permissions: cleanPermissions(r.permissions) }))}
+    <UsersAdmin me={user.id} bought={{ modules: user.access.company.modules, off: user.access.company.off }} canManage={hasPermission(user, 'users.manage')} roles={roles.map(r => ({ id: r.id, name: r.name, description: r.description, permissions: cleanPermissions(r.permissions) }))}
       people={people.map(p => {
         const member = members.find(m => m.user_id === p.id)
         return { id: p.id, name: p.name, email: p.email, phone: p.phone ?? '', role: p.staffRoleId ? `custom:${p.staffRoleId}` : p.role, state: !p.isActive ? 'off' as const : member ? 'active' as const : 'invited' as const, lastLogin: member?.last_login_at ? formatDateTime(member.last_login_at, locale, profile.timeZone) : null }

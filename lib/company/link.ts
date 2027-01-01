@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { currentCompany, runAsCompany } from '@/lib/company/current'
+import { closedFeatures, type FeatureId } from '@/lib/features'
 import { activeCompany } from '@/lib/control/companies'
 
 // Private links: a customer's invoice or quote, a driver's deliveries, the card gateway's messages. Nobody is signed in there, so
@@ -7,6 +8,8 @@ import { activeCompany } from '@/lib/control/companies'
 // up, is refused before anything is looked up. This is the one way in without a session (docs/decisions/025-links.md).
 export type LinkKind = 'invoice' | 'quote' | 'driver' | 'gateway'
 export type LinkTo = { kind: LinkKind; id: string; version: number }
+// The part of Erpello a link belongs to (lib/features.ts). The gateway's messages are about payments already begun, so they always come in.
+export const LINK_PART: Partial<Record<LinkKind, FeatureId>> = { invoice: 'invoices', quote: 'quotes', driver: 'drivers' }
 const LETTER: Record<LinkKind, string> = { invoice: 'i', quote: 'q', driver: 'd', gateway: 'g' }, SIGNED = 32
 
 function signature(body: string) {
@@ -33,5 +36,7 @@ export async function throughLink<T>(token: unknown, kinds: LinkKind[], work: (t
   const to = readLink(token)
   if (!to || !kinds.includes(to.kind)) return null
   const company = await activeCompany(to.company)
-  return company?.modules.includes('selling') ? runAsCompany(company, () => work(to)) : null
+  // A link stops with the part it belongs to, and works again when that is back.
+  const closed = company ? closedFeatures(company) : [], part = LINK_PART[to.kind]
+  return company?.modules.includes('selling') && !(part && closed.includes(part)) ? runAsCompany(company, () => work(to)) : null
 }

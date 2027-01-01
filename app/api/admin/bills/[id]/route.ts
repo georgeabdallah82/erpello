@@ -1,6 +1,6 @@
 import { reply, route } from '@/lib/api'
 import { audit } from '@/lib/audit'
-import { assertRecentSignIn, requirePermission } from '@/lib/auth'
+import { assertRecentSignIn, requireFeature, requirePermission } from '@/lib/auth'
 import { debitBill, returnGoods, voidBill } from '@/lib/payables-server'
 import { userError } from '@/lib/user-error'
 
@@ -21,6 +21,7 @@ export const PATCH = route(async (req, { params }: Params) => {
       return reply({ number: goods.number })
     }
     case 'debit': {
+      requireFeature(actor, 'supplierDebits')
       const { note, again } = await debitBill(actor.id, id, body)
       if (!again) await audit(actor.id, 'bill.debited', 'SupplierReturn', note.id, { number: note.number, total: note.total, reason: note.reason })
       return reply({ id: note.id })

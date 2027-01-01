@@ -23,6 +23,7 @@ import { numberedOf } from '@/lib/serials-server'
 import { stepsOf } from '@/lib/steps'
 import { Lines, Totals } from '../invoices/parts'
 import { ArrivedButton, EndButton, OrderButton, SendButton } from './actions'
+import { sees } from '@/lib/auth'
 
 // One quote, or one order with what was sent of it.
 export async function OrderView({ kind, id }: { kind: OrderKind; id: string }) {
@@ -33,7 +34,7 @@ export async function OrderView({ kind, id }: { kind: OrderKind; id: string }) {
   const { order, lines, state, late, today } = x, customer = order.customer, live = ['DRAFT', 'OPEN'].includes(order.status), canEdit = hasPermission(user, 'orders.manage') && live, canSend = hasPermission(user, 'fulfillments.manage'), money = hasPermission(user, 'receivables.manage'), seesInvoices = hasPermission(user, 'receivables.view'), seesDeliveries = hasPermission(user, 'fulfillments.view')
   const away = lines.some(l => l.away), some = lines.some(l => l.delivered), short = lines.some(l => l.short), toGo = order.status === 'OPEN' && lines.some(l => l.left > 0), vat = order.vatAmount > 0, amount = (n: number) => formatMoney(n, locale), base = quote ? '/admin/quotes' : '/admin/orders'
   const [company, drivers, rate] = await Promise.all([getCompanyProfile(), canSend && !quote ? driverList() : [], canSend && !quote ? lastRate() : null]), count = (l: typeof lines[number], n: number) => (n ? <bdi>{l.packSize && n % l.packSize === 0 ? packText(n, l, t) : qty(t, n, l.measure)}</bdi> : '–')
-  const theirs = sayTo(customer), link = quote && hasPermission(user, 'orders.manage') && state !== 'CANCELLED' ? await linkOf('quote', id) : null
+  const theirs = sayTo(customer), link = quote && sees(user, 'quotes') && hasPermission(user, 'orders.manage') && state !== 'CANCELLED' ? await linkOf('quote', id) : null
   const track = !quote && order.status !== 'DRAFT' && order.status !== 'CANCELLED'
   const invoices = order.deliveries.flatMap(d => (d.invoice && d.status === 'DELIVERED' ? [d.invoice] : [])), billed = invoices.reduce((n, i) => n + i.total, 0), paid = seesInvoices ? [...(await paidOf(customer.id, invoices.map(i => i.id))).values()].reduce((n, p) => n + p, 0) : 0
   const settled = invoices.length > 0 && paid >= billed, at = (s: OrderState) => t(`orders.state.${s}`)

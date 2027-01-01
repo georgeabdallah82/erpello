@@ -2,6 +2,7 @@ import { cache } from 'react'
 import { isUniqueConflict } from '@/lib/error-classify'
 import { EXEMPT, VAT, type FeeRow, type ListKind, type TaxRow } from '@/lib/lists'
 import { MAX_CENTS } from '@/lib/money'
+import { hasFeature } from '@/lib/company/features'
 import { db } from '@/lib/prisma'
 import type { Tx } from '@/lib/stock'
 import { userError } from '@/lib/user-error'
@@ -17,9 +18,9 @@ export async function taxesIn(tx: Pick<Tx, 'tax'>): Promise<TaxRow[]> {
 }
 // Once for each page that is opened.
 export const taxes = cache(() => taxesIn(db))
-export const feesOn = (): Promise<FeeRow[]> => db.fee.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, amount: true, bps: true, taxId: true, always: true, active: true } })
-export const reasonsOn = (tx: Pick<Tx, 'discountReason'> = db) => tx.discountReason.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true } })
-export const deliveryTypesOn = (also?: string | null) => db.deliveryType.findMany({ where: { OR: [{ active: true }, ...(also ? [{ id: also }] : [])] }, orderBy: { name: 'asc' }, select: { id: true, name: true, price: true, active: true } })
+export const feesOn = async (): Promise<FeeRow[]> => !await hasFeature('fees') ? [] : db.fee.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, amount: true, bps: true, taxId: true, always: true, active: true } })
+export const reasonsOn = async (tx: Pick<Tx, 'discountReason'> = db) => !await hasFeature('discountReasons') ? [] : tx.discountReason.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true } })
+export const deliveryTypesOn = async (also?: string | null) => !also && !await hasFeature('deliveryTypes') ? [] : db.deliveryType.findMany({ where: { OR: [{ active: true }, ...(also ? [{ id: also }] : [])] }, orderBy: { name: 'asc' }, select: { id: true, name: true, price: true, active: true } })
 
 const bps = (raw: unknown, min: number, max: number) => { const n = Number(raw ?? 0), v = Math.round(n * 100); if (!Number.isFinite(n) || v < min || v > max || Math.abs(v - n * 100) > 1e-6) throw userError('smallLists.err.percent'); return v }
 const cents = (raw: unknown) => { if (!Number.isInteger(raw) || (raw as number) < 1 || (raw as number) > MAX_CENTS) throw userError('bills.err.amount'); return raw as number }

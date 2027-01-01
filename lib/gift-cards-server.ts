@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { companyToday, day, readDay } from '@/lib/batches'
 import { MIN_CARD, cleanCard } from '@/lib/codes'
 import { MAX_CENTS } from '@/lib/money'
+import { hasFeature } from '@/lib/company/features'
 import { db } from '@/lib/prisma'
 import { MAX_LBP } from '@/lib/receivables'
 import { TIMES, type Tx } from '@/lib/stock'
@@ -17,7 +18,7 @@ const refOf = (raw: unknown) => { const r = text(raw, 80); if (!/^[\w-]{8,80}$/.
 const readCode = (raw: unknown) => { const code = cleanCard(raw); if (code.length < MIN_CARD) throw userError('gifts.err.code', 400, undefined, { min: MIN_CARD }); return code }
 const print = (code: string) => createHash('sha256').update(`gift-card:${code}`).digest('hex')
 const left = async (tx: Pick<Tx, '$queryRaw'>, id: string) => Number((await tx.$queryRaw<{ n: bigint }[]>`SELECT gift_card_left(${id}) AS n`)[0].n)
-async function mustBeOn(tx: Pick<Tx, 'companyProfile'>) { if (!(await tx.companyProfile.findUniqueOrThrow({ where: { id: 1 }, select: { tillGiftCards: true } })).tillGiftCards) throw userError('gifts.err.offNow', 409) }
+async function mustBeOn(tx: Pick<Tx, 'companyProfile'>) { if (!(await tx.companyProfile.findUniqueOrThrow({ where: { id: 1 }, select: { tillGiftCards: true } })).tillGiftCards || !await hasFeature('giftCards')) throw userError('gifts.err.offNow', 409) }
 
 // The card with this code, and what is left on it. In a sale, `tx` holds it until the sale is saved.
 export async function giftCardFor(raw: unknown, today: string, tx?: Tx) {
